@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       framework_url:
-        description: 'Direct download URL to framework.jar (auto-staged or Pixeldrain / Release link)'
+        description: 'Direct URL to framework.jar or gh-release://<asset_name>'
         required: true
         type: string
       kit:
@@ -24,6 +24,9 @@ on:
 jobs:
   inject:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -43,29 +46,60 @@ jobs:
       - name: Download & verify input framework.jar
         env:
           FW_URL: ${{ inputs.framework_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
           mkdir -p work
-          NORM_URL=$(python3 -c '
-          import os
-          u = os.environ["FW_URL"].strip()
-          if "pixeldrain.com/u/" in u:
-              u = u.replace("/u/", "/api/file/")
-          if "github.com/" in u and "/blob/" in u:
-              u = u.replace("github.com/", "raw.githubusercontent.com/").replace("/blob/", "/")
-          if "tmpfiles.org/" in u and "tmpfiles.org/dl/" not in u:
-              u = u.replace("tmpfiles.org/", "tmpfiles.org/dl/")
-          print(u)
-          ')
-          echo "Downloading: $NORM_URL"
-          curl -fL --retry 3 "$NORM_URL" -o work/input_framework.jar
-          ls -lh work/input_framework.jar
           python3 -c '
+          import json, os, re, subprocess, urllib.request
           from pathlib import Path
-          b = Path("work/input_framework.jar").read_bytes()
+
+          raw = os.environ["FW_URL"].strip()
+          out_path = Path("work/input_framework.jar")
+
+          if raw.startswith("gh-release://"):
+              asset_name = re.sub(r"[^a-zA-Z0-9._-]", "", raw[len("gh-release://"):])
+              repo = os.environ["REPO"]
+              token = os.environ["GH_TOKEN"]
+              headers = {
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "Framework-Patcher-Action"
+              }
+              req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/smali-staging-v1", headers=headers)
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  rel = json.loads(resp.read().decode("utf-8"))
+              asset = next((a for a in (rel.get("assets") or []) if a.get("name") == asset_name), None)
+              if not asset:
+                  raise SystemExit(f"ERROR: Staged release asset {asset_name!r} not found.")
+              dl_req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/releases/assets/{asset["id"]}",
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/octet-stream",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "User-Agent": "Framework-Patcher-Action"
+                  }
+              )
+              with urllib.request.urlopen(dl_req, timeout=180) as dresp:
+                  out_path.write_bytes(dresp.read())
+              print(f"Downloaded staged GitHub release asset: {asset_name}")
+          else:
+              u = raw
+              if "pixeldrain.com/u/" in u:
+                  u = u.replace("/u/", "/api/file/")
+              if "github.com/" in u and "/blob/" in u:
+                  u = u.replace("github.com/", "raw.githubusercontent.com/").replace("/blob/", "/")
+              print(f"Downloading from URL: {u}")
+              subprocess.check_call(["curl", "-fL", "--retry", "3", u, "-o", str(out_path)])
+
+          b = out_path.read_bytes()
           if len(b) < 100 or b[:4] != bytes([0x50, 0x4B, 0x03, 0x04]):
-              raise SystemExit("ERROR: Downloaded file is not a valid ZIP/JAR archive (URL may have returned an HTML page).")
+              raise SystemExit(f"ERROR: Downloaded file is not a valid ZIP/JAR archive (size={len(b)} bytes).")
           print(f"Verified valid JAR archive ({len(b)/(1024*1024):.2f} MB).")
           '
+          ls -lh work/input_framework.jar
 
       - name: Inject PixelPropsUtils & 4-Byte ZipAlign
         env:
@@ -74,30 +108,59 @@ jobs:
         run: |
           python3 server.py --inject work/input_framework.jar work/framework.jar --kit "$KIT" --api "$API_LEVEL"
 
-      - name: Stage Direct Download for 1-Click Browser Fetch
-        id: stage
+      - name: Upload Staged Output Asset (If From Staging Release)
+        if: startsWith(inputs.framework_url, 'gh-release://')
+        env:
+          FW_URL: ${{ inputs.framework_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
-          TMP_ID=$(python3 -c '
-          import json, re, subprocess
-          try:
-              out = subprocess.check_output(
-                  ["curl", "-fsS", "--max-time", "120", "-F", "file=@work/framework.jar", "https://tmpfiles.org/api/v1/upload"],
-                  text=True
-              )
-              data = json.loads(out)
-              url = (data.get("data") or {}).get("url", "")
-              m = re.search(r"tmpfiles\.org/(?:dl/)?(\d+)/", url)
-              print(m.group(1) if m else "")
-          except Exception as e:
-              print("")
-          ')
-          if [ -n "$TMP_ID" ]; then
-            echo "Staged direct return URL: https://tmpfiles.org/dl/${TMP_ID}/framework.jar"
-            echo "suffix=__tmp_${TMP_ID}" >> "$GITHUB_OUTPUT"
-          else
-            echo "Direct staging skipped (artifact fallback will be used)."
-            echo "suffix=" >> "$GITHUB_OUTPUT"
-          fi
+          python3 -c '
+          import json, os, re, urllib.request
+          from pathlib import Path
+
+          raw = os.environ["FW_URL"].strip()
+          in_asset = re.sub(r"[^a-zA-Z0-9._-]", "", raw[len("gh-release://"):])
+          out_asset = "out_" + (in_asset[3:] if in_asset.startswith("in_") else in_asset)
+          repo = os.environ["REPO"]
+          token = os.environ["GH_TOKEN"]
+          api_hdr = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+              "User-Agent": "Framework-Patcher-Action"
+          }
+          req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/smali-staging-v1", headers=api_hdr)
+          with urllib.request.urlopen(req, timeout=30) as resp:
+              rel = json.loads(resp.read().decode("utf-8"))
+          rel_id = rel["id"]
+          for a in (rel.get("assets") or []):
+              if a.get("name") == out_asset:
+                  del_req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/assets/{a["id"]}", headers=api_hdr, method="DELETE")
+                  try:
+                      urllib.request.urlopen(del_req, timeout=20)
+                  except Exception:
+                      pass
+
+          data = Path("work/framework.jar").read_bytes()
+          up_url = f"https://uploads.github.com/repos/{repo}/releases/{rel_id}/assets?name={out_asset}"
+          up_req = urllib.request.Request(
+              up_url,
+              data=data,
+              method="POST",
+              headers={
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "Framework-Patcher-Action",
+                  "Content-Type": "application/java-archive",
+                  "Content-Length": str(len(data))
+              }
+          )
+          with urllib.request.urlopen(up_req, timeout=180) as uresp:
+              uresp.read()
+          print(f"Uploaded staged output asset: {out_asset} ({len(data)/(1024*1024):.2f} MB)")
+          '
 
       - name: Resolve Android Version Label
         id: ver
@@ -115,6 +178,6 @@ jobs:
       - name: Upload Patched framework.jar Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: patched-framework-${{ inputs.kit }}-Android${{ steps.ver.outputs.android_ver }}${{ steps.stage.outputs.suffix }}
+          name: patched-framework-${{ inputs.kit }}-Android${{ steps.ver.outputs.android_ver }}
           path: work/framework.jar
           retention-days: 7
