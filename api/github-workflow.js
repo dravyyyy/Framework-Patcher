@@ -1,6 +1,7 @@
 // Vercel Serverless Function: /api/github-workflow
-// Securely proxies GitHub Actions workflow_dispatch, status polling, artifact downloads,
-// AND authenticated GitHub Release asset staging for large JARs (bypasses third-party hosts).
+// Handles chunked uploads (staying safely under Vercel's 4.5 MB body limit),
+// assembly on GitHub Release 'smali-staging-v1', workflow_dispatch, status polling,
+// artifact/staged downloads, and cleanup.
 
 const GH_API = 'https://api.github.com';
 const GH_UPLOADS = 'https://uploads.github.com';
@@ -57,6 +58,21 @@ async function parseJsonBody(req) {
   });
 }
 
+async function readBinaryBody(req) {
+  if (Buffer.isBuffer(req.body)) {
+    return req.body;
+  }
+  if (req.body && typeof req.body === 'object' && req.body.type === 'Buffer' && Array.isArray(req.body.data)) {
+    return Buffer.from(req.body.data);
+  }
+  return await new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on('data', c => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
 async function getOrCreateStagingRelease(cfg) {
   const relUrl = `${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/tags/${encodeURIComponent(RELEASE_TAG)}`;
   let r = await fetch(relUrl, { headers: ghHeaders(cfg.token) });
@@ -96,6 +112,47 @@ async function deleteExistingAssetByName(cfg, release, assetName) {
       }).catch(() => {});
     }
   }
+}
+
+async function uploadBufferToReleaseAsset(cfg, releaseId, assetName, buf, contentType = 'application/octet-stream') {
+  const uploadBase = `${GH_UPLOADS}/repos/${cfg.owner}/${cfg.repo}/releases/${releaseId}/assets?name=${encodeURIComponent(assetName)}`;
+  const upRes = await fetch(uploadBase, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${cfg.token}`,
+      'Accept': 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'Framework-Patcher-Vercel',
+      'Content-Type': contentType,
+      'Content-Length': String(buf.length)
+    },
+    body: buf
+  });
+  if (!upRes.ok) {
+    const errTxt = await upRes.text();
+    throw new Error(`GitHub asset upload failed (${upRes.status}): ${errTxt.slice(0, 240)}`);
+  }
+  return await upRes.json();
+}
+
+async function fetchReleaseAssetBytes(cfg, assetId) {
+  const dlRes = await fetch(
+    `${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/assets/${assetId}`,
+    {
+      headers: {
+        'Authorization': `Bearer ${cfg.token}`,
+        'Accept': 'application/octet-stream',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'Framework-Patcher-Vercel'
+      },
+      redirect: 'follow'
+    }
+  );
+  if (!dlRes.ok) {
+    const txt = await dlRes.text();
+    throw new Error(`Release asset fetch failed (${dlRes.status}): ${txt.slice(0, 200)}`);
+  }
+  return Buffer.from(await dlRes.arrayBuffer());
 }
 
 module.exports = async (req, res) => {
@@ -232,7 +289,39 @@ module.exports = async (req, res) => {
         return res.status(200).send(buf);
       }
 
-      // 4. Download staged asset from private/public GitHub Release
+      // 4. Staged asset metadata or chunked/direct download
+      if (action === 'staged-meta') {
+        const assetName = String((req.query && req.query.asset) || '').replace(/[^a-zA-Z0-9._-]/g, '');
+        if (!assetName) {
+          return res.status(400).json({ ok: false, error: 'Missing asset name' });
+        }
+        const rel = await getOrCreateStagingRelease(cfg);
+        const assets = Array.isArray(rel.assets) ? rel.assets : [];
+        const parts = assets
+          .filter(a => a && typeof a.name === 'string' && a.name.startsWith(`${assetName}.part`))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        if (parts.length > 0) {
+          return res.status(200).json({
+            ok: true,
+            chunked: true,
+            part_count: parts.length,
+            part_names: parts.map(p => p.name),
+            total_size: parts.reduce((acc, p) => acc + (p.size || 0), 0)
+          });
+        }
+        const single = assets.find(a => a && a.name === assetName);
+        if (!single) {
+          return res.status(404).json({ ok: false, error: `Staged asset '${assetName}' not found on release '${RELEASE_TAG}'.` });
+        }
+        return res.status(200).json({
+          ok: true,
+          chunked: false,
+          part_count: 1,
+          part_names: [single.name],
+          total_size: single.size || 0
+        });
+      }
+
       if (action === 'staged-download') {
         const assetName = String((req.query && req.query.asset) || '').replace(/[^a-zA-Z0-9._-]/g, '');
         if (!assetName) {
@@ -243,24 +332,8 @@ module.exports = async (req, res) => {
         if (!asset || !asset.id) {
           return res.status(404).json({ ok: false, error: `Staged asset '${assetName}' not found on release '${RELEASE_TAG}'.` });
         }
-        const dlRes = await fetch(
-          `${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/assets/${asset.id}`,
-          {
-            headers: {
-              'Authorization': `Bearer ${cfg.token}`,
-              'Accept': 'application/octet-stream',
-              'X-GitHub-Api-Version': '2022-11-28',
-              'User-Agent': 'Framework-Patcher-Vercel'
-            },
-            redirect: 'follow'
-          }
-        );
-        if (!dlRes.ok) {
-          const txt = await dlRes.text();
-          return res.status(dlRes.status || 502).json({ ok: false, error: `Staged asset download failed (${dlRes.status}): ${txt.slice(0, 200)}` });
-        }
-        const buf = Buffer.from(await dlRes.arrayBuffer());
-        res.setHeader('Content-Type', 'application/java-archive');
+        const buf = await fetchReleaseAssetBytes(cfg, asset.id);
+        res.setHeader('Content-Type', 'application/octet-stream');
         res.setHeader('Content-Disposition', `attachment; filename="${assetName.replace(/^out_/, '')}"`);
         res.setHeader('Content-Length', String(buf.length));
         return res.status(200).send(buf);
@@ -272,79 +345,101 @@ module.exports = async (req, res) => {
     if (req.method === 'POST') {
       const qAction = String((req.query && req.query.action) || '').trim();
 
-      // A. Direct binary upload of framework.jar into GitHub Release staging asset
-      if (qAction === 'stage-upload') {
+      // A. Upload a small chunk (~3.5 MB) to GitHub Release staging asset
+      if (qAction === 'stage-chunk') {
         const rawAsset = String((req.query && req.query.asset) || 'in_framework.jar').replace(/[^a-zA-Z0-9._-]/g, '');
-        const assetName = rawAsset || 'in_framework.jar';
+        const idx = Number((req.query && req.query.idx) || 0);
+        const total = Number((req.query && req.query.total) || 1);
+        const partName = `${rawAsset}.part${String(idx).padStart(4, '0')}`;
 
-        let binBuf = null;
-        if (Buffer.isBuffer(req.body)) {
-          binBuf = req.body;
-        } else if (req.body && typeof req.body === 'object' && req.body.type === 'Buffer' && Array.isArray(req.body.data)) {
-          binBuf = Buffer.from(req.body.data);
-        } else {
-          binBuf = await new Promise((resolve, reject) => {
-            const chunks = [];
-            req.on('data', c => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
-            req.on('end', () => resolve(Buffer.concat(chunks)));
-            req.on('error', reject);
-          });
+        const chunkBuf = await readBinaryBody(req);
+        if (!chunkBuf || chunkBuf.length === 0) {
+          return res.status(400).json({ ok: false, error: 'Empty chunk payload.' });
         }
-
-        if (!binBuf || binBuf.length < 100 || binBuf[0] !== 0x50 || binBuf[1] !== 0x4B || binBuf[2] !== 0x03 || binBuf[3] !== 0x04) {
-          return res.status(400).json({ ok: false, error: 'Uploaded payload is not a valid ZIP/JAR archive.' });
+        if (chunkBuf.length > 4 * 1024 * 1024) {
+          return res.status(413).json({ ok: false, error: 'Chunk exceeds 4 MB limit.' });
         }
 
         const rel = await getOrCreateStagingRelease(cfg);
-        await deleteExistingAssetByName(cfg, rel, assetName);
+        await deleteExistingAssetByName(cfg, rel, partName);
+        const upJson = await uploadBufferToReleaseAsset(cfg, rel.id, partName, chunkBuf, 'application/octet-stream');
 
-        const uploadBase = `${GH_UPLOADS}/repos/${cfg.owner}/${cfg.repo}/releases/${rel.id}/assets?name=${encodeURIComponent(assetName)}`;
-        const upRes = await fetch(uploadBase, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${cfg.token}`,
-            'Accept': 'application/vnd.github+json',
-            'X-GitHub-Api-Version': '2022-11-28',
-            'User-Agent': 'Framework-Patcher-Vercel',
-            'Content-Type': 'application/java-archive',
-            'Content-Length': String(binBuf.length)
-          },
-          body: binBuf
+        return res.status(200).json({
+          ok: true,
+          part_name: partName,
+          idx,
+          total,
+          asset_id: upJson.id,
+          size: chunkBuf.length
         });
+      }
 
-        if (!upRes.ok) {
-          const errTxt = await upRes.text();
-          return res.status(upRes.status).json({
-            ok: false,
-            error: `GitHub asset upload failed (${upRes.status}): ${errTxt.slice(0, 240)}`
-          });
+      // B. Assemble uploaded chunks into the target release asset (for small/medium files)
+      if (qAction === 'stage-assemble') {
+        const body = await parseJsonBody(req);
+        const assetName = String(body.asset || 'in_framework.jar').replace(/[^a-zA-Z0-9._-]/g, '') || 'in_framework.jar';
+        const partNames = Array.isArray(body.parts) ? body.parts.map(p => String(p).replace(/[^a-zA-Z0-9._-]/g, '')) : [];
+        if (partNames.length === 0) {
+          return res.status(400).json({ ok: false, error: 'No part names provided for assembly.' });
         }
 
-        const upJson = await upRes.json();
+        const rel = await getOrCreateStagingRelease(cfg);
+        const assetByName = new Map((rel.assets || []).filter(a => a && a.name).map(a => [a.name, a]));
+        const buffers = [];
+        for (const pn of partNames) {
+          const a = assetByName.get(pn);
+          if (!a || !a.id) {
+            return res.status(404).json({ ok: false, error: `Missing chunk '${pn}' on staging release.` });
+          }
+          buffers.push(await fetchReleaseAssetBytes(cfg, a.id));
+        }
+
+        const fullBuf = Buffer.concat(buffers);
+        await deleteExistingAssetByName(cfg, rel, assetName);
+        const upJson = await uploadBufferToReleaseAsset(cfg, rel.id, assetName, fullBuf, 'application/java-archive');
+
+        for (const pn of partNames) {
+          await deleteExistingAssetByName(cfg, rel, pn);
+        }
+
         return res.status(200).json({
           ok: true,
           asset_name: assetName,
           asset_id: upJson.id,
-          size: binBuf.length
+          size: fullBuf.length
         });
       }
 
-      // B. Clean up temporary staged release assets after build completes
+      // C. Clean up temporary staged release assets (including any .partXXXX chunks)
       if (qAction === 'stage-cleanup') {
         const body = await parseJsonBody(req);
         const assetsToDelete = Array.isArray(body.assets) ? body.assets : ['in_framework.jar', 'out_framework.jar'];
         const rel = await getOrCreateStagingRelease(cfg);
-        for (const name of assetsToDelete) {
-          await deleteExistingAssetByName(cfg, rel, String(name || ''));
+        const allAssets = Array.isArray(rel.assets) ? rel.assets : [];
+
+        for (const rawName of assetsToDelete) {
+          const clean = String(rawName || '').replace(/[^a-zA-Z0-9._-]/g, '');
+          if (!clean) continue;
+          for (const a of allAssets) {
+            if (a && a.id && (a.name === clean || a.name.startsWith(`${clean}.part`))) {
+              await fetch(`${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/assets/${a.id}`, {
+                method: 'DELETE',
+                headers: ghHeaders(cfg.token)
+              }).catch(() => {});
+            }
+          }
         }
         return res.status(200).json({ ok: true, cleaned: assetsToDelete });
       }
 
-      // C. Dispatch workflow_dispatch
+      // D. Dispatch workflow_dispatch
       const body = await parseJsonBody(req);
       const useStaged = !!body.staged;
+      const stagedChunked = !!body.chunked;
       const stagedAsset = String(body.staged_asset || 'in_framework.jar').replace(/[^a-zA-Z0-9._-]/g, '') || 'in_framework.jar';
-      const frameworkUrl = useStaged ? `gh-release://${stagedAsset}` : normalizeUrl(body.framework_url);
+      const frameworkUrl = useStaged
+        ? (stagedChunked ? `gh-release-parts://${stagedAsset}` : `gh-release://${stagedAsset}`)
+        : normalizeUrl(body.framework_url);
       const kit = body.kit === 'gphotos_120fps' ? 'gphotos_120fps' : 'gphotos';
       const apiLevel = String(body.api_level || '37').replace(/[^0-9]/g, '') || '37';
 
@@ -373,6 +468,7 @@ module.exports = async (req, res) => {
           ok: true,
           triggered_at: Date.now(),
           staged: useStaged,
+          chunked: stagedChunked,
           staged_asset: stagedAsset,
           kit,
           api_level: apiLevel,
