@@ -6185,20 +6185,21 @@
             if (wrap) wrap.style.display = 'none';
         }
 
-        function uploadJarToGithubStaging(jarBytes, assetName, onProgress) {
+        const STAGE_CHUNK_BYTES = 3670016; // 3.5 MiB (safely under Vercel 4.5 MB request/response limit)
+
+        function postSingleChunk(assetName, idx, total, chunkBytes) {
             return new Promise((resolve, reject) => {
                 const xhr = new XMLHttpRequest();
-                xhr.open('POST', `/api/github-workflow?action=stage-upload&asset=${encodeURIComponent(assetName)}`, true);
+                xhr.open(
+                    'POST',
+                    `/api/github-workflow?action=stage-chunk&asset=${encodeURIComponent(assetName)}&idx=${idx}&total=${total}`,
+                    true
+                );
                 xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-                xhr.timeout = 240000;
-                xhr.upload.onprogress = (e) => {
-                    if (e.lengthComputable && onProgress) {
-                        onProgress(Math.round((e.loaded / e.total) * 100));
-                    }
-                };
+                xhr.timeout = 120000;
                 xhr.onload = () => {
                     if (xhr.status < 200 || xhr.status >= 300) {
-                        let msg = `Staging upload HTTP ${xhr.status}`;
+                        let msg = `Chunk ${idx + 1}/${total} HTTP ${xhr.status}`;
                         try {
                             const j = JSON.parse(xhr.responseText || '{}');
                             if (j && j.error) msg = j.error;
@@ -6207,47 +6208,92 @@
                     }
                     try {
                         const data = JSON.parse(xhr.responseText || '{}');
-                        if (!data || !data.ok) return reject(new Error((data && data.error) || 'Staging upload rejected'));
+                        if (!data || !data.ok) return reject(new Error((data && data.error) || `Chunk ${idx + 1} failed`));
                         resolve(data);
                     } catch (_) {
-                        reject(new Error('Invalid response from /api/github-workflow stage-upload'));
+                        reject(new Error(`Invalid response on chunk ${idx + 1}/${total}`));
                     }
                 };
-                xhr.onerror = () => reject(new Error('Network error uploading framework.jar to staging'));
-                xhr.ontimeout = () => reject(new Error('Staging upload timed out'));
-                xhr.send(new Blob([jarBytes], { type: 'application/java-archive' }));
+                xhr.onerror = () => reject(new Error(`Network error uploading chunk ${idx + 1}/${total}`));
+                xhr.ontimeout = () => reject(new Error(`Chunk ${idx + 1}/${total} upload timed out`));
+                xhr.send(new Blob([chunkBytes], { type: 'application/octet-stream' }));
             });
         }
 
-        function downloadStagedJarWithProgress(assetName, onProgress) {
+        async function uploadJarInChunks(jarBytes, assetName, onProgress) {
+            const total = Math.max(1, Math.ceil(jarBytes.byteLength / STAGE_CHUNK_BYTES));
+            const partNames = [];
+            for (let idx = 0; idx < total; idx++) {
+                const start = idx * STAGE_CHUNK_BYTES;
+                const end = Math.min(jarBytes.byteLength, start + STAGE_CHUNK_BYTES);
+                const slice = jarBytes.subarray(start, end);
+                const res = await postSingleChunk(assetName, idx, total, slice);
+                partNames.push(res.part_name || `${assetName}.part${String(idx).padStart(4, '0')}`);
+                if (onProgress) {
+                    onProgress(Math.round(((idx + 1) / total) * 100), idx + 1, total);
+                }
+            }
+            return partNames;
+        }
+
+        function fetchSinglePartBytes(partName) {
             return new Promise((resolve, reject) => {
                 const xhr = new XMLHttpRequest();
-                xhr.open('GET', `/api/github-workflow?action=staged-download&asset=${encodeURIComponent(assetName)}&t=${Date.now()}`, true);
+                xhr.open('GET', `/api/github-workflow?action=staged-download&asset=${encodeURIComponent(partName)}&t=${Date.now()}`, true);
                 xhr.responseType = 'arraybuffer';
-                xhr.timeout = 240000;
-                xhr.onprogress = (e) => {
-                    if (e.lengthComputable && onProgress) {
-                        onProgress(Math.round((e.loaded / e.total) * 100));
-                    }
-                };
+                xhr.timeout = 120000;
                 xhr.onload = () => {
                     if (xhr.status < 200 || xhr.status >= 300) {
-                        return reject(new Error(`Staged download HTTP ${xhr.status}`));
+                        return reject(new Error(`Part download HTTP ${xhr.status} (${partName})`));
                     }
                     const buf = xhr.response;
-                    if (!buf || buf.byteLength < 100) {
-                        return reject(new Error('Downloaded spoofed framework.jar is empty'));
-                    }
-                    const head = new Uint8Array(buf, 0, 4);
-                    if (head[0] !== 0x50 || head[1] !== 0x4B || head[2] !== 0x03 || head[3] !== 0x04) {
-                        return reject(new Error('Staged response is not a valid JAR/ZIP archive'));
+                    if (!buf || buf.byteLength === 0) {
+                        return reject(new Error(`Empty part ${partName}`));
                     }
                     resolve(new Uint8Array(buf));
                 };
-                xhr.onerror = () => reject(new Error('Network error downloading spoofed framework.jar'));
-                xhr.ontimeout = () => reject(new Error('Spoofed JAR download timed out'));
+                xhr.onerror = () => reject(new Error(`Network error downloading ${partName}`));
+                xhr.ontimeout = () => reject(new Error(`Timeout downloading ${partName}`));
                 xhr.send();
             });
+        }
+
+        async function downloadStagedOutParts(outAsset, onProgress) {
+            const metaRes = await fetch(`/api/github-workflow?action=staged-meta&asset=${encodeURIComponent(outAsset)}&t=${Date.now()}`, { cache: 'no-store' });
+            const meta = await safeParseJson(metaRes);
+            if (!metaRes.ok || !meta || !meta.ok) {
+                throw new Error((meta && meta.error) || `Staged metadata HTTP ${metaRes.status}`);
+            }
+
+            if (meta.chunked && Array.isArray(meta.part_names) && meta.part_names.length > 0) {
+                const parts = [];
+                let totalLen = 0;
+                for (let i = 0; i < meta.part_names.length; i++) {
+                    const pBytes = await fetchSinglePartBytes(meta.part_names[i]);
+                    parts.push(pBytes);
+                    totalLen += pBytes.byteLength;
+                    if (onProgress) {
+                        onProgress(Math.round(((i + 1) / meta.part_names.length) * 100), i + 1, meta.part_names.length);
+                    }
+                }
+                const combined = new Uint8Array(totalLen);
+                let pos = 0;
+                for (const p of parts) {
+                    combined.set(p, pos);
+                    pos += p.byteLength;
+                }
+                if (combined.byteLength < 100 || combined[0] !== 0x50 || combined[1] !== 0x4B || combined[2] !== 0x03 || combined[3] !== 0x04) {
+                    throw new Error('Assembled spoofed framework.jar is not a valid JAR/ZIP archive');
+                }
+                return combined;
+            }
+
+            const singleBytes = await fetchSinglePartBytes(outAsset);
+            if (singleBytes.byteLength < 100 || singleBytes[0] !== 0x50 || singleBytes[1] !== 0x4B || singleBytes[2] !== 0x03 || singleBytes[3] !== 0x04) {
+                throw new Error('Downloaded spoofed framework.jar is not a valid JAR/ZIP archive');
+            }
+            if (onProgress) onProgress(100, 1, 1);
+            return singleBytes;
         }
 
         async function cleanupGithubStaging(assetsList) {
@@ -6265,19 +6311,19 @@
             const inAsset = `in_fw_${jobId}.jar`;
             const outAsset = `out_fw_${jobId}.jar`;
 
-            setProgress(basePct + slicePct * 0.08, 'Uploading framework.jar to GitHub release staging...');
-            log(`1-Click Smali: Uploading framework.jar (${formatBytes(jarBytes.byteLength)}) via /api/github-workflow...`);
-            await uploadJarToGithubStaging(jarBytes, inAsset, (upPct) => {
-                setProgress(basePct + slicePct * (0.08 + 0.24 * (upPct / 100)), `Uploading framework.jar (${upPct}%)...`);
+            setProgress(basePct + slicePct * 0.08, 'Uploading framework.jar chunks...');
+            log(`1-Click Smali: Uploading framework.jar (${formatBytes(jarBytes.byteLength)}) in 3.5 MB chunks...`);
+            await uploadJarInChunks(jarBytes, inAsset, (pct, cur, tot) => {
+                setProgress(basePct + slicePct * (0.08 + 0.24 * (pct / 100)), `Uploading part ${cur}/${tot} (${pct}%)...`);
             });
-            log('Staged framework.jar on GitHub Release. Dispatching workflow...');
+            log('All input chunks staged on GitHub Release. Dispatching workflow...');
 
             try {
                 setProgress(basePct + slicePct * 0.35, 'Dispatching GitHub Actions runner...');
                 const dispRes = await fetch('/api/github-workflow', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ staged: true, staged_asset: inAsset, kit, api_level: apiLevel })
+                    body: JSON.stringify({ staged: true, chunked: true, staged_asset: inAsset, kit, api_level: apiLevel })
                 });
                 const dispData = await safeParseJson(dispRes);
                 if (!dispRes.ok || !dispData || !dispData.ok) {
@@ -6291,7 +6337,7 @@
 
                 let artifact = null;
                 let runUrl = actionsUrl;
-                for (let poll = 0; poll < 90; poll++) {
+                for (let poll = 0; poll < 95; poll++) {
                     await new Promise(r => setTimeout(r, poll === 0 ? 3500 : 4000));
                     const elapsed = Math.max(1, Math.round((Date.now() - startMs) / 1000));
                     const pollFrac = Math.min(0.45, (elapsed / 120) * 0.45);
@@ -6320,13 +6366,13 @@
                 }
 
                 if (!artifact) {
-                    throw new Error(`GitHub Actions polling timed out after 6m. Inspect run: ${runUrl}`);
+                    throw new Error(`GitHub Actions polling timed out after ~6m. Inspect run: ${runUrl}`);
                 }
 
-                setProgress(basePct + slicePct * 0.85, 'Downloading spoofed framework.jar...');
-                log('Downloading PixelPropsUtils-injected framework.jar from GitHub staging...');
-                const injectedBytes = await downloadStagedJarWithProgress(outAsset, (dlPct) => {
-                    setProgress(basePct + slicePct * (0.85 + 0.13 * (dlPct / 100)), `Downloading spoofed framework.jar (${dlPct}%)...`);
+                setProgress(basePct + slicePct * 0.85, 'Downloading spoofed framework.jar parts...');
+                log('Downloading PixelPropsUtils-injected framework.jar parts from GitHub staging...');
+                const injectedBytes = await downloadStagedOutParts(outAsset, (pct, cur, tot) => {
+                    setProgress(basePct + slicePct * (0.85 + 0.13 * (pct / 100)), `Downloading part ${cur}/${tot} (${pct}%)...`);
                 });
                 return { bytes: injectedBytes, artifact, runUrl };
             } finally {
