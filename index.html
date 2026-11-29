@@ -6185,13 +6185,12 @@
             if (wrap) wrap.style.display = 'none';
         }
 
-        function uploadJarToTempHost(jarBytes, onProgress) {
+        function uploadJarToGithubStaging(jarBytes, assetName, onProgress) {
             return new Promise((resolve, reject) => {
-                const fd = new FormData();
-                fd.append('file', new Blob([jarBytes], { type: 'application/java-archive' }), 'framework.jar');
                 const xhr = new XMLHttpRequest();
-                xhr.open('POST', 'https://tmpfiles.org/api/v1/upload', true);
-                xhr.timeout = 180000;
+                xhr.open('POST', `/api/github-workflow?action=stage-upload&asset=${encodeURIComponent(assetName)}`, true);
+                xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+                xhr.timeout = 240000;
                 xhr.upload.onprogress = (e) => {
                     if (e.lengthComputable && onProgress) {
                         onProgress(Math.round((e.loaded / e.total) * 100));
@@ -6199,33 +6198,33 @@
                 };
                 xhr.onload = () => {
                     if (xhr.status < 200 || xhr.status >= 300) {
-                        return reject(new Error(`Temp upload HTTP ${xhr.status}`));
+                        let msg = `Staging upload HTTP ${xhr.status}`;
+                        try {
+                            const j = JSON.parse(xhr.responseText || '{}');
+                            if (j && j.error) msg = j.error;
+                        } catch (_) {}
+                        return reject(new Error(msg));
                     }
                     try {
-                        const data = JSON.parse(xhr.responseText);
-                        const rawUrl = data && data.data && data.data.url;
-                        if (!rawUrl) return reject(new Error('Temp host returned no download URL'));
-                        let dlUrl = rawUrl.replace(/^http:\/\//i, 'https://');
-                        if (!dlUrl.includes('tmpfiles.org/dl/')) {
-                            dlUrl = dlUrl.replace('tmpfiles.org/', 'tmpfiles.org/dl/');
-                        }
-                        resolve(dlUrl);
+                        const data = JSON.parse(xhr.responseText || '{}');
+                        if (!data || !data.ok) return reject(new Error((data && data.error) || 'Staging upload rejected'));
+                        resolve(data);
                     } catch (_) {
-                        reject(new Error('Invalid response from temp upload host'));
+                        reject(new Error('Invalid response from /api/github-workflow stage-upload'));
                     }
                 };
-                xhr.onerror = () => reject(new Error('Network/CORS error uploading to temp host'));
-                xhr.ontimeout = () => reject(new Error('Temp upload timed out'));
-                xhr.send(fd);
+                xhr.onerror = () => reject(new Error('Network error uploading framework.jar to staging'));
+                xhr.ontimeout = () => reject(new Error('Staging upload timed out'));
+                xhr.send(new Blob([jarBytes], { type: 'application/java-archive' }));
             });
         }
 
-        function downloadJarWithProgress(url, onProgress) {
+        function downloadStagedJarWithProgress(assetName, onProgress) {
             return new Promise((resolve, reject) => {
                 const xhr = new XMLHttpRequest();
-                xhr.open('GET', url, true);
+                xhr.open('GET', `/api/github-workflow?action=staged-download&asset=${encodeURIComponent(assetName)}&t=${Date.now()}`, true);
                 xhr.responseType = 'arraybuffer';
-                xhr.timeout = 180000;
+                xhr.timeout = 240000;
                 xhr.onprogress = (e) => {
                     if (e.lengthComputable && onProgress) {
                         onProgress(Math.round((e.loaded / e.total) * 100));
@@ -6233,87 +6232,106 @@
                 };
                 xhr.onload = () => {
                     if (xhr.status < 200 || xhr.status >= 300) {
-                        return reject(new Error(`Download HTTP ${xhr.status}`));
+                        return reject(new Error(`Staged download HTTP ${xhr.status}`));
                     }
                     const buf = xhr.response;
                     if (!buf || buf.byteLength < 100) {
                         return reject(new Error('Downloaded spoofed framework.jar is empty'));
                     }
+                    const head = new Uint8Array(buf, 0, 4);
+                    if (head[0] !== 0x50 || head[1] !== 0x4B || head[2] !== 0x03 || head[3] !== 0x04) {
+                        return reject(new Error('Staged response is not a valid JAR/ZIP archive'));
+                    }
                     resolve(new Uint8Array(buf));
                 };
-                xhr.onerror = () => reject(new Error('Network/CORS error downloading spoofed framework.jar'));
-                xhr.ontimeout = () => reject(new Error('Download timed out'));
+                xhr.onerror = () => reject(new Error('Network error downloading spoofed framework.jar'));
+                xhr.ontimeout = () => reject(new Error('Spoofed JAR download timed out'));
                 xhr.send();
             });
         }
 
+        async function cleanupGithubStaging(assetsList) {
+            try {
+                await fetch('/api/github-workflow?action=stage-cleanup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ assets: assetsList })
+                });
+            } catch (_) {}
+        }
+
         async function runOneClickGithubSmali(jarBytes, kit, apiLevel, basePct, slicePct) {
-            setProgress(basePct + slicePct * 0.10, 'Uploading framework.jar to cloud runner...');
-            log(`1-Click Smali: Uploading framework.jar (${formatBytes(jarBytes.byteLength)}) to temporary staging...`);
-            const stagedUrl = await uploadJarToTempHost(jarBytes, (upPct) => {
-                setProgress(basePct + slicePct * (0.10 + 0.25 * (upPct / 100)), `Uploading framework.jar (${upPct}%)...`);
+            const jobId = `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+            const inAsset = `in_fw_${jobId}.jar`;
+            const outAsset = `out_fw_${jobId}.jar`;
+
+            setProgress(basePct + slicePct * 0.08, 'Uploading framework.jar to GitHub release staging...');
+            log(`1-Click Smali: Uploading framework.jar (${formatBytes(jarBytes.byteLength)}) via /api/github-workflow...`);
+            await uploadJarToGithubStaging(jarBytes, inAsset, (upPct) => {
+                setProgress(basePct + slicePct * (0.08 + 0.24 * (upPct / 100)), `Uploading framework.jar (${upPct}%)...`);
             });
-            log('Staged framework.jar. Dispatching GitHub Actions Smali runner...');
+            log('Staged framework.jar on GitHub Release. Dispatching workflow...');
 
-            setProgress(basePct + slicePct * 0.38, 'Dispatching GitHub Actions runner...');
-            const dispRes = await fetch('/api/github-workflow', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ framework_url: stagedUrl, kit, api_level: apiLevel })
-            });
-            const dispData = await safeParseJson(dispRes);
-            if (!dispRes.ok || !dispData || !dispData.ok) {
-                throw new Error((dispData && dispData.error) || `GitHub dispatch HTTP ${dispRes.status}`);
-            }
-
-            const triggeredAt = dispData.triggered_at || Date.now();
-            const actionsUrl = dispData.actions_url || 'https://github.com/dravyyyy/Framework-Patcher/actions';
-            const startMs = Date.now();
-            log('GitHub Ubuntu runner queued (Java 21 + baksmali/smali)...');
-
-            let artifact = null;
-            let runUrl = actionsUrl;
-            for (let poll = 0; poll < 75; poll++) {
-                await new Promise(r => setTimeout(r, poll === 0 ? 3500 : 4000));
-                const elapsed = Math.max(1, Math.round((Date.now() - startMs) / 1000));
-                const pollFrac = Math.min(0.40, (elapsed / 95) * 0.40);
-                try {
-                    const sr = await fetch(`/api/github-workflow?action=status&since=${triggeredAt}`, { cache: 'no-store' });
-                    const sd = await safeParseJson(sr);
-                    if (sr.ok && sd && sd.ok) {
-                        if (sd.html_url) runUrl = sd.html_url;
-                        if (!sd.found) {
-                            setProgress(basePct + slicePct * (0.40 + pollFrac * 0.25), `Waiting for GitHub runner (${elapsed}s)...`);
-                        } else if (sd.status !== 'completed') {
-                            const stLabel = String(sd.status || 'running').replace(/_/g, ' ');
-                            setProgress(basePct + slicePct * (0.42 + pollFrac), `GitHub runner: ${stLabel} (${elapsed}s)...`);
-                        } else {
-                            if (sd.conclusion === 'success' && sd.artifact) {
-                                artifact = sd.artifact;
-                                log(`GitHub Actions finished in ${elapsed}s.`);
-                                break;
-                            }
-                            throw new Error(`GitHub Actions ended with: ${sd.conclusion || 'failed'}`);
-                        }
-                    }
-                } catch (e) {
-                    if (/GitHub Actions ended with/.test(e.message)) throw e;
+            try {
+                setProgress(basePct + slicePct * 0.35, 'Dispatching GitHub Actions runner...');
+                const dispRes = await fetch('/api/github-workflow', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ staged: true, staged_asset: inAsset, kit, api_level: apiLevel })
+                });
+                const dispData = await safeParseJson(dispRes);
+                if (!dispRes.ok || !dispData || !dispData.ok) {
+                    throw new Error((dispData && dispData.error) || `GitHub dispatch HTTP ${dispRes.status}`);
                 }
-            }
 
-            if (!artifact) {
-                throw new Error('GitHub Actions timed out while polling (check Actions tab).');
-            }
-            if (!artifact.direct_url) {
-                return { bytes: null, artifact, runUrl };
-            }
+                const triggeredAt = dispData.triggered_at || Date.now();
+                const actionsUrl = dispData.actions_url || 'https://github.com/dravyyyy/Framework-Patcher/actions';
+                const startMs = Date.now();
+                log('GitHub Ubuntu runner queued (Java 21 + baksmali/smali)...');
 
-            setProgress(basePct + slicePct * 0.84, 'Downloading spoofed framework.jar...');
-            log('Downloading PixelPropsUtils-injected framework.jar back into build...');
-            const injectedBytes = await downloadJarWithProgress(artifact.direct_url, (dlPct) => {
-                setProgress(basePct + slicePct * (0.84 + 0.14 * (dlPct / 100)), `Downloading spoofed framework.jar (${dlPct}%)...`);
-            });
-            return { bytes: injectedBytes, artifact, runUrl };
+                let artifact = null;
+                let runUrl = actionsUrl;
+                for (let poll = 0; poll < 90; poll++) {
+                    await new Promise(r => setTimeout(r, poll === 0 ? 3500 : 4000));
+                    const elapsed = Math.max(1, Math.round((Date.now() - startMs) / 1000));
+                    const pollFrac = Math.min(0.45, (elapsed / 120) * 0.45);
+                    try {
+                        const sr = await fetch(`/api/github-workflow?action=status&since=${triggeredAt}`, { cache: 'no-store' });
+                        const sd = await safeParseJson(sr);
+                        if (sr.ok && sd && sd.ok) {
+                            if (sd.html_url) runUrl = sd.html_url;
+                            if (!sd.found) {
+                                setProgress(basePct + slicePct * (0.36 + pollFrac * 0.25), `Waiting for GitHub runner (${elapsed}s)...`);
+                            } else if (sd.status !== 'completed') {
+                                const stLabel = String(sd.status || 'running').replace(/_/g, ' ');
+                                setProgress(basePct + slicePct * (0.38 + pollFrac), `GitHub runner: ${stLabel} (${elapsed}s)...`);
+                            } else {
+                                if (sd.conclusion === 'success') {
+                                    artifact = sd.artifact || { download_url: runUrl };
+                                    log(`GitHub Actions finished in ${elapsed}s.`);
+                                    break;
+                                }
+                                throw new Error(`GitHub Actions ended with: ${sd.conclusion || 'failed'} (${runUrl})`);
+                            }
+                        }
+                    } catch (e) {
+                        if (/GitHub Actions ended with/.test(e.message)) throw e;
+                    }
+                }
+
+                if (!artifact) {
+                    throw new Error(`GitHub Actions polling timed out after 6m. Inspect run: ${runUrl}`);
+                }
+
+                setProgress(basePct + slicePct * 0.85, 'Downloading spoofed framework.jar...');
+                log('Downloading PixelPropsUtils-injected framework.jar from GitHub staging...');
+                const injectedBytes = await downloadStagedJarWithProgress(outAsset, (dlPct) => {
+                    setProgress(basePct + slicePct * (0.85 + 0.13 * (dlPct / 100)), `Downloading spoofed framework.jar (${dlPct}%)...`);
+                });
+                return { bytes: injectedBytes, artifact, runUrl };
+            } finally {
+                await cleanupGithubStaging([inAsset, outAsset]);
+            }
         }
 
         async function auditInjectedFramework(jarBytes, auditObj) {
@@ -6763,7 +6781,7 @@ ${wantGPhotos ? 'ui_print "GPhotos XMLs staged. Ensure Pixel XL Build spoof is a
                         spoofBanner.classList.add('pending');
                         spoofBanner.textContent = `Partial framework.jar spoof — class:${fwSpoofAudit.hasClass ? 'OK' : 'MISSING'}, Instrumentation:${fwSpoofAudit.hasInstHook ? 'OK' : 'MISSING'}, hasSystemFeature:${fwSpoofAudit.hasFeatHook ? 'OK' : 'MISSING'}.`;
                         spoofBanner.style.display = 'block';
-                    } else if (wantAnySmaliKit && smaliEngineMode === 'github') {
+                    } else if (wantAnySmaliKit && smaliEngineMode === 'github' && !fwSpoofAudit.checked) {
                         spoofBanner.classList.add('pending');
                         spoofBanner.textContent = 'GitHub Actions mode: download framework.jar below, upload it to Pixeldrain/GitHub Release, paste the link in Extras Smali Engine above, and tap Run Action.';
                         spoofBanner.style.display = 'block';
