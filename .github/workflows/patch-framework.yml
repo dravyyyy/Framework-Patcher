@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       framework_url:
-        description: 'Direct URL to framework.jar or gh-release://<asset_name>'
+        description: 'Direct URL, gh-release://<asset>, or gh-release-parts://<asset>'
         required: true
         type: string
       kit:
@@ -56,32 +56,55 @@ jobs:
 
           raw = os.environ["FW_URL"].strip()
           out_path = Path("work/input_framework.jar")
+          repo = os.environ["REPO"]
+          token = os.environ["GH_TOKEN"]
+          api_hdr = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+              "User-Agent": "Framework-Patcher-Action"
+          }
+          dl_hdr = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/octet-stream",
+              "X-GitHub-Api-Version": "2022-11-28",
+              "User-Agent": "Framework-Patcher-Action"
+          }
 
-          if raw.startswith("gh-release://"):
+          if raw.startswith("gh-release-parts://"):
+              asset_name = re.sub(r"[^a-zA-Z0-9._-]", "", raw[len("gh-release-parts://"):])
+              req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/smali-staging-v1", headers=api_hdr)
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  rel = json.loads(resp.read().decode("utf-8"))
+              parts = sorted(
+                  [a for a in (rel.get("assets") or []) if isinstance(a.get("name"), str) and a["name"].startswith(asset_name + ".part")],
+                  key=lambda x: x["name"]
+              )
+              if not parts:
+                  raise SystemExit(f"ERROR: No staged chunk parts found for {asset_name!r}.")
+              print(f"Assembling {len(parts)} staged chunk(s) for {asset_name}...")
+              with open(out_path, "wb") as fout:
+                  for p in parts:
+                      dl_req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/assets/{p["id"]}", headers=dl_hdr)
+                      with urllib.request.urlopen(dl_req, timeout=180) as dresp:
+                          fout.write(dresp.read())
+                      # Remove input chunk right after reading to keep release clean
+                      try:
+                          urllib.request.urlopen(
+                              urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/assets/{p["id"]}", headers=api_hdr, method="DELETE"),
+                              timeout=20
+                          )
+                      except Exception:
+                          pass
+          elif raw.startswith("gh-release://"):
               asset_name = re.sub(r"[^a-zA-Z0-9._-]", "", raw[len("gh-release://"):])
-              repo = os.environ["REPO"]
-              token = os.environ["GH_TOKEN"]
-              headers = {
-                  "Authorization": f"Bearer {token}",
-                  "Accept": "application/vnd.github+json",
-                  "X-GitHub-Api-Version": "2022-11-28",
-                  "User-Agent": "Framework-Patcher-Action"
-              }
-              req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/smali-staging-v1", headers=headers)
+              req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/smali-staging-v1", headers=api_hdr)
               with urllib.request.urlopen(req, timeout=30) as resp:
                   rel = json.loads(resp.read().decode("utf-8"))
               asset = next((a for a in (rel.get("assets") or []) if a.get("name") == asset_name), None)
               if not asset:
                   raise SystemExit(f"ERROR: Staged release asset {asset_name!r} not found.")
-              dl_req = urllib.request.Request(
-                  f"https://api.github.com/repos/{repo}/releases/assets/{asset["id"]}",
-                  headers={
-                      "Authorization": f"Bearer {token}",
-                      "Accept": "application/octet-stream",
-                      "X-GitHub-Api-Version": "2022-11-28",
-                      "User-Agent": "Framework-Patcher-Action"
-                  }
-              )
+              dl_req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/assets/{asset["id"]}", headers=dl_hdr)
               with urllib.request.urlopen(dl_req, timeout=180) as dresp:
                   out_path.write_bytes(dresp.read())
               print(f"Downloaded staged GitHub release asset: {asset_name}")
@@ -108,8 +131,8 @@ jobs:
         run: |
           python3 server.py --inject work/input_framework.jar work/framework.jar --kit "$KIT" --api "$API_LEVEL"
 
-      - name: Upload Staged Output Asset (If From Staging Release)
-        if: startsWith(inputs.framework_url, 'gh-release://')
+      - name: Upload Staged Output Parts (3.5MB Each for Vercel-Safe Fetch)
+        if: startsWith(inputs.framework_url, 'gh-release')
         env:
           FW_URL: ${{ inputs.framework_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -120,7 +143,8 @@ jobs:
           from pathlib import Path
 
           raw = os.environ["FW_URL"].strip()
-          in_asset = re.sub(r"[^a-zA-Z0-9._-]", "", raw[len("gh-release://"):])
+          prefix = "gh-release-parts://" if raw.startswith("gh-release-parts://") else "gh-release://"
+          in_asset = re.sub(r"[^a-zA-Z0-9._-]", "", raw[len(prefix):])
           out_asset = "out_" + (in_asset[3:] if in_asset.startswith("in_") else in_asset)
           repo = os.environ["REPO"]
           token = os.environ["GH_TOKEN"]
@@ -134,32 +158,41 @@ jobs:
           with urllib.request.urlopen(req, timeout=30) as resp:
               rel = json.loads(resp.read().decode("utf-8"))
           rel_id = rel["id"]
+
           for a in (rel.get("assets") or []):
-              if a.get("name") == out_asset:
-                  del_req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/assets/{a["id"]}", headers=api_hdr, method="DELETE")
+              an = a.get("name") or ""
+              if an == out_asset or an.startswith(out_asset + ".part"):
                   try:
-                      urllib.request.urlopen(del_req, timeout=20)
+                      urllib.request.urlopen(
+                          urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/assets/{a["id"]}", headers=api_hdr, method="DELETE"),
+                          timeout=20
+                      )
                   except Exception:
                       pass
 
           data = Path("work/framework.jar").read_bytes()
-          up_url = f"https://uploads.github.com/repos/{repo}/releases/{rel_id}/assets?name={out_asset}"
-          up_req = urllib.request.Request(
-              up_url,
-              data=data,
-              method="POST",
-              headers={
-                  "Authorization": f"Bearer {token}",
-                  "Accept": "application/vnd.github+json",
-                  "X-GitHub-Api-Version": "2022-11-28",
-                  "User-Agent": "Framework-Patcher-Action",
-                  "Content-Type": "application/java-archive",
-                  "Content-Length": str(len(data))
-              }
-          )
-          with urllib.request.urlopen(up_req, timeout=180) as uresp:
-              uresp.read()
-          print(f"Uploaded staged output asset: {out_asset} ({len(data)/(1024*1024):.2f} MB)")
+          chunk_sz = 3670016  # 3.5 MiB
+          total_parts = (len(data) + chunk_sz - 1) // chunk_sz
+          for idx in range(total_parts):
+              part_bytes = data[idx * chunk_sz : (idx + 1) * chunk_sz]
+              part_name = f"{out_asset}.part{idx:04d}"
+              up_url = f"https://uploads.github.com/repos/{repo}/releases/{rel_id}/assets?name={part_name}"
+              up_req = urllib.request.Request(
+                  up_url,
+                  data=part_bytes,
+                  method="POST",
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "User-Agent": "Framework-Patcher-Action",
+                      "Content-Type": "application/octet-stream",
+                      "Content-Length": str(len(part_bytes))
+                  }
+              )
+              with urllib.request.urlopen(up_req, timeout=180) as uresp:
+                  uresp.read()
+          print(f"Uploaded {total_parts} staged output part(s) for {out_asset} ({len(data)/(1024*1024):.2f} MB total).")
           '
 
       - name: Resolve Android Version Label
