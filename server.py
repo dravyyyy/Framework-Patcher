@@ -1,0 +1,1081 @@
+#!/usr/bin/env python3
+"""
+CorePatch Studio — Lightweight Smali Backend
+Directly compiles and injects Android 17 / HyperOS 4-safe PixelPropsUtils
+(Google Photos Unlimited Pixel XL + optional 120FPS Game Spoofs) into framework.jar,
+and repacks with uncompressed STORE + exact 4-byte ZipAlign.
+
+Zero external Python dependencies (uses Python 3 standard library + Java + baksmali/smali).
+Run locally:  python3 server.py
+GitHub Actions: python3 server.py --inject input.jar output.jar --kit gphotos --api 37
+"""
+
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import urllib.parse
+import urllib.request
+import zipfile
+import zlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+TOOLS_DIR = Path(os.environ.get("TOOLS_DIR", str(BASE_DIR / "tools"))).resolve()
+BAKSMALI_JAR = TOOLS_DIR / "baksmali.jar"
+SMALI_JAR = TOOLS_DIR / "smali.jar"
+
+SMALI_VERSION = "3.0.10"
+BAKSMALI_URL = f"https://github.com/baksmali/smali/releases/download/{SMALI_VERSION}/baksmali-{SMALI_VERSION}-fat.jar"
+SMALI_URL = f"https://github.com/baksmali/smali/releases/download/{SMALI_VERSION}/smali-{SMALI_VERSION}-fat.jar"
+
+HOST = os.environ.get("HOST", "0.0.0.0")
+PORT = int(os.environ.get("PORT", "8080"))
+MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "250")) * 1024 * 1024
+
+INST_DESC = "Landroid/app/Instrumentation;"
+APM_DESC = "Landroid/app/ApplicationPackageManager;"
+PPU_DESC = "Lcom/internal/PixelPropsUtils;"
+
+DEX_VERSION_TO_API = {
+    "035": 23,
+    "037": 24,
+    "038": 26,
+    "039": 28,
+    "040": 30,
+    "041": 35,
+}
+
+
+# ---------------------------------------------------------------------------
+# Smali Templates (Android 17 / HyperOS 4 Safe — Zero A14 GMS Spoofing)
+# ---------------------------------------------------------------------------
+
+def build_pixel_props_smali(include_120fps: bool) -> str:
+    header = """.class public Lcom/internal/PixelPropsUtils;
+.super Ljava/lang/Object;
+
+.field private static volatile sIsPhotos:Z
+
+.method public constructor <init>()V
+    .locals 0
+    invoke-direct {p0}, Ljava/lang/Object;-><init>()V
+    return-void
+.end method
+
+.method private static setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
+    .locals 2
+
+    :try_start_0
+    const-class v0, Landroid/os/Build;
+    invoke-virtual {v0, p0}, Ljava/lang/Class;->getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;
+    move-result-object v0
+
+    const/4 v1, 0x1
+    invoke-virtual {v0, v1}, Ljava/lang/reflect/Field;->setAccessible(Z)V
+
+    const/4 v1, 0x0
+    invoke-virtual {v0, v1, p1}, Ljava/lang/reflect/Field;->set(Ljava/lang/Object;Ljava/lang/Object;)V
+
+    const/4 v1, 0x0
+    invoke-virtual {v0, v1}, Ljava/lang/reflect/Field;->setAccessible(Z)V
+    :try_end_0
+    .catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0
+
+    :catch_0
+    return-void
+.end method
+"""
+
+    game_helper = ""
+    game_branches = ""
+    if include_120fps:
+        game_helper = """
+.method private static setGameProps(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+    .locals 1
+
+    if-eqz p0, :cond_no_brand
+    const-string v0, "BRAND"
+    invoke-static {v0, p0}, Lcom/internal/PixelPropsUtils;->setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
+
+    :cond_no_brand
+    if-eqz p1, :cond_no_mfr
+    const-string v0, "MANUFACTURER"
+    invoke-static {v0, p1}, Lcom/internal/PixelPropsUtils;->setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
+
+    :cond_no_mfr
+    if-eqz p2, :cond_no_dev
+    const-string v0, "DEVICE"
+    invoke-static {v0, p2}, Lcom/internal/PixelPropsUtils;->setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
+
+    :cond_no_dev
+    if-eqz p3, :cond_no_mod
+    const-string v0, "MODEL"
+    invoke-static {v0, p3}, Lcom/internal/PixelPropsUtils;->setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
+
+    :cond_no_mod
+    return-void
+.end method
+"""
+        game_branches = """
+    # ROG Phone 6
+    const-string v1, "com.ea.gp.fifamobile"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_rog6
+    const-string v1, "com.gameloft.android.ANMP.GloftA9HM"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_rog6
+    const-string v1, "com.madfingergames.legends"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_rog6
+    const-string v1, "com.pearlabyss.blackdesertm"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_rog6
+    const-string v1, "com.pearlabyss.blackdesertm.gl"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :cond_chk_y700
+
+    :cond_rog6
+    const-string v0, "asus"
+    const-string v1, "asus"
+    const-string v2, "AI2201"
+    const-string v3, "ASUS_AI2201"
+    invoke-static {v0, v1, v2, v3}, Lcom/internal/PixelPropsUtils;->setGameProps(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+    return-void
+
+    # Lenovo Y700
+    :cond_chk_y700
+    const-string v1, "com.activision.callofduty.shooter"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_y700
+    const-string v1, "com.garena.game.codm"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_y700
+    const-string v1, "com.tencent.tmgp.kr.codm"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_y700
+    const-string v1, "com.vng.codmvn"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :cond_chk_s24u
+
+    :cond_y700
+    const/4 v0, 0x0
+    const-string v1, "lenovo"
+    const/4 v2, 0x0
+    const-string v3, "Lenovo TB-9707F"
+    invoke-static {v0, v1, v2, v3}, Lcom/internal/PixelPropsUtils;->setGameProps(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+    return-void
+
+    # Galaxy S24 Ultra
+    :cond_chk_s24u
+    const-string v1, "com.pubg.imobile"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_s24u
+    const-string v1, "com.tencent.ig"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_s24u
+    const-string v1, "com.pubg.krmobile"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_s24u
+    const-string v1, "com.rekoo.pubgm"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_s24u
+    const-string v1, "com.tencent.tmgp.pubgmhd"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_s24u
+    const-string v1, "com.vng.pubgmobile"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_s24u
+    const-string v1, "com.netease.lztgglobal"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_s24u
+    const-string v1, "com.riotgames.league.wildrift"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_s24u
+    const-string v1, "com.riotgames.league.wildrifttw"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_s24u
+    const-string v1, "com.riotgames.league.wildriftvn"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_s24u
+    const-string v1, "com.riotgames.league.teamfighttactics"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_s24u
+    const-string v1, "com.riotgames.league.teamfighttacticstw"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_s24u
+    const-string v1, "com.riotgames.league.teamfighttacticsvn"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :cond_chk_op9p
+
+    :cond_s24u
+    const/4 v0, 0x0
+    const-string v1, "Samsung"
+    const/4 v2, 0x0
+    const-string v3, "SM-S928B"
+    invoke-static {v0, v1, v2, v3}, Lcom/internal/PixelPropsUtils;->setGameProps(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+    return-void
+
+    # OnePlus 9 Pro
+    :cond_chk_op9p
+    const-string v1, "com.epicgames.fortnite"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_op9p
+    const-string v1, "com.epicgames.portal"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_op9p
+    const-string v1, "com.tencent.lolm"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :cond_chk_mi11tp
+
+    :cond_op9p
+    const/4 v0, 0x0
+    const-string v1, "OnePlus"
+    const/4 v2, 0x0
+    const-string v3, "LE2123"
+    invoke-static {v0, v1, v2, v3}, Lcom/internal/PixelPropsUtils;->setGameProps(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+    return-void
+
+    # Xiaomi 11T Pro
+    :cond_chk_mi11tp
+    const-string v1, "com.supercell.clashofclans"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_mi11tp
+    const-string v1, "com.ea.gp.apexlegendsmobilefps"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_mi11tp
+    const-string v1, "com.levelinfinite.hotta.gp"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_mi11tp
+    const-string v1, "com.vng.mlbbvn"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :cond_chk_mi13p
+
+    :cond_mi11tp
+    const/4 v0, 0x0
+    const-string v1, "Xiaomi"
+    const/4 v2, 0x0
+    const-string v3, "2107113SI"
+    invoke-static {v0, v1, v2, v3}, Lcom/internal/PixelPropsUtils;->setGameProps(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+    return-void
+
+    # Xiaomi 13 Pro
+    :cond_chk_mi13p
+    const-string v1, "com.levelinfinite.sgameGlobal"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_mi13p
+    const-string v1, "com.tencent.tmgp.sgame"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :cond_chk_f5
+
+    :cond_mi13p
+    const-string v0, "Xiaomi"
+    const-string v1, "Xiaomi"
+    const/4 v2, 0x0
+    const-string v3, "2210132C"
+    invoke-static {v0, v1, v2, v3}, Lcom/internal/PixelPropsUtils;->setGameProps(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+    return-void
+
+    # POCO F5
+    :cond_chk_f5
+    const-string v1, "com.dts.freefiremax"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_f5
+    const-string v1, "com.dts.freefireth"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_f5
+    const-string v1, "com.mobile.legends"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :cond_chk_bs4
+
+    :cond_f5
+    const/4 v0, 0x0
+    const-string v1, "Xiaomi"
+    const/4 v2, 0x0
+    const-string v3, "23049PCD8G"
+    invoke-static {v0, v1, v2, v3}, Lcom/internal/PixelPropsUtils;->setGameProps(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+    return-void
+
+    # Black Shark 4
+    :cond_chk_bs4
+    const-string v1, "com.proximabeta.mf.uamo"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :cond_done
+
+    const/4 v0, 0x0
+    const-string v1, "blackshark"
+    const/4 v2, 0x0
+    const-string v3, "2SM-X706B"
+    invoke-static {v0, v1, v2, v3}, Lcom/internal/PixelPropsUtils;->setGameProps(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+"""
+
+    locals_count = 4 if include_120fps else 2
+    body = f"""
+.method public static setProps(Landroid/content/Context;)V
+    .locals {locals_count}
+
+    if-nez p0, :cond_ctx_ok
+    return-void
+
+    :cond_ctx_ok
+    invoke-virtual {{p0}}, Landroid/content/Context;->getPackageName()Ljava/lang/String;
+    move-result-object v0
+    if-eqz v0, :cond_done
+
+    const-string v1, "com.google.android.apps.photos"
+    invoke-virtual {{v0, v1}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :cond_not_photos
+
+    const/4 v0, 0x1
+    sput-boolean v0, Lcom/internal/PixelPropsUtils;->sIsPhotos:Z
+
+    const-string v0, "BRAND"
+    const-string v1, "google"
+    invoke-static {{v0, v1}}, Lcom/internal/PixelPropsUtils;->setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
+
+    const-string v0, "MANUFACTURER"
+    const-string v1, "Google"
+    invoke-static {{v0, v1}}, Lcom/internal/PixelPropsUtils;->setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
+
+    const-string v0, "DEVICE"
+    const-string v1, "marlin"
+    invoke-static {{v0, v1}}, Lcom/internal/PixelPropsUtils;->setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
+
+    const-string v0, "PRODUCT"
+    const-string v1, "marlin"
+    invoke-static {{v0, v1}}, Lcom/internal/PixelPropsUtils;->setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
+
+    const-string v0, "HARDWARE"
+    const-string v1, "marlin"
+    invoke-static {{v0, v1}}, Lcom/internal/PixelPropsUtils;->setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
+
+    const-string v0, "MODEL"
+    const-string v1, "Pixel XL"
+    invoke-static {{v0, v1}}, Lcom/internal/PixelPropsUtils;->setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
+
+    const-string v0, "ID"
+    const-string v1, "QP1A.191005.007.A3"
+    invoke-static {{v0, v1}}, Lcom/internal/PixelPropsUtils;->setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
+
+    const-string v0, "TYPE"
+    const-string v1, "user"
+    invoke-static {{v0, v1}}, Lcom/internal/PixelPropsUtils;->setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
+
+    const-string v0, "TAGS"
+    const-string v1, "release-keys"
+    invoke-static {{v0, v1}}, Lcom/internal/PixelPropsUtils;->setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
+
+    const-string v0, "FINGERPRINT"
+    const-string v1, "google/marlin/marlin:10/QP1A.191005.007.A3/5972272:user/release-keys"
+    invoke-static {{v0, v1}}, Lcom/internal/PixelPropsUtils;->setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
+    return-void
+
+    :cond_not_photos
+{game_branches}
+    :cond_done
+    return-void
+.end method
+
+.method public static overrideFeature(Ljava/lang/String;)I
+    .locals 2
+
+    if-eqz p0, :cond_pass
+
+    sget-boolean v0, Lcom/internal/PixelPropsUtils;->sIsPhotos:Z
+    if-nez v0, :cond_is_photos
+
+    invoke-static {{}}, Landroid/app/ActivityThread;->currentPackageName()Ljava/lang/String;
+    move-result-object v0
+    if-eqz v0, :cond_pass
+    const-string v1, "com.google.android.apps.photos"
+    invoke-virtual {{v0, v1}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :cond_pass
+    const/4 v0, 0x1
+    sput-boolean v0, Lcom/internal/PixelPropsUtils;->sIsPhotos:Z
+
+    :cond_is_photos
+    const-string v0, "com.google.android.apps.photos.NEXUS_PRELOAD"
+    invoke-virtual {{p0, v0}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-nez v0, :cond_true
+
+    const-string v0, "com.google.android.apps.photos.nexus_preload"
+    invoke-virtual {{p0, v0}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-nez v0, :cond_true
+
+    const-string v0, "com.google.android.feature.PIXEL_EXPERIENCE"
+    invoke-virtual {{p0, v0}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-nez v0, :cond_true
+
+    const-string v0, "com.google.android.feature.GOOGLE_BUILD"
+    invoke-virtual {{p0, v0}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-nez v0, :cond_true
+
+    const-string v0, "com.google.android.feature.GOOGLE_EXPERIENCE"
+    invoke-virtual {{p0, v0}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-nez v0, :cond_true
+
+    const-string v0, "PIXEL_20"
+    invoke-virtual {{p0, v0}}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z
+    move-result v0
+    if-eqz v0, :cond_pass
+
+    const-string v0, "PIXEL_2016"
+    invoke-virtual {{p0, v0}}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z
+    move-result v0
+    if-nez v0, :cond_true
+
+    const/4 v0, 0x0
+    return v0
+
+    :cond_true
+    const/4 v0, 0x1
+    return v0
+
+    :cond_pass
+    const/4 v0, -0x1
+    return v0
+.end method
+"""
+    return header + game_helper + body
+
+
+# ---------------------------------------------------------------------------
+# Fast Pure-Python DEX Scanner & 4-Byte ZipAlign Repacker
+# ---------------------------------------------------------------------------
+
+def dex_info(dex_bytes: bytes) -> tuple[str, set[str]]:
+    """Return (dex_version_str, set_of_class_descriptors) without disassembling."""
+    if len(dex_bytes) < 112 or dex_bytes[:4] != b"dex\n":
+        return "", set()
+    version = dex_bytes[4:7].decode("ascii", errors="ignore")
+    string_ids_size, string_ids_off = struct.unpack_from("<II", dex_bytes, 56)
+    type_ids_size, type_ids_off = struct.unpack_from("<II", dex_bytes, 64)
+    class_defs_size, class_defs_off = struct.unpack_from("<II", dex_bytes, 96)
+
+    def get_string(idx: int) -> str:
+        if idx >= string_ids_size:
+            return ""
+        off = struct.unpack_from("<I", dex_bytes, string_ids_off + idx * 4)[0]
+        if off == 0 or off >= len(dex_bytes):
+            return ""
+        p = off
+        for _ in range(5):
+            if p >= len(dex_bytes):
+                return ""
+            b = dex_bytes[p]
+            p += 1
+            if not (b & 0x80):
+                break
+        end = dex_bytes.find(b"\x00", p)
+        if end == -1:
+            return ""
+        return dex_bytes[p:end].decode("utf-8", errors="ignore")
+
+    classes = set()
+    for c in range(class_defs_size):
+        class_idx = struct.unpack_from("<I", dex_bytes, class_defs_off + c * 32)[0]
+        if class_idx < type_ids_size:
+            str_idx = struct.unpack_from("<I", dex_bytes, type_ids_off + class_idx * 4)[0]
+            classes.add(get_string(str_idx))
+    return version, classes
+
+
+def build_zipaligned_jar(entries: list[tuple[str, bytes]]) -> bytes:
+    """Repack entries uncompressed (STORE) with exact 4-byte local-header alignment."""
+    local_chunks = []
+    cd_chunks = []
+    offset = 0
+    for name, data in entries:
+        name_bytes = name.encode("utf-8")
+        crc = zlib.crc32(data) & 0xFFFFFFFF
+        size = len(data)
+        pad_len = (4 - ((offset + 30 + len(name_bytes)) % 4)) % 4
+        lfh = (
+            struct.pack(
+                "<IHHHHHIIIHH",
+                0x04034B50, 20, 0, 0, 0, 0x0021, crc, size, size, len(name_bytes), pad_len
+            )
+            + name_bytes
+            + (b"\x00" * pad_len)
+        )
+        local_chunks.append(lfh)
+        local_chunks.append(data)
+
+        cdh = (
+            struct.pack(
+                "<IHHHHHHIIIHHHHHII",
+                0x02014B50, 20, 20, 0, 0, 0, 0x0021, crc, size, size, len(name_bytes),
+                0, 0, 0, 0, 0, offset
+            )
+            + name_bytes
+        )
+        cd_chunks.append(cdh)
+        offset += len(lfh) + size
+
+    cd_size = sum(len(c) for c in cd_chunks)
+    eocd = struct.pack("<IHHHHIIH", 0x06054B50, 0, 0, len(entries), len(entries), cd_size, offset, 0)
+    return b"".join(local_chunks) + b"".join(cd_chunks) + eocd
+
+
+def verify_zipalign_4(jar_bytes: bytes) -> tuple[bool, int]:
+    pos = 0
+    count = 0
+    n = len(jar_bytes)
+    while pos + 30 <= n:
+        sig = struct.unpack_from("<I", jar_bytes, pos)[0]
+        if sig != 0x04034B50:
+            break
+        comp_method, _, _, _, comp_sz, uncomp_sz, name_len, extra_len = struct.unpack_from("<HHHIIIHH", jar_bytes, pos + 8)
+        data_off = pos + 30 + name_len + extra_len
+        if comp_method != 0 or comp_sz != uncomp_sz or (data_off % 4 != 0):
+            return False, count
+        count += 1
+        pos = data_off + comp_sz
+    return count > 0, count
+
+
+# ---------------------------------------------------------------------------
+# Surgical Smali Hookers (Handles .locals & .registers, @Throws, @NonNull)
+# ---------------------------------------------------------------------------
+
+def insert_at_method_top(
+    smali_text: str,
+    signature: str,
+    snippet: str,
+    marker: str,
+    min_locals: int = 0,
+    param_regs: int = 0,
+) -> tuple[str, bool]:
+    """Insert `snippet` right after .locals/.registers/.param/.annotation/.prologue/.line."""
+    lines = smali_text.splitlines(keepends=True)
+    out = []
+    i = 0
+    hooked = False
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        if not hooked and line.lstrip().startswith(".method ") and signature in line:
+            i += 1
+            in_annotation = False
+            in_param = False
+            inserted = False
+            already_present = False
+            method_lines = []
+            while i < len(lines):
+                cur = lines[i]
+                method_lines.append(cur)
+                if marker in cur:
+                    already_present = True
+                i += 1
+                if cur.strip().startswith(".end method"):
+                    break
+
+            if already_present:
+                out.extend(method_lines)
+                hooked = True
+                continue
+
+            j = 0
+            while j < len(method_lines):
+                cur = method_lines[j]
+                st = cur.strip()
+                if st.startswith(".end method"):
+                    if not inserted:
+                        out.append(snippet + "\n")
+                        inserted = True
+                        hooked = True
+                    out.append(cur)
+                    j += 1
+                    break
+
+                if not inserted:
+                    if in_annotation:
+                        out.append(cur)
+                        if st == ".end annotation":
+                            in_annotation = False
+                        j += 1
+                        continue
+                    if in_param:
+                        out.append(cur)
+                        if st == ".end param":
+                            in_param = False
+                        j += 1
+                        continue
+                    if st.startswith(".locals "):
+                        if min_locals > 0:
+                            m = re.match(r"^(\s*\.locals\s+)(\d+)(.*)$", cur.rstrip("\r\n"))
+                            if m and int(m.group(2)) < min_locals:
+                                cur = f"{m.group(1)}{min_locals}{m.group(3)}\n"
+                        out.append(cur)
+                        j += 1
+                        continue
+                    if st.startswith(".registers "):
+                        if min_locals > 0:
+                            min_total = param_regs + min_locals
+                            m = re.match(r"^(\s*\.registers\s+)(\d+)(.*)$", cur.rstrip("\r\n"))
+                            if m and int(m.group(2)) < min_total:
+                                cur = f"{m.group(1)}{min_total}{m.group(3)}\n"
+                        out.append(cur)
+                        j += 1
+                        continue
+                    if st == "" or st.startswith("#") or st == ".prologue" or st.startswith(".line "):
+                        out.append(cur)
+                        j += 1
+                        continue
+                    if st.startswith(".annotation "):
+                        in_annotation = True
+                        out.append(cur)
+                        j += 1
+                        continue
+                    if st.startswith(".param "):
+                        out.append(cur)
+                        k = j + 1
+                        while k < len(method_lines) and method_lines[k].strip() == "":
+                            k += 1
+                        if k < len(method_lines) and (
+                            method_lines[k].strip().startswith(".annotation ")
+                            or method_lines[k].strip() == ".end param"
+                        ):
+                            in_param = True
+                        j += 1
+                        continue
+                    out.append(snippet + "\n\n")
+                    inserted = True
+                    hooked = True
+
+                out.append(cur)
+                j += 1
+            continue
+        i += 1
+    return "".join(out), hooked
+
+
+def hook_instrumentation_smali(text: str) -> tuple[str, int]:
+    h_count = 0
+    text, h1 = insert_at_method_top(
+        text,
+        "newApplication(Ljava/lang/ClassLoader;Ljava/lang/String;Landroid/content/Context;)Landroid/app/Application;",
+        "    invoke-static/range {p3 .. p3}, Lcom/internal/PixelPropsUtils;->setProps(Landroid/content/Context;)V",
+        "Lcom/internal/PixelPropsUtils;->setProps(Landroid/content/Context;)V",
+    )
+    if h1:
+        h_count += 1
+    text, h2 = insert_at_method_top(
+        text,
+        "newApplication(Ljava/lang/Class;Landroid/content/Context;)Landroid/app/Application;",
+        "    invoke-static/range {p1 .. p1}, Lcom/internal/PixelPropsUtils;->setProps(Landroid/content/Context;)V",
+        "Lcom/internal/PixelPropsUtils;->setProps(Landroid/content/Context;)V",
+    )
+    if h2:
+        h_count += 1
+    return text, h_count
+
+
+def hook_apm_smali(text: str) -> tuple[str, bool]:
+    feat_hook = (
+        "    invoke-static/range {p1 .. p1}, Lcom/internal/PixelPropsUtils;->overrideFeature(Ljava/lang/String;)I\n"
+        "    move-result v0\n"
+        "    if-ltz v0, :cond_gp_skip\n"
+        "    if-eqz v0, :cond_gp_false\n"
+        "    const/4 v0, 0x1\n"
+        "    return v0\n"
+        "    :cond_gp_false\n"
+        "    const/4 v0, 0x0\n"
+        "    return v0\n"
+        "    :cond_gp_skip"
+    )
+    return insert_at_method_top(
+        text,
+        "hasSystemFeature(Ljava/lang/String;I)Z",
+        feat_hook,
+        "Lcom/internal/PixelPropsUtils;->overrideFeature(Ljava/lang/String;)I",
+        min_locals=1,
+        param_regs=3,  # this(p0), String(p1), int(p2)
+    )
+
+
+# ---------------------------------------------------------------------------
+# Tool Management & Injection Pipeline
+# ---------------------------------------------------------------------------
+
+def ensure_tools() -> tuple[bool, str]:
+    java_bin = shutil.which("java")
+    if not java_bin:
+        return False, "Java runtime ('java') not found in PATH."
+    TOOLS_DIR.mkdir(parents=True, exist_ok=True)
+    for jar_path, url in [(BAKSMALI_JAR, BAKSMALI_URL), (SMALI_JAR, SMALI_URL)]:
+        if not jar_path.exists() or jar_path.stat().st_size < 100_000:
+            print(f"[tools] Downloading {jar_path.name} ({SMALI_VERSION})...", flush=True)
+            req = urllib.request.Request(url, headers={"User-Agent": "CorePatch-Studio-Backend/1.0"})
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                tmp = jar_path.with_suffix(".tmp")
+                with open(tmp, "wb") as fout:
+                    shutil.copyfileobj(resp, fout)
+                tmp.replace(jar_path)
+    return True, "ok"
+
+
+def run_cmd(cmd: list[str]) -> None:
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "Unknown subprocess error").strip()
+        raise RuntimeError(f"Command failed ({' '.join(cmd[:4])}): {err[:600]}")
+
+
+def dex_sort_key(name: str) -> int:
+    if name == "classes.dex":
+        return 1
+    m = re.match(r"^classes(\d+)\.dex$", name)
+    return int(m.group(1)) if m else 9999
+
+
+def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tuple[bytes, dict]:
+    ok, msg = ensure_tools()
+    if not ok:
+        raise RuntimeError(msg)
+
+    include_120fps = (kit == "gphotos_120fps")
+
+    with tempfile.TemporaryDirectory(prefix="corepatch_fw_") as td:
+        tmp_dir = Path(td)
+        src_jar = tmp_dir / "input.jar"
+        src_jar.write_bytes(jar_bytes)
+
+        entries: list[tuple[str, bytes]] = []
+        dex_meta: dict[str, tuple[str, set[str]]] = {}
+        dex_names: list[str] = []
+
+        with zipfile.ZipFile(src_jar, "r") as zin:
+            for info in zin.infolist():
+                if info.is_dir():
+                    continue
+                data = zin.read(info.filename)
+                entries.append((info.filename, data))
+                if re.match(r"^classes\d*\.dex$", info.filename):
+                    ver, classes = dex_info(data)
+                    dex_meta[info.filename] = (ver, classes)
+                    dex_names.append(info.filename)
+
+        if not dex_names:
+            raise RuntimeError("No classes*.dex found in framework.jar (archive may be odexed/empty).")
+
+        dex_names.sort(key=dex_sort_key)
+
+        inst_dex = next((n for n in dex_names if INST_DESC in dex_meta[n][1]), None)
+        apm_dex = next((n for n in dex_names if APM_DESC in dex_meta[n][1]), None)
+        existing_ppu_dex = next((n for n in dex_names if PPU_DESC in dex_meta[n][1]), None)
+
+        if not inst_dex:
+            raise RuntimeError("Landroid/app/Instrumentation; not found in framework.jar.")
+        if not apm_dex:
+            raise RuntimeError("Landroid/app/ApplicationPackageManager; not found in framework.jar.")
+
+        # Determine exact DEX API version matching stock classes.dex
+        primary_ver = dex_meta[inst_dex][0]
+        compile_api = DEX_VERSION_TO_API.get(primary_ver, min(max(requested_api, 28), 35))
+
+        # Patch only the 1 (or 2) DEX file(s) containing Instrumentation & ApplicationPackageManager
+        dexes_to_patch = {inst_dex, apm_dex}
+        entry_map = {name: data for name, data in entries}
+        inst_hooks_applied = 0
+        feat_hook_applied = False
+
+        for dex_name in sorted(dexes_to_patch, key=dex_sort_key):
+            dex_in = tmp_dir / dex_name
+            dex_in.write_bytes(entry_map[dex_name])
+            smali_out = tmp_dir / f"smali_{dex_name}"
+            dex_ver = dex_meta[dex_name][0]
+            dex_api = DEX_VERSION_TO_API.get(dex_ver, compile_api)
+
+            run_cmd(["java", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", "-Xmx512m", "-jar", str(BAKSMALI_JAR), "d", "--api", str(dex_api), str(dex_in), "-o", str(smali_out)])
+
+            if dex_name == inst_dex:
+                inst_smali = smali_out / "android" / "app" / "Instrumentation.smali"
+                if not inst_smali.exists():
+                    raise RuntimeError("baksmali did not produce android/app/Instrumentation.smali")
+                patched_text, cnt = hook_instrumentation_smali(inst_smali.read_text(encoding="utf-8"))
+                if cnt == 0:
+                    raise RuntimeError("Could not match Instrumentation.newApplication() signatures.")
+                inst_smali.write_text(patched_text, encoding="utf-8")
+                inst_hooks_applied = cnt
+
+            if dex_name == apm_dex:
+                apm_smali = smali_out / "android" / "app" / "ApplicationPackageManager.smali"
+                if not apm_smali.exists():
+                    raise RuntimeError("baksmali did not produce android/app/ApplicationPackageManager.smali")
+                patched_text, ok_feat = hook_apm_smali(apm_smali.read_text(encoding="utf-8"))
+                if not ok_feat:
+                    raise RuntimeError("Could not match ApplicationPackageManager.hasSystemFeature(String, int)Z.")
+                apm_smali.write_text(patched_text, encoding="utf-8")
+                feat_hook_applied = True
+
+            # If PixelPropsUtils was previously embedded inside this same DEX, update it in-place
+            if dex_name == existing_ppu_dex:
+                ppu_path = smali_out / "com" / "internal" / "PixelPropsUtils.smali"
+                ppu_path.parent.mkdir(parents=True, exist_ok=True)
+                ppu_path.write_text(build_pixel_props_smali(include_120fps), encoding="utf-8")
+
+            dex_rebuilt = tmp_dir / f"rebuilt_{dex_name}"
+            run_cmd(["java", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", "-Xmx512m", "-jar", str(SMALI_JAR), "a", "--api", str(dex_api), str(smali_out), "-o", str(dex_rebuilt)])
+            entry_map[dex_name] = dex_rebuilt.read_bytes()
+
+        # Compile PixelPropsUtils.smali into a clean dedicated classesN.dex (unless updated in-place above)
+        ppu_target_dex = existing_ppu_dex
+        if existing_ppu_dex not in dexes_to_patch:
+            ppu_dir = tmp_dir / "smali_ppu"
+            ppu_file = ppu_dir / "com" / "internal" / "PixelPropsUtils.smali"
+            ppu_file.parent.mkdir(parents=True, exist_ok=True)
+            ppu_file.write_text(build_pixel_props_smali(include_120fps), encoding="utf-8")
+
+            if existing_ppu_dex and len(dex_meta[existing_ppu_dex][1]) == 1:
+                ppu_target_dex = existing_ppu_dex
+            else:
+                next_idx = max(dex_sort_key(n) for n in dex_names) + 1
+                ppu_target_dex = f"classes{next_idx}.dex"
+
+            ppu_dex_out = tmp_dir / f"rebuilt_{ppu_target_dex}"
+            run_cmd(["java", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", "-Xmx512m", "-jar", str(SMALI_JAR), "a", "--api", str(compile_api), str(ppu_dir), "-o", str(ppu_dex_out)])
+            entry_map[ppu_target_dex] = ppu_dex_out.read_bytes()
+
+        # Preserve original entry order + append new classesN.dex if added
+        final_entries: list[tuple[str, bytes]] = []
+        seen = set()
+        for name, _ in entries:
+            final_entries.append((name, entry_map[name]))
+            seen.add(name)
+        if ppu_target_dex and ppu_target_dex not in seen:
+            final_entries.append((ppu_target_dex, entry_map[ppu_target_dex]))
+
+        aligned_bytes = build_zipaligned_jar(final_entries)
+        ok_align, aligned_cnt = verify_zipalign_4(aligned_bytes)
+        if not ok_align:
+            raise RuntimeError("Internal zipalign -c 4 verification failed.")
+
+        meta = {
+            "kit": kit,
+            "class": PPU_DESC,
+            "ppu_dex": ppu_target_dex,
+            "inst_hooks": inst_hooks_applied,
+            "feat_hook": feat_hook_applied,
+            "aligned_entries": aligned_cnt,
+            "dex_api": compile_api,
+        }
+        return aligned_bytes, meta
+
+
+# ---------------------------------------------------------------------------
+# HTTP Server (Serves index.html + /api/health + /api/inject-framework)
+# ---------------------------------------------------------------------------
+
+class CorePatchHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def send_cors_headers(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Kit, X-Api-Level")
+        self.send_header(
+            "Access-Control-Expose-Headers",
+            "X-Spoof-Class, X-Spoof-Inst-Hooks, X-Spoof-Feat-Hook, X-Spoof-Kit, X-Spoof-Dex, X-ZipAlign-Entries",
+        )
+
+    def send_json(self, code: int, payload: dict):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(code)
+        self.send_cors_headers()
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_cors_headers()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_HEAD(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path in ("/", "/index.html", "/api/health"):
+            self.send_response(200)
+            self.send_cors_headers()
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Type", "application/json; charset=utf-8" if parsed.path == "/api/health" else "text/html; charset=utf-8")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_response(404)
+        self.send_cors_headers()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/api/health":
+            java_ok = shutil.which("java") is not None
+            tools_ready = BAKSMALI_JAR.exists() and SMALI_JAR.exists()
+            self.send_json(200, {
+                "ok": java_ok,
+                "engine": f"baksmali/smali {SMALI_VERSION}",
+                "java": java_ok,
+                "tools_ready": tools_ready,
+            })
+            return
+
+        if parsed.path in ("/", "/index.html"):
+            index_file = BASE_DIR / "index.html"
+            if not index_file.exists():
+                self.send_json(404, {"ok": False, "error": "index.html not found next to server.py"})
+                return
+            data = index_file.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+
+        if parsed.path == "/favicon.ico":
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+
+        self.send_json(404, {"ok": False, "error": "Not found"})
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path != "/api/inject-framework":
+            self.send_json(404, {"ok": False, "error": "Unknown endpoint"})
+            return
+
+        qs = urllib.parse.parse_qs(parsed.query)
+        kit = (qs.get("kit", [self.headers.get("X-Kit", "gphotos")])[0] or "gphotos").strip()
+        if kit not in ("gphotos", "gphotos_120fps"):
+            self.send_json(400, {"ok": False, "error": f"Unsupported kit: {kit}"})
+            return
+
+        try:
+            api_level = int(qs.get("api", [self.headers.get("X-Api-Level", "37")])[0])
+        except ValueError:
+            api_level = 37
+
+        try:
+            content_len = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            content_len = 0
+
+        if content_len <= 0:
+            self.send_json(400, {"ok": False, "error": "Empty framework.jar payload."})
+            return
+        if content_len > MAX_UPLOAD_BYTES:
+            self.send_json(413, {"ok": False, "error": f"Payload exceeds {MAX_UPLOAD_BYTES // (1024*1024)} MB limit."})
+            return
+
+        try:
+            raw_jar = self.rfile.read(content_len)
+            print(f"[inject] Received framework.jar ({len(raw_jar)/(1024*1024):.2f} MB), kit={kit}, api={api_level}", flush=True)
+            patched_jar, meta = inject_framework_jar(raw_jar, kit=kit, requested_api=api_level)
+            print(f"[inject] Success -> {meta}", flush=True)
+
+            self.send_response(200)
+            self.send_cors_headers()
+            self.send_header("Content-Type", "application/java-archive")
+            self.send_header("Content-Disposition", "attachment; filename=\"framework.jar\"")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(patched_jar)))
+            self.send_header("X-Spoof-Class", meta["class"])
+            self.send_header("X-Spoof-Inst-Hooks", str(meta["inst_hooks"]))
+            self.send_header("X-Spoof-Feat-Hook", "true" if meta["feat_hook"] else "false")
+            self.send_header("X-Spoof-Kit", meta["kit"])
+            self.send_header("X-Spoof-Dex", meta["ppu_dex"])
+            self.send_header("X-ZipAlign-Entries", str(meta["aligned_entries"]))
+            self.end_headers()
+            self.wfile.write(patched_jar)
+        except Exception as exc:
+            print(f"[inject] ERROR: {exc}", flush=True)
+            self.send_json(500, {"ok": False, "error": str(exc)})
+
+
+def main():
+    if len(sys.argv) >= 2 and sys.argv[1] == "--inject":
+        import argparse
+        parser = argparse.ArgumentParser(description="Inject PixelPropsUtils directly into framework.jar")
+        parser.add_argument("--inject", action="store_true")
+        parser.add_argument("input_jar", help="Path to input framework.jar")
+        parser.add_argument("output_jar", help="Path to write patched framework.jar")
+        parser.add_argument("--kit", default="gphotos", choices=["gphotos", "gphotos_120fps"])
+        parser.add_argument("--api", type=int, default=37)
+        args = parser.parse_args()
+        raw = Path(args.input_jar).read_bytes()
+        patched, meta = inject_framework_jar(raw, kit=args.kit, requested_api=args.api)
+        Path(args.output_jar).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.output_jar).write_bytes(patched)
+        print("INJECTION_RESULT:", json.dumps(meta, indent=2), flush=True)
+        return
+
+    print(f"CorePatch Studio Smali Backend starting on http://{HOST}:{PORT}", flush=True)
+    if shutil.which("java"):
+        print("[init] Java detected. Tools dir:", TOOLS_DIR, flush=True)
+    else:
+        print("[WARN] 'java' not found in PATH — install OpenJDK 17+ before injecting.", flush=True)
+    server = ThreadingHTTPServer((HOST, PORT), CorePatchHandler)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down.")
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
