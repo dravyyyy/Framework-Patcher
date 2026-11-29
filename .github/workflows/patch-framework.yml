@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       framework_url:
-        description: 'Direct download URL to framework.jar (Pixeldrain / GitHub Release / direct link)'
+        description: 'Direct download URL to framework.jar (auto-staged or Pixeldrain / Release link)'
         required: true
         type: string
       kit:
@@ -52,6 +52,8 @@ jobs:
               u = u.replace("/u/", "/api/file/")
           if "github.com/" in u and "/blob/" in u:
               u = u.replace("github.com/", "raw.githubusercontent.com/").replace("/blob/", "/")
+          if "tmpfiles.org/" in u and "tmpfiles.org/dl/" not in u:
+              u = u.replace("tmpfiles.org/", "tmpfiles.org/dl/")
           print(u)
           ')
           echo "Downloading: $NORM_URL"
@@ -72,6 +74,31 @@ jobs:
         run: |
           python3 server.py --inject work/input_framework.jar work/framework.jar --kit "$KIT" --api "$API_LEVEL"
 
+      - name: Stage Direct Download for 1-Click Browser Fetch
+        id: stage
+        run: |
+          TMP_ID=$(python3 -c '
+          import json, re, subprocess
+          try:
+              out = subprocess.check_output(
+                  ["curl", "-fsS", "--max-time", "120", "-F", "file=@work/framework.jar", "https://tmpfiles.org/api/v1/upload"],
+                  text=True
+              )
+              data = json.loads(out)
+              url = (data.get("data") or {}).get("url", "")
+              m = re.search(r"tmpfiles\.org/(?:dl/)?(\d+)/", url)
+              print(m.group(1) if m else "")
+          except Exception as e:
+              print("")
+          ')
+          if [ -n "$TMP_ID" ]; then
+            echo "Staged direct return URL: https://tmpfiles.org/dl/${TMP_ID}/framework.jar"
+            echo "suffix=__tmp_${TMP_ID}" >> "$GITHUB_OUTPUT"
+          else
+            echo "Direct staging skipped (artifact fallback will be used)."
+            echo "suffix=" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Resolve Android Version Label
         id: ver
         env:
@@ -88,7 +115,6 @@ jobs:
       - name: Upload Patched framework.jar Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: patched-framework-${{ inputs.kit }}-Android${{ steps.ver.outputs.android_ver }}
+          name: patched-framework-${{ inputs.kit }}-Android${{ steps.ver.outputs.android_ver }}${{ steps.stage.outputs.suffix }}
           path: work/framework.jar
           retention-days: 7
-          
