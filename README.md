@@ -123,7 +123,7 @@ Direct Smali injection into `framework.jar` runs through the built-in **Extras S
 
 1. Open **KernelSU**, **KernelSU Next**, **Magisk**, or **APatch**.
 2. Navigate to **Modules → Install from storage**.
-3. Select your generated `CorePatch_DSV_AndroidXX_<author>.zip`.
+3. Select your generated `CorePatch_DSV_AndroidXX_susdraven.zip`.
 4. **Reboot** your device.
 
 The module installer (`customize.sh`) automatically sets proper file permissions and clears `/data/dalvik-cache`, ART cache, and `/data/system/package_cache` so the patched frameworks take effect on boot.
@@ -150,7 +150,7 @@ Google Drive blocks browser CORS fetches and returns an HTML virus-scan warning 
 </details>
 
 <details>
-<summary><strong>Live-installing a modified <code>Settings.apk</code> (<code>UID 1000</code>)</strong></summary>
+<summary><strong>Live-installing a modified </strong></summary>
 
 Ensure both `services.jar` and `miui-services.jar` are patched with **Allow Non-Updateable System Apps** enabled and flashed before installing. Because `com.android.settings` runs under the shared system UID (`1000`), reboot once after installing to prevent temporary Settings or SystemUI instability.
 
