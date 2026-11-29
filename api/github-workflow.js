@@ -31,6 +31,9 @@ function normalizeUrl(rawUrl) {
   if (u.includes('github.com/') && u.includes('/blob/')) {
     u = u.replace('github.com/', 'raw.githubusercontent.com/').replace('/blob/', '/');
   }
+  if (u.includes('tmpfiles.org/') && !u.includes('tmpfiles.org/dl/')) {
+    u = u.replace(/^http:\/\//i, 'https://').replace('tmpfiles.org/', 'tmpfiles.org/dl/');
+  }
   return u;
 }
 
@@ -146,11 +149,14 @@ module.exports = async (req, res) => {
             const ad = await ar.json();
             const valid = (ad.artifacts || []).find(a => !a.expired);
             if (valid) {
+              const tmpMatch = String(valid.name || '').match(/__tmp_(\d+)$/);
+              const cleanName = tmpMatch ? valid.name.replace(/__tmp_\d+$/, '') : valid.name;
               artifact = {
                 id: valid.id,
-                name: valid.name,
+                name: cleanName,
                 size_in_bytes: valid.size_in_bytes,
-                download_url: `/api/github-workflow?action=download&artifact_id=${valid.id}`
+                download_url: `/api/github-workflow?action=download&artifact_id=${valid.id}`,
+                direct_url: tmpMatch ? `https://tmpfiles.org/dl/${tmpMatch[1]}/framework.jar` : null
               };
             }
           }
