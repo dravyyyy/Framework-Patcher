@@ -1160,7 +1160,7 @@ def insert_at_method_top(
     while i < len(lines):
         line = lines[i]
         out.append(line)
-        if not hooked and line.lstrip().startswith(".method ") and signature in line and " abstract " not in line and " native " not in line:
+        if not hooked and line.lstrip().startswith(".method ") and f" {signature}" in line and " abstract " not in line and " native " not in line:
             i += 1
             in_annotation = False
             in_param = False
@@ -1279,7 +1279,7 @@ def insert_before_return_object(
     while i < len(lines):
         line = lines[i]
         out.append(line)
-        if not hooked and line.lstrip().startswith(".method ") and signature in line and " abstract " not in line and " native " not in line:
+        if not hooked and line.lstrip().startswith(".method ") and f" {signature}" in line and " abstract " not in line and " native " not in line:
             i += 1
             already_present = False
             method_lines = []
@@ -1660,7 +1660,9 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
             raise RuntimeError("Landroid/os/SystemProperties; not found in framework.jar.")
 
         primary_ver = dex_meta[inst_dex][0]
-        compile_api = DEX_VERSION_TO_API.get(primary_ver, min(max(requested_api, 28), 35))
+        # Android 12-17 framework DEXes often use DEX 039 headers while carrying Hidden API flags (requires API >= 29).
+        target_dex_api = min(max(requested_api, 29), 35)
+        compile_api = max(DEX_VERSION_TO_API.get(primary_ver, target_dex_api), target_dex_api)
 
         dexes_to_patch = {inst_dex, apm_dex}
         if include_root_hide:
@@ -1692,7 +1694,7 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
             dex_in.write_bytes(entry_map[dex_name])
             smali_out = tmp_dir / f"smali_{dex_name}"
             dex_ver = dex_meta[dex_name][0]
-            dex_api = DEX_VERSION_TO_API.get(dex_ver, compile_api)
+            dex_api = max(DEX_VERSION_TO_API.get(dex_ver, compile_api), compile_api)
 
             run_cmd(["java", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", f"-Xmx{SMALI_XMX}", "-jar", str(BAKSMALI_JAR), "d", "--api", str(dex_api), "-o", str(smali_out), str(dex_in)])
 
