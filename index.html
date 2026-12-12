@@ -7841,13 +7841,21 @@ done
 set_perm $MODPATH/post-fs-data.sh 0 0 0755
 set_perm $MODPATH/service.sh 0 0 0755
 rm -f "$MODPATH/.boot_in_progress"
-rm -rf /data/dalvik-cache/*/*framework*
-rm -rf /data/dalvik-cache/*/*services*
-rm -rf /data/dalvik-cache/*/*miui*
-rm -rf /data/dalvik-cache/*/*SettingsProvider*
+if [ -f "$MODPATH/system/framework/framework.jar" ]; then
+  ui_print "Clearing stale ART/ODEX caches for new framework.jar..."
+  rm -rf /data/dalvik-cache/arm/* /data/dalvik-cache/arm64/* 2>/dev/null
+  rm -rf /data/app/*/*/oat /data/app/*/oat 2>/dev/null
+  rm -rf /data/user*/0/com.google.android.gms/app_chimera/m/*/oat /data/data/com.google.android.gms/app_chimera/m/*/oat 2>/dev/null
+  rm -f /data/system/package-watchdog.xml 2>/dev/null
+else
+  rm -rf /data/dalvik-cache/*/*framework*
+  rm -rf /data/dalvik-cache/*/*services*
+  rm -rf /data/dalvik-cache/*/*miui*
+  rm -rf /data/dalvik-cache/*/*SettingsProvider*
+fi
 rm -rf /data/misc/apexdata/com.android.art/dalvik-cache/*
 rm -rf /data/system/package_cache/*
-ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART caches cleared."
+ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART/ODEX caches cleared."
 `);
 
                 reportLines.push(`----------------------------------------`, `Total Patched Targets: ${totalPatchedItems}`);

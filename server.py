@@ -50,10 +50,8 @@ PPU_DESC = "Lcom/internal/PixelPropsUtils;"
 RHU_DESC = "Lcom/internal/RootHideUtils;"
 
 VALID_KITS = (
-    "gphotos",
     "gphotos_120fps",
     "root_hide",
-    "gphotos+root_hide",
     "gphotos_120fps+root_hide",
 )
 
@@ -100,7 +98,7 @@ def build_pixel_props_smali(include_120fps: bool) -> str:
     const/4 v1, 0x0
     invoke-virtual {v0, v1}, Ljava/lang/reflect/Field;->setAccessible(Z)V
     :try_end_0
-    .catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0
+    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0
 
     :catch_0
     return-void
@@ -1615,9 +1613,9 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
     if kit not in VALID_KITS:
         raise RuntimeError(f"Unsupported kit: {kit}")
 
-    include_ppu = kit in ("gphotos", "gphotos_120fps", "gphotos+root_hide", "gphotos_120fps+root_hide")
+    include_ppu = kit in ("gphotos_120fps", "gphotos_120fps+root_hide")
     include_120fps = kit in ("gphotos_120fps", "gphotos_120fps+root_hide")
-    include_root_hide = kit in ("root_hide", "gphotos+root_hide", "gphotos_120fps+root_hide")
+    include_root_hide = kit in ("root_hide", "gphotos_120fps+root_hide")
 
     with tempfile.TemporaryDirectory(prefix="corepatch_fw_") as td:
         tmp_dir = Path(td)
@@ -1954,7 +1952,7 @@ class CorePatchHandler(BaseHTTPRequestHandler):
             return
 
         qs = urllib.parse.parse_qs(parsed.query)
-        kit = (qs.get("kit", [self.headers.get("X-Kit", "gphotos")])[0] or "gphotos").strip()
+        kit = (qs.get("kit", [self.headers.get("X-Kit", "gphotos_120fps")])[0] or "gphotos_120fps").strip()
         if kit not in VALID_KITS:
             self.send_json(400, {"ok": False, "error": f"Unsupported kit: {kit}"})
             return
@@ -2014,7 +2012,7 @@ def main():
         parser.add_argument("--inject", action="store_true")
         parser.add_argument("input_jar", help="Path to input framework.jar")
         parser.add_argument("output_jar", help="Path to write patched framework.jar")
-        parser.add_argument("--kit", default="gphotos", choices=list(VALID_KITS))
+        parser.add_argument("--kit", default="gphotos_120fps", choices=list(VALID_KITS))
         parser.add_argument("--api", type=int, default=37)
         args = parser.parse_args()
         raw = Path(args.input_jar).read_bytes()
