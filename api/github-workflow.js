@@ -1,11 +1,12 @@
 // Vercel Serverless Function: /api/github-workflow
-// Handles chunked uploads (staying safely under Vercel's 4.5 MB body limit),
-// assembly on GitHub Release 'smali-staging-v1', workflow_dispatch, status polling,
-// artifact/staged downloads, and cleanup.
+// Handles chunked uploads (safely under Vercel's 4.5 MB body limit), paginated GitHub Release
+// staging ('smali-staging-v1'), workflow_dispatch with prev_run_id tracking, status polling,
+// 302 artifact download redirects, chunked staged downloads, and automatic stale-asset cleanup.
 
 const GH_API = 'https://api.github.com';
 const GH_UPLOADS = 'https://uploads.github.com';
 const RELEASE_TAG = 'smali-staging-v1';
+const STALE_ASSET_MS = 45 * 60 * 1000; // 45 minutes
 
 function ghHeaders(token, extra = {}) {
   return {
@@ -48,6 +49,9 @@ async function parseJsonBody(req) {
   if (Buffer.isBuffer(req.body)) {
     try { return JSON.parse(req.body.toString('utf8')); } catch (_) { return {}; }
   }
+  if (req.readableEnded) {
+    return {};
+  }
   return await new Promise((resolve) => {
     let raw = '';
     req.on('data', chunk => { raw += chunk; });
@@ -62,8 +66,14 @@ async function readBinaryBody(req) {
   if (Buffer.isBuffer(req.body)) {
     return req.body;
   }
+  if (typeof req.body === 'string') {
+    return Buffer.from(req.body, 'binary');
+  }
   if (req.body && typeof req.body === 'object' && req.body.type === 'Buffer' && Array.isArray(req.body.data)) {
     return Buffer.from(req.body.data);
+  }
+  if (req.readableEnded) {
+    return Buffer.alloc(0);
   }
   return await new Promise((resolve, reject) => {
     const chunks = [];
@@ -75,7 +85,7 @@ async function readBinaryBody(req) {
 
 async function getOrCreateStagingRelease(cfg) {
   const relUrl = `${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/tags/${encodeURIComponent(RELEASE_TAG)}`;
-  let r = await fetch(relUrl, { headers: ghHeaders(cfg.token) });
+  const r = await fetch(relUrl, { headers: ghHeaders(cfg.token) });
   if (r.ok) {
     return await r.json();
   }
@@ -102,15 +112,50 @@ async function getOrCreateStagingRelease(cfg) {
   throw new Error(`Staging release lookup failed (${r.status}): ${errTxt.slice(0, 220)}`);
 }
 
-async function deleteExistingAssetByName(cfg, release, assetName) {
-  const assets = Array.isArray(release.assets) ? release.assets : [];
+// Paginate /releases/{id}/assets (GitHub truncates rel.assets at 30 items on tag lookup!)
+async function listAllReleaseAssets(cfg, releaseId) {
+  const all = [];
+  for (let page = 1; page <= 10; page++) {
+    const url = `${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/${releaseId}/assets?per_page=100&page=${page}`;
+    const r = await fetch(url, { headers: ghHeaders(cfg.token) });
+    if (!r.ok) {
+      const txt = await r.text();
+      throw new Error(`Release assets list failed (${r.status}): ${txt.slice(0, 200)}`);
+    }
+    const batch = await r.json();
+    if (!Array.isArray(batch) || batch.length === 0) break;
+    all.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return all;
+}
+
+async function deleteAssetById(cfg, assetId) {
+  await fetch(`${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/assets/${assetId}`, {
+    method: 'DELETE',
+    headers: ghHeaders(cfg.token)
+  }).catch(() => {});
+}
+
+async function deleteExistingAssetByName(cfg, assets, assetName) {
   for (const a of assets) {
     if (a && a.name === assetName && a.id) {
-      await fetch(`${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/assets/${a.id}`, {
-        method: 'DELETE',
-        headers: ghHeaders(cfg.token)
-      }).catch(() => {});
+      await deleteAssetById(cfg, a.id);
     }
+  }
+}
+
+async function pruneStaleStagingAssets(cfg, assets) {
+  const cutoff = Date.now() - STALE_ASSET_MS;
+  const stale = assets.filter(a => {
+    if (!a || !a.id || typeof a.name !== 'string') return false;
+    if (!/^(in|out)_fw_/.test(a.name)) return false;
+    const ts = new Date(a.updated_at || a.created_at || 0).getTime();
+    return ts > 0 && ts < cutoff;
+  });
+  // Delete in small parallel batches to stay fast
+  for (let i = 0; i < stale.length; i += 8) {
+    await Promise.all(stale.slice(i, i + 8).map(a => deleteAssetById(cfg, a.id)));
   }
 }
 
@@ -135,8 +180,9 @@ async function uploadBufferToReleaseAsset(cfg, releaseId, assetName, buf, conten
   return await upRes.json();
 }
 
+// Fetch release asset safely without leaking Authorization header across cross-domain redirect
 async function fetchReleaseAssetBytes(cfg, assetId) {
-  const dlRes = await fetch(
+  const metaRes = await fetch(
     `${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/assets/${assetId}`,
     {
       headers: {
@@ -145,14 +191,31 @@ async function fetchReleaseAssetBytes(cfg, assetId) {
         'X-GitHub-Api-Version': '2022-11-28',
         'User-Agent': 'Framework-Patcher-Vercel'
       },
-      redirect: 'follow'
+      redirect: 'manual'
     }
   );
-  if (!dlRes.ok) {
-    const txt = await dlRes.text();
-    throw new Error(`Release asset fetch failed (${dlRes.status}): ${txt.slice(0, 200)}`);
+
+  if (metaRes.status >= 300 && metaRes.status < 400) {
+    const loc = metaRes.headers.get('location');
+    if (!loc) {
+      throw new Error(`Release asset redirect (${metaRes.status}) missing Location header.`);
+    }
+    const dlRes = await fetch(loc, {
+      headers: { 'User-Agent': 'Framework-Patcher-Vercel' },
+      redirect: 'follow'
+    });
+    if (!dlRes.ok) {
+      const txt = await dlRes.text();
+      throw new Error(`Release asset blob fetch failed (${dlRes.status}): ${txt.slice(0, 200)}`);
+    }
+    return Buffer.from(await dlRes.arrayBuffer());
   }
-  return Buffer.from(await dlRes.arrayBuffer());
+
+  if (!metaRes.ok) {
+    const txt = await metaRes.text();
+    throw new Error(`Release asset fetch failed (${metaRes.status}): ${txt.slice(0, 200)}`);
+  }
+  return Buffer.from(await metaRes.arrayBuffer());
 }
 
 module.exports = async (req, res) => {
@@ -209,9 +272,10 @@ module.exports = async (req, res) => {
 
       // 2. Poll latest workflow_dispatch run status & artifact info
       if (action === 'status') {
+        const prevRunId = Number((req.query && req.query.prev_run_id) || 0);
         const since = Number((req.query && req.query.since) || 0);
         const r = await fetch(
-          `${GH_API}/repos/${cfg.owner}/${cfg.repo}/actions/workflows/${encodeURIComponent(cfg.workflow)}/runs?event=workflow_dispatch&per_page=5`,
+          `${GH_API}/repos/${cfg.owner}/${cfg.repo}/actions/workflows/${encodeURIComponent(cfg.workflow)}/runs?event=workflow_dispatch&per_page=10`,
           { headers: ghHeaders(cfg.token) }
         );
         if (!r.ok) {
@@ -219,9 +283,12 @@ module.exports = async (req, res) => {
           return res.status(r.status).json({ ok: false, error: `GitHub API ${r.status}: ${txt.slice(0, 200)}` });
         }
         const data = await r.json();
-        const runs = data.workflow_runs || [];
+        const runs = Array.isArray(data.workflow_runs) ? data.workflow_runs : [];
         let run = null;
-        if (since > 0) {
+        if (prevRunId > 0) {
+          const newer = runs.filter(x => Number(x.id) > prevRunId).sort((a, b) => Number(a.id) - Number(b.id));
+          run = newer[0] || null;
+        } else if (since > 0) {
           run = runs.find(x => new Date(x.created_at).getTime() >= since - 12000) || null;
         } else {
           run = runs[0] || null;
@@ -268,7 +335,7 @@ module.exports = async (req, res) => {
         });
       }
 
-      // 3. Download GitHub Actions artifact ZIP
+      // 3. Download GitHub Actions artifact ZIP via 302 redirect (avoids Vercel 4.5 MB limit)
       if (action === 'download') {
         const artifactId = String((req.query && req.query.artifact_id) || '').replace(/[^0-9]/g, '');
         if (!artifactId) {
@@ -276,8 +343,15 @@ module.exports = async (req, res) => {
         }
         const r = await fetch(
           `${GH_API}/repos/${cfg.owner}/${cfg.repo}/actions/artifacts/${artifactId}/zip`,
-          { headers: ghHeaders(cfg.token), redirect: 'follow' }
+          { headers: ghHeaders(cfg.token), redirect: 'manual' }
         );
+        if (r.status >= 300 && r.status < 400) {
+          const loc = r.headers.get('location');
+          if (loc) {
+            res.setHeader('Location', loc);
+            return res.status(302).end();
+          }
+        }
         if (!r.ok) {
           const txt = await r.text();
           return res.status(r.status || 502).json({ ok: false, error: `Artifact download failed (${r.status}): ${txt.slice(0, 200)}` });
@@ -289,23 +363,25 @@ module.exports = async (req, res) => {
         return res.status(200).send(buf);
       }
 
-      // 4. Staged asset metadata or chunked/direct download
+      // 4. Staged asset metadata (paginated) & chunked download
       if (action === 'staged-meta') {
         const assetName = String((req.query && req.query.asset) || '').replace(/[^a-zA-Z0-9._-]/g, '');
         if (!assetName) {
           return res.status(400).json({ ok: false, error: 'Missing asset name' });
         }
         const rel = await getOrCreateStagingRelease(cfg);
-        const assets = Array.isArray(rel.assets) ? rel.assets : [];
+        const assets = await listAllReleaseAssets(cfg, rel.id);
         const parts = assets
           .filter(a => a && typeof a.name === 'string' && a.name.startsWith(`${assetName}.part`))
           .sort((a, b) => a.name.localeCompare(b.name));
         if (parts.length > 0) {
           return res.status(200).json({
             ok: true,
+            release_id: rel.id,
             chunked: true,
             part_count: parts.length,
             part_names: parts.map(p => p.name),
+            part_ids: parts.map(p => p.id),
             total_size: parts.reduce((acc, p) => acc + (p.size || 0), 0)
           });
         }
@@ -315,26 +391,35 @@ module.exports = async (req, res) => {
         }
         return res.status(200).json({
           ok: true,
+          release_id: rel.id,
           chunked: false,
           part_count: 1,
           part_names: [single.name],
+          part_ids: [single.id],
           total_size: single.size || 0
         });
       }
 
       if (action === 'staged-download') {
+        const assetIdParam = String((req.query && req.query.asset_id) || '').replace(/[^0-9]/g, '');
         const assetName = String((req.query && req.query.asset) || '').replace(/[^a-zA-Z0-9._-]/g, '');
-        if (!assetName) {
-          return res.status(400).json({ ok: false, error: 'Missing asset name' });
+        let targetId = assetIdParam ? Number(assetIdParam) : 0;
+        if (!targetId) {
+          if (!assetName) {
+            return res.status(400).json({ ok: false, error: 'Missing asset name or asset_id' });
+          }
+          const rel = await getOrCreateStagingRelease(cfg);
+          const assets = await listAllReleaseAssets(cfg, rel.id);
+          const asset = assets.find(a => a && a.name === assetName);
+          if (!asset || !asset.id) {
+            return res.status(404).json({ ok: false, error: `Staged asset '${assetName}' not found on release '${RELEASE_TAG}'.` });
+          }
+          targetId = asset.id;
         }
-        const rel = await getOrCreateStagingRelease(cfg);
-        const asset = (rel.assets || []).find(a => a && a.name === assetName);
-        if (!asset || !asset.id) {
-          return res.status(404).json({ ok: false, error: `Staged asset '${assetName}' not found on release '${RELEASE_TAG}'.` });
-        }
-        const buf = await fetchReleaseAssetBytes(cfg, asset.id);
+        const buf = await fetchReleaseAssetBytes(cfg, targetId);
+        const dlName = (assetName || `asset_${targetId}.bin`).replace(/^out_/, '');
         res.setHeader('Content-Type', 'application/octet-stream');
-        res.setHeader('Content-Disposition', `attachment; filename="${assetName.replace(/^out_/, '')}"`);
+        res.setHeader('Content-Disposition', `attachment; filename="${dlName}"`);
         res.setHeader('Content-Length', String(buf.length));
         return res.status(200).send(buf);
       }
@@ -350,6 +435,8 @@ module.exports = async (req, res) => {
         const rawAsset = String((req.query && req.query.asset) || 'in_framework.jar').replace(/[^a-zA-Z0-9._-]/g, '');
         const idx = Number((req.query && req.query.idx) || 0);
         const total = Number((req.query && req.query.total) || 1);
+        const isRetry = String((req.query && req.query.retry) || '') === '1';
+        const passedRelId = Number((req.query && req.query.release_id) || 0);
         const partName = `${rawAsset}.part${String(idx).padStart(4, '0')}`;
 
         const chunkBuf = await readBinaryBody(req);
@@ -360,12 +447,24 @@ module.exports = async (req, res) => {
           return res.status(413).json({ ok: false, error: 'Chunk exceeds 4 MB limit.' });
         }
 
-        const rel = await getOrCreateStagingRelease(cfg);
-        await deleteExistingAssetByName(cfg, rel, partName);
-        const upJson = await uploadBufferToReleaseAsset(cfg, rel.id, partName, chunkBuf, 'application/octet-stream');
+        let releaseId = passedRelId;
+        if (!releaseId || idx === 0 || isRetry) {
+          const rel = await getOrCreateStagingRelease(cfg);
+          releaseId = rel.id;
+          if (idx === 0 || isRetry) {
+            const assets = await listAllReleaseAssets(cfg, releaseId);
+            if (idx === 0) {
+              await pruneStaleStagingAssets(cfg, assets);
+            }
+            await deleteExistingAssetByName(cfg, assets, partName);
+          }
+        }
+
+        const upJson = await uploadBufferToReleaseAsset(cfg, releaseId, partName, chunkBuf, 'application/octet-stream');
 
         return res.status(200).json({
           ok: true,
+          release_id: releaseId,
           part_name: partName,
           idx,
           total,
@@ -374,65 +473,30 @@ module.exports = async (req, res) => {
         });
       }
 
-      // B. Assemble uploaded chunks into the target release asset (for small/medium files)
-      if (qAction === 'stage-assemble') {
-        const body = await parseJsonBody(req);
-        const assetName = String(body.asset || 'in_framework.jar').replace(/[^a-zA-Z0-9._-]/g, '') || 'in_framework.jar';
-        const partNames = Array.isArray(body.parts) ? body.parts.map(p => String(p).replace(/[^a-zA-Z0-9._-]/g, '')) : [];
-        if (partNames.length === 0) {
-          return res.status(400).json({ ok: false, error: 'No part names provided for assembly.' });
-        }
-
-        const rel = await getOrCreateStagingRelease(cfg);
-        const assetByName = new Map((rel.assets || []).filter(a => a && a.name).map(a => [a.name, a]));
-        const buffers = [];
-        for (const pn of partNames) {
-          const a = assetByName.get(pn);
-          if (!a || !a.id) {
-            return res.status(404).json({ ok: false, error: `Missing chunk '${pn}' on staging release.` });
-          }
-          buffers.push(await fetchReleaseAssetBytes(cfg, a.id));
-        }
-
-        const fullBuf = Buffer.concat(buffers);
-        await deleteExistingAssetByName(cfg, rel, assetName);
-        const upJson = await uploadBufferToReleaseAsset(cfg, rel.id, assetName, fullBuf, 'application/java-archive');
-
-        for (const pn of partNames) {
-          await deleteExistingAssetByName(cfg, rel, pn);
-        }
-
-        return res.status(200).json({
-          ok: true,
-          asset_name: assetName,
-          asset_id: upJson.id,
-          size: fullBuf.length
-        });
-      }
-
-      // C. Clean up temporary staged release assets (including any .partXXXX chunks)
+      // B. Clean up temporary staged release assets (paginated, including any .partXXXX chunks)
       if (qAction === 'stage-cleanup') {
         const body = await parseJsonBody(req);
         const assetsToDelete = Array.isArray(body.assets) ? body.assets : ['in_framework.jar', 'out_framework.jar'];
         const rel = await getOrCreateStagingRelease(cfg);
-        const allAssets = Array.isArray(rel.assets) ? rel.assets : [];
+        const allAssets = await listAllReleaseAssets(cfg, rel.id);
 
+        const toRemove = [];
         for (const rawName of assetsToDelete) {
           const clean = String(rawName || '').replace(/[^a-zA-Z0-9._-]/g, '');
           if (!clean) continue;
           for (const a of allAssets) {
             if (a && a.id && (a.name === clean || a.name.startsWith(`${clean}.part`))) {
-              await fetch(`${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/assets/${a.id}`, {
-                method: 'DELETE',
-                headers: ghHeaders(cfg.token)
-              }).catch(() => {});
+              toRemove.push(a.id);
             }
           }
         }
-        return res.status(200).json({ ok: true, cleaned: assetsToDelete });
+        for (let i = 0; i < toRemove.length; i += 8) {
+          await Promise.all(toRemove.slice(i, i + 8).map(id => deleteAssetById(cfg, id)));
+        }
+        return res.status(200).json({ ok: true, cleaned: assetsToDelete, deleted_count: toRemove.length });
       }
 
-      // D. Dispatch workflow_dispatch
+      // C. Dispatch workflow_dispatch (recording prev_run_id first to eliminate race conditions)
       const body = await parseJsonBody(req);
       const useStaged = !!body.staged;
       const stagedChunked = !!body.chunked;
@@ -440,12 +504,27 @@ module.exports = async (req, res) => {
       const frameworkUrl = useStaged
         ? (stagedChunked ? `gh-release-parts://${stagedAsset}` : `gh-release://${stagedAsset}`)
         : normalizeUrl(body.framework_url);
-      const kit = body.kit === 'gphotos_120fps' ? 'gphotos_120fps' : 'gphotos';
+      const validKits = new Set(['gphotos', 'gphotos_120fps', 'root_hide', 'gphotos+root_hide', 'gphotos_120fps+root_hide']);
+      const kit = validKits.has(String(body.kit || '').trim()) ? String(body.kit).trim() : 'gphotos';
       const apiLevel = String(body.api_level || '37').replace(/[^0-9]/g, '') || '37';
 
       if (!frameworkUrl || (!useStaged && !/^https?:\/\//i.test(frameworkUrl))) {
         return res.status(400).json({ ok: false, error: 'A valid https:// direct download URL or staged asset is required.' });
       }
+
+      let prevRunId = 0;
+      try {
+        const lr = await fetch(
+          `${GH_API}/repos/${cfg.owner}/${cfg.repo}/actions/workflows/${encodeURIComponent(cfg.workflow)}/runs?event=workflow_dispatch&per_page=1`,
+          { headers: ghHeaders(cfg.token) }
+        );
+        if (lr.ok) {
+          const ld = await lr.json();
+          if (ld && Array.isArray(ld.workflow_runs) && ld.workflow_runs[0] && ld.workflow_runs[0].id) {
+            prevRunId = Number(ld.workflow_runs[0].id) || 0;
+          }
+        }
+      } catch (_) {}
 
       const ghRes = await fetch(
         `${GH_API}/repos/${cfg.owner}/${cfg.repo}/actions/workflows/${encodeURIComponent(cfg.workflow)}/dispatches`,
@@ -467,6 +546,7 @@ module.exports = async (req, res) => {
         return res.status(200).json({
           ok: true,
           triggered_at: Date.now(),
+          prev_run_id: prevRunId,
           staged: useStaged,
           chunked: stagedChunked,
           staged_asset: stagedAsset,
