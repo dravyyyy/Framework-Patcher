@@ -3724,31 +3724,13 @@
 
             // --- Direct Framework Smali Injectors (Android 12–17 Safe via Smali Engine) ---
             {
-                id: 'gphotos_smali',
-                title: 'Google Photos Unlimited',
-                sub: 'Pixel XL build & feature spoof',
-                targets: ['framework.jar'],
-                group: 'extras',
-                default: false,
-                patchType: 'gphotos_smali_kit'
-            },
-            {
                 id: 'gphotos_120fps_smali',
-                title: 'Photos + 120FPS Games',
-                sub: 'Pixel XL backup & high-FPS game unlock',
+                title: 'Pixel Props + 120FPS',
+                sub: 'Pixel XL Photos backup & 120FPS game unlock',
                 targets: ['framework.jar'],
                 group: 'extras',
                 default: false,
                 patchType: 'gphotos_120fps_kit'
-            },
-            {
-                id: 'gphotos_xml_only',
-                title: 'Pixel 2016 Sysconfig XMLs',
-                sub: 'Companion XMLs for Zygisk / LSPosed',
-                targets: ['sysconfig'],
-                group: 'extras',
-                default: false,
-                patchType: 'gphotos_xml_kit'
             },
             {
                 id: 'root_hiding',
@@ -3789,7 +3771,7 @@
         ];
 
         const PATCH_CATEGORIES = [
-            { id: 'extras', icon: ICONS.sliders, title: 'Extras', sub: 'Optional Smali & sysconfig tweaks', collapsible: true }
+            { id: 'extras', icon: ICONS.sliders, title: 'Extras', sub: 'Optional framework.jar Smali tweaks', collapsible: true }
         ];
 
         const API_META = {
@@ -4133,7 +4115,7 @@
             }
 
             saveGhUrl();
-            const kit = resolveSelectedSmaliKit('gphotos');
+            const kit = resolveSelectedSmaliKit('gphotos_120fps');
             const apiLevel = document.getElementById('android-version-select')?.value || '37';
             const androidVer = (API_META[apiLevel] && API_META[apiLevel].ver) || apiLevel;
 
@@ -4506,7 +4488,7 @@
             const countEl = document.getElementById('cat-count-extras');
             if (countEl) countEl.textContent = `${extrasChecked}/${extrasItems.length}`;
             const toggleBtn = document.getElementById('cat-toggle-extras');
-            if (toggleBtn) toggleBtn.textContent = extrasChecked > 0 ? 'Clear' : 'Photos';
+            if (toggleBtn) toggleBtn.textContent = (extrasChecked > 0) ? 'Clear' : 'All';
 
             const totalActiveToggles = activeGroups.length + extrasChecked;
             if (badge) badge.innerText = `${totalActiveToggles} active`;
@@ -4515,25 +4497,21 @@
         }
 
         function resolveSelectedSmaliKit(fallbackDefault = '') {
-            const wantGPhotos = isExtraPatchEnabled('gphotos_smali');
-            const want120     = isExtraPatchEnabled('gphotos_120fps_smali');
-            const wantRh      = isExtraPatchEnabled('root_hiding');
-            const base = want120 ? 'gphotos_120fps' : (wantGPhotos ? 'gphotos' : '');
-            if (base && wantRh) return `${base}+root_hide`;
-            if (base) return base;
+            const want120 = isExtraPatchEnabled('gphotos_120fps_smali');
+            const wantRh  = isExtraPatchEnabled('root_hiding');
+            if (want120 && wantRh) return 'gphotos_120fps+root_hide';
+            if (want120) return 'gphotos_120fps';
             if (wantRh) return 'root_hide';
             return fallbackDefault;
         }
 
         function formatSmaliKitLabel(kit) {
             const labels = {
-                'gphotos': 'Google Photos Unlimited',
-                'gphotos_120fps': 'Photos + 120FPS Games',
+                'gphotos_120fps': 'Pixel Props + 120FPS',
                 'root_hide': 'Root Hiding',
-                'gphotos+root_hide': 'Photos + Root Hiding',
-                'gphotos_120fps+root_hide': 'Photos + 120FPS + Root Hiding'
+                'gphotos_120fps+root_hide': 'Pixel Props + 120FPS + Root Hiding'
             };
-            return labels[kit] || 'Google Photos Unlimited (Pixel XL)';
+            return labels[kit] || 'Pixel Props + 120FPS';
         }
 
         function updateGithubKitHint() {
@@ -4582,15 +4560,7 @@
         }
 
         function toggleExtraPatch(patchId) {
-            const next = !isExtraPatchEnabled(patchId);
-            extraPatchState[patchId] = next;
-            if (next) {
-                if (patchId === 'gphotos_smali') {
-                    extraPatchState['gphotos_120fps_smali'] = false;
-                } else if (patchId === 'gphotos_120fps_smali') {
-                    extraPatchState['gphotos_smali'] = false;
-                }
-            }
+            extraPatchState[patchId] = !isExtraPatchEnabled(patchId);
             updatePatchCountBadge();
         }
 
@@ -4601,7 +4571,7 @@
             if (catId === 'extras') {
                 const anyChecked = items.some(p => isExtraPatchEnabled(p.id));
                 items.forEach(p => {
-                    extraPatchState[p.id] = (!anyChecked && p.id === 'gphotos_smali');
+                    extraPatchState[p.id] = !anyChecked;
                 });
                 updatePatchCountBadge();
             }
@@ -4614,9 +4584,7 @@
             const list = document.getElementById('patch-list');
             if (list) {
                 const extrasIconMap = {
-                    gphotos_smali: ICONS.image,
                     gphotos_120fps_smali: ICONS.zap,
-                    gphotos_xml_only: ICONS.fileText,
                     root_hiding: ICONS.lock
                 };
 
@@ -4635,7 +4603,7 @@
                                 </div>
                                 <div class="patch-cat-right">
                                     <span class="patch-cat-count" id="cat-count-${cat.id}">0/${items.length}</span>
-                                    <button type="button" class="patch-cat-toggle" id="cat-toggle-${cat.id}" onclick="toggleCategorySelection('${cat.id}', event)">Photos</button>
+                                    <button type="button" class="patch-cat-toggle" id="cat-toggle-${cat.id}" onclick="toggleCategorySelection('${cat.id}', event)">All</button>
                                     <span class="patch-cat-chevron" aria-hidden="true">${ICONS.chevron}</span>
                                 </div>
                             </div>
@@ -7221,14 +7189,11 @@
 
                 let totalPatchedItems = 0;
                 const totalFiles = loadedFiles.length;
-                const wantGPhotosSmali = activePatches.some(p => p.patchType === 'gphotos_smali_kit');
                 const wantGPhotos120   = activePatches.some(p => p.patchType === 'gphotos_120fps_kit');
                 const wantRootHiding   = activePatches.some(p => p.patchType === 'root_hiding_smali_kit');
-                const wantGPhotosXml   = activePatches.some(p => p.patchType === 'gphotos_xml_kit');
-                const wantPpuKit       = wantGPhotosSmali || wantGPhotos120;
+                const wantPpuKit       = wantGPhotos120;
                 const smaliKitId       = resolveSelectedSmaliKit('');
                 const wantAnySmaliKit  = Boolean(smaliKitId);
-                const wantGPhotos      = wantGPhotosXml;
                 const fwSpoofAudit     = {
                     checked: false,
                     hasClass: false, className: '', instHookCount: 0, hasInstHook: false, hasFeatHook: false, ppuDex: '',
@@ -7362,7 +7327,7 @@
                             fwSpoofAudit.hasFeatHook = hdrFeat;
                             fwSpoofAudit.ppuDex = hdrDex;
                             injectedHooks += (hdrInst + (hdrFeat ? 1 : 0) + 1);
-                            log(`[PATCH] framework.jar | PixelPropsUtils -> ${wantGPhotos120 ? 'Photos + 120FPS' : 'Google Photos Unlimited'} (Inst ${hdrInst}/2, Feat ${hdrFeat ? 'OK' : 'MISS'})`);
+                            log(`[PATCH] framework.jar | PixelPropsUtils -> Pixel Props + 120FPS (Inst ${hdrInst}/2, Feat ${hdrFeat ? 'OK' : 'MISS'})`);
                             reportLines.push(`INJECTED_SMALI framework.jar: kit=${smaliKitId}, class=${fwSpoofAudit.className} (${hdrDex}), Instrumentation=${hdrInst}/2, hasSystemFeature=${hdrFeat}`);
                         }
                         if (wantRootHiding || hdrRhCls) {
@@ -7396,7 +7361,7 @@
                             jarModifiedCount += injectedHooks;
                             totalPatchedItems += injectedHooks;
                             if (wantPpuKit || fwSpoofAudit.hasClass) {
-                                log(`[PATCH] framework.jar | PixelPropsUtils -> ${wantGPhotos120 ? 'Photos + 120FPS' : 'Google Photos Unlimited'} (Inst ${fwSpoofAudit.instHookCount}/2, Feat ${fwSpoofAudit.hasFeatHook ? 'OK' : 'MISS'})`);
+                                log(`[PATCH] framework.jar | PixelPropsUtils -> Pixel Props + 120FPS (Inst ${fwSpoofAudit.instHookCount}/2, Feat ${fwSpoofAudit.hasFeatHook ? 'OK' : 'MISS'})`);
                                 reportLines.push(`INJECTED_SMALI framework.jar (GitHub Actions): kit=${smaliKitId}, class=${fwSpoofAudit.className} (${fwSpoofAudit.ppuDex}), Instrumentation=${fwSpoofAudit.instHookCount}/2, hasSystemFeature=${fwSpoofAudit.hasFeatHook}`);
                             }
                             if (wantRootHiding || fwSpoofAudit.hasRootHideClass) {
@@ -7648,30 +7613,6 @@ persist.sys.smartpower.fz.enable=false
                     }
                 }
 
-                if (wantGPhotosXml) {
-                    const nexusXml = `<?xml version="1.0" encoding="utf-8"?>
-<config>
-    <feature name="com.google.android.apps.photos.NEXUS_PRELOAD" />
-    <feature name="com.google.android.apps.photos.nexus_preload" />
-    <feature name="com.google.android.feature.GOOGLE_BUILD" />
-    <feature name="com.google.android.feature.GOOGLE_EXPERIENCE" />
-</config>
-`;
-                    const pixel2016Xml = `<?xml version="1.0" encoding="utf-8"?>
-<config>
-    <feature name="com.google.android.apps.photos.NEXUS_PRELOAD" />
-    <feature name="com.google.android.apps.photos.nexus_preload" />
-    <feature name="com.google.android.feature.PIXEL_EXPERIENCE" />
-</config>
-`;
-                    moduleZip.file('system/etc/sysconfig/nexus.xml', nexusXml);
-                    moduleZip.file('system/etc/sysconfig/pixel_2016_exclusive.xml', pixel2016Xml);
-                    directDownloads.push({ name: 'nexus.xml', meta: 'XML', blob: new Blob([nexusXml], { type: 'application/xml' }) });
-                    directDownloads.push({ name: 'pixel_2016_exclusive.xml', meta: 'XML', blob: new Blob([pixel2016Xml], { type: 'application/xml' }) });
-                    log('[PATCH] sysconfig/*.xml -> Pixel 2016 Sysconfig XMLs');
-                    reportLines.push('BUNDLED system/etc/sysconfig/nexus.xml & pixel_2016_exclusive.xml (Zygisk companion)');
-                }
-
                 moduleZip.file('module.prop',
 `id=dsv_corepatch_module
 name=${modName}
@@ -7749,7 +7690,7 @@ rm -rf /data/dalvik-cache/*/*miui*
 rm -rf /data/dalvik-cache/*/*SettingsProvider*
 rm -rf /data/misc/apexdata/com.android.art/dalvik-cache/*
 rm -rf /data/system/package_cache/*
-${wantGPhotos ? 'ui_print "GPhotos XMLs staged. Ensure Pixel XL Build spoof is active!"\n' : ''}ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART caches cleared."
+ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART caches cleared."
 `);
 
                 reportLines.push(`----------------------------------------`, `Total Patched Targets: ${totalPatchedItems}`);
