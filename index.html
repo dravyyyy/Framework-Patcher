@@ -15,9 +15,9 @@
         [data-theme="dark"] {
             --bg-base: #010102;
             --bg-glow: none;
-            --bg-topbar: rgba(7, 7, 10, 0.88);
-            --bg-surface: rgba(16, 16, 20, 0.78);
-            --bg-tile-grad: linear-gradient(162deg, rgba(28, 28, 33, 0.80) 0%, rgba(13, 13, 16, 0.84) 48%, rgba(7, 7, 10, 0.88) 100%);
+            --bg-topbar: rgba(7, 7, 10, 0.82);
+            --bg-surface: rgba(16, 16, 20, 0.74);
+            --bg-tile-grad: linear-gradient(162deg, rgba(28, 28, 34, 0.74) 0%, rgba(13, 13, 17, 0.79) 48%, rgba(7, 7, 10, 0.84) 100%);
             --bg-elevated: #131316;
             --bg-inset: rgba(255, 255, 255, 0.038);
             --bg-hover: rgba(255, 255, 255, 0.088);
@@ -4807,7 +4807,7 @@
                 return prog;
             }
 
-            // PASS 1: Single-texture lookup for pre-baked spiral galaxy nebula (zero per-frame FBM)
+            // PASS 1: Seamless 20s Looping Cinematic Backdrop (Pre-baked Galaxy + Tileable Cosmic Drift + Anamorphic Core Glow)
             const bgVS = `
                 attribute vec2 aPos;
                 varying vec2 vUv;
@@ -4820,97 +4820,128 @@
             const bgFS = `
                 precision mediump float;
                 varying vec2 vUv;
-                uniform sampler2D uTex;
+                uniform sampler2D uGalaxyTex;
+                uniform sampler2D uCloudTex;
                 uniform vec2 uRes;
                 uniform vec2 uCam;
-                uniform float uAngle;
+                uniform float uPhase;
                 uniform float uWarp;
                 uniform float uLight;
 
+                const float TAU = 6.2831853;
+
                 void main() {
+                    float theta = uPhase * TAU;
                     float aspect = uRes.x / max(1.0, uRes.y);
                     vec2 p = (vUv - 0.5) * vec2(aspect, 1.0);
-                    p -= uCam * 0.06;
 
-                    float wNorm = clamp((uWarp - 1.0) / 16.0, 0.0, 1.0);
-                    p /= (1.0 + wNorm * 0.14);
+                    // Filmed orbital camera pan & breathing dolly zoom
+                    vec2 filmPan = vec2(sin(theta) * 0.085, sin(theta * 2.0) * 0.042);
+                    p -= filmPan + uCam * 0.055;
 
-                    float ct = 0.94275, st = -0.33349;
-                    vec2 tp = vec2(p.x * ct - p.y * st, p.x * st + p.y * ct);
+                    float wNorm = clamp((uWarp - 1.0) / 14.0, 0.0, 1.0);
+                    float dolly = 1.0 + 0.09 * sin(theta - 0.55) + wNorm * 0.14;
+                    p /= dolly;
 
-                    vec2 disk = vec2(tp.x, tp.y * 2.25);
-                    float ca = cos(-uAngle * 0.35), sa = sin(-uAngle * 0.35);
+                    // Gentle gimbal roll sway
+                    float roll = -0.34 + 0.075 * sin(theta + 0.35);
+                    float cr = cos(roll), sr = sin(roll);
+                    vec2 tp = vec2(p.x * cr - p.y * sr, p.x * sr + p.y * cr);
+
+                    // Seamless 2-layer parallax cosmic mist
+                    vec2 mistUv1 = vec2(vUv.x * 1.25 + uPhase, vUv.y * 1.15 - uPhase);
+                    vec2 mistUv2 = vec2(vUv.x * 0.85 - uPhase, vUv.y * 0.90 + uPhase * 2.0);
+                    float mist = texture2D(uCloudTex, mistUv1).r * 0.11 + texture2D(uCloudTex, mistUv2).r * 0.075;
+
+                    // Tilted spiral galaxy making 1 exact revolution per loop
+                    float tiltY = 2.22 + 0.14 * cos(theta);
+                    vec2 disk = vec2(tp.x, tp.y * tiltY);
+                    float ca = cos(-theta), sa = sin(-theta);
                     vec2 rDisk = vec2(disk.x * ca - disk.y * sa, disk.x * sa + disk.y * ca);
-                    vec2 texUv = rDisk * 0.44 + 0.5;
+                    vec2 galUv = rDisk * 0.43 + 0.5;
 
                     float neb = 0.0;
-                    if (texUv.x > 0.0 && texUv.x < 1.0 && texUv.y > 0.0 && texUv.y < 1.0) {
-                        neb = texture2D(uTex, texUv).r;
+                    if (galUv.x > 0.0 && galUv.x < 1.0 && galUv.y > 0.0 && galUv.y < 1.0) {
+                        neb = texture2D(uGalaxyTex, galUv).r;
                     }
 
-                    float warpPulse = exp(-dot(p, p) * 14.0) * wNorm * 0.18;
-                    float lum = neb + warpPulse;
+                    // Soft cinematic anamorphic lens flare breathing across the core
+                    float flareBreath = 0.78 + 0.22 * sin(theta * 2.0 + 0.6);
+                    float anamorphic = exp(-abs(tp.y) * 28.0) * exp(-abs(tp.x) * 2.4) * 0.13 * flareBreath;
+                    float warpPulse = exp(-dot(p, p) * 12.0) * wNorm * 0.16;
+
+                    float lum = neb * 0.96 + mist + anamorphic + warpPulse;
 
                     if (uLight > 0.5) {
-                        vec3 col = mix(vec3(0.918, 0.925, 0.937), vec3(0.11, 0.115, 0.13), clamp(lum * 0.56, 0.0, 0.30));
+                        vec3 col = mix(vec3(0.918, 0.925, 0.937), vec3(0.10, 0.105, 0.125), clamp(lum * 0.56, 0.0, 0.32));
                         gl_FragColor = vec4(col, 1.0);
                     } else {
-                        vec3 col = vec3(0.004, 0.004, 0.007) + vec3(0.90, 0.91, 0.94) * clamp(lum, 0.0, 0.62);
+                        vec3 col = vec3(0.004, 0.005, 0.008) + vec3(0.91, 0.92, 0.96) * clamp(lum, 0.0, 0.68);
                         gl_FragColor = vec4(col, 1.0);
                     }
                 }
             `;
 
-            // PASS 2: Lightweight 3D spiral galaxy & deep-field stars
+            // PASS 2: Seamless Looping 3D Spiral Galaxy & Deep-Field Celestial Sphere
             const galaxyVS = `
                 attribute vec3 aPos;
                 attribute vec4 aMeta;
                 uniform vec2 uRes;
                 uniform vec2 uCam;
                 uniform float uDpr;
-                uniform float uTime;
-                uniform float uAngle;
+                uniform float uPhase;
                 uniform float uWarp;
                 varying float vAlpha;
                 varying float vSpike;
                 varying float vShade;
 
+                const float TAU = 6.2831853;
+
                 void main() {
+                    float theta = uPhase * TAU;
                     float aspect = uRes.x / max(1.0, uRes.y);
-                    float wNorm = clamp((uWarp - 1.0) / 16.0, 0.0, 1.0);
+                    float wNorm = clamp((uWarp - 1.0) / 14.0, 0.0, 1.0);
+                    float dolly = 1.0 + 0.09 * sin(theta - 0.55);
+                    vec2 filmPan = vec2(sin(theta) * 0.085, sin(theta * 2.0) * 0.042);
+
                     vec3 pos = aPos;
+                    float absZ = abs(aMeta.z);
+                    float harm = 2.0 + floor(mod(absZ, 4.0));
+                    float phaseOff = fract(absZ) * TAU;
 
                     if (aMeta.z >= 0.0) {
                         float r = length(pos.xz);
-                        float orb = uAngle * (1.45 / (0.36 + r));
+                        float orb = theta + 0.18 * sin(theta) * max(0.0, 1.0 - r * 0.58);
                         float co = cos(orb), so = sin(orb);
                         pos = vec3(pos.x * co - pos.z * so, pos.y, pos.x * so + pos.z * co);
 
-                        float ci = 0.4357, si = 0.9001;
+                        float inc = 1.12 + 0.075 * cos(theta);
+                        float ci = cos(inc), si = sin(inc);
                         pos = vec3(pos.x, pos.y * ci - pos.z * si, pos.y * si + pos.z * ci);
 
-                        float cr = 0.94275, sr = -0.33349;
+                        float roll = -0.34 + 0.075 * sin(theta + 0.35);
+                        float cr = cos(roll), sr = sin(roll);
                         pos = vec3(pos.x * cr - pos.y * sr, pos.x * sr + pos.y * cr, pos.z);
 
-                        pos.x -= uCam.x * 0.22;
-                        pos.y -= uCam.y * 0.14;
-                        pos.z += 2.65 - wNorm * 0.30;
+                        pos.x -= (filmPan.x * 1.45 + uCam.x * 0.20);
+                        pos.y -= (filmPan.y * 1.45 + uCam.y * 0.13);
+                        pos.z += (2.70 / dolly) - wNorm * 0.28;
                     } else {
-                        pos.x -= uCam.x * 0.10;
-                        pos.y -= uCam.y * 0.07;
+                        pos.x += sin(theta) * 0.18 - uCam.x * 0.09;
+                        pos.y += cos(theta) * 0.10 - uCam.y * 0.06;
                         pos.z += 5.1;
                     }
 
-                    float zSafe = max(0.4, pos.z);
-                    float fov = 1.60 - wNorm * 0.16;
+                    float zSafe = max(0.42, pos.z);
+                    float fov = 1.62 - wNorm * 0.16;
                     vec2 ndc = vec2((pos.x * fov) / (zSafe * aspect), (pos.y * fov) / zSafe);
 
-                    float tw = 0.84 + 0.16 * sin(uTime * 1.8 + abs(aMeta.z) * 13.0);
-                    float distScale = (aMeta.z >= 0.0) ? (2.45 / zSafe) : 1.0;
+                    float tw = 0.82 + 0.18 * sin(theta * harm + phaseOff);
+                    float distScale = (aMeta.z >= 0.0) ? (2.48 / zSafe) : 1.0;
                     float ptSize = aMeta.x * distScale;
 
-                    vAlpha = aMeta.y * tw * smoothstep(0.28, 0.9, zSafe);
-                    vSpike = step(4.8, ptSize);
+                    vAlpha = aMeta.y * tw * smoothstep(0.30, 0.92, zSafe);
+                    vSpike = step(4.6, ptSize);
                     vShade = aMeta.w;
 
                     gl_Position = vec4(ndc, 0.0, 1.0);
@@ -4937,7 +4968,7 @@
                         vec2 a = abs(uv);
                         float sx = max(0.0, 1.0 - a.y * 14.0) * max(0.0, 1.0 - a.x * 2.1);
                         float sy = max(0.0, 1.0 - a.x * 14.0) * max(0.0, 1.0 - a.y * 2.1);
-                        spikes = (sx + sy) * 0.45;
+                        spikes = (sx + sy) * 0.48;
                     }
 
                     float intensity = min(1.0, core + spikes) * vAlpha;
@@ -4951,37 +4982,41 @@
                 }
             `;
 
-            // PASS 3: Fast 3D click-to-warp starfield (streaks + heads)
+            // PASS 3: Seamless Continuous Forward Starflight
             const warpLineVS = `
                 attribute vec3 aPos;
                 attribute vec4 aMeta;
                 uniform vec2 uRes;
                 uniform vec2 uCam;
-                uniform float uTravel;
+                uniform float uPhase;
                 uniform float uWarp;
                 varying float vAlpha;
                 varying float vShade;
 
+                const float TAU = 6.2831853;
+
                 void main() {
+                    float theta = uPhase * TAU;
                     float aspect = uRes.x / max(1.0, uRes.y);
-                    float wNorm = clamp((uWarp - 1.0) / 16.0, 0.0, 1.0);
+                    float wNorm = clamp((uWarp - 1.0) / 14.0, 0.0, 1.0);
+                    vec2 filmPan = vec2(sin(theta) * 0.24, sin(theta * 2.0) * 0.12);
 
-                    float zHead = mod(aPos.z - uTravel, 12.0);
+                    float zHead = mod(aPos.z - uPhase * 12.0, 12.0);
                     if (zHead < 0.0) zHead += 12.0;
-                    zHead += 0.2;
+                    zHead += 0.22;
 
-                    float streakLen = 0.05 + wNorm * (1.1 + aMeta.y * 1.45);
-                    float z = (aMeta.z > 0.5) ? min(12.18, zHead + streakLen) : zHead;
+                    float streakLen = 0.24 + aMeta.y * 0.22 + wNorm * (1.05 + aMeta.y * 1.35);
+                    float z = (aMeta.z > 0.5) ? min(12.20, zHead + streakLen) : zHead;
 
-                    float fov = 1.38 - wNorm * 0.20;
-                    vec2 xy = aPos.xy - uCam * 0.36;
+                    float fov = 1.42 - wNorm * 0.20;
+                    vec2 xy = aPos.xy - filmPan - uCam * 0.34;
                     vec2 ndc = vec2((xy.x * fov) / (z * aspect), (xy.y * fov) / z);
 
-                    float depthFade = smoothstep(12.0, 3.0, zHead) * smoothstep(0.2, 0.65, zHead);
+                    float depthFade = smoothstep(12.0, 2.8, zHead) * smoothstep(0.22, 0.72, zHead);
                     float tailFade = (aMeta.z > 0.5) ? 0.0 : 1.0;
-                    float warpVis = smoothstep(1.08, 1.75, uWarp);
+                    float baseVis = 0.44 + 0.56 * smoothstep(1.05, 2.2, uWarp);
 
-                    vAlpha = depthFade * tailFade * aMeta.y * warpVis;
+                    vAlpha = depthFade * tailFade * aMeta.y * baseVis;
                     vShade = aMeta.w;
                     gl_Position = vec4(ndc, 0.0, 1.0);
                 }
@@ -4993,9 +5028,9 @@
                 varying float vAlpha;
                 varying float vShade;
                 void main() {
-                    if (vAlpha < 0.01) discard;
+                    if (vAlpha < 0.008) discard;
                     if (uLight > 0.5) {
-                        gl_FragColor = vec4(0.06, 0.065, 0.08, vAlpha * 0.68);
+                        gl_FragColor = vec4(0.06, 0.065, 0.08, vAlpha * 0.65);
                     } else {
                         gl_FragColor = vec4(vec3(vShade), vAlpha);
                     }
@@ -5008,29 +5043,33 @@
                 uniform vec2 uRes;
                 uniform vec2 uCam;
                 uniform float uDpr;
-                uniform float uTravel;
+                uniform float uPhase;
                 uniform float uWarp;
                 varying float vAlpha;
                 varying float vSpike;
                 varying float vShade;
 
+                const float TAU = 6.2831853;
+
                 void main() {
+                    float theta = uPhase * TAU;
                     float aspect = uRes.x / max(1.0, uRes.y);
-                    float wNorm = clamp((uWarp - 1.0) / 16.0, 0.0, 1.0);
+                    float wNorm = clamp((uWarp - 1.0) / 14.0, 0.0, 1.0);
+                    vec2 filmPan = vec2(sin(theta) * 0.24, sin(theta * 2.0) * 0.12);
 
-                    float z = mod(aPos.z - uTravel, 12.0);
+                    float z = mod(aPos.z - uPhase * 12.0, 12.0);
                     if (z < 0.0) z += 12.0;
-                    z += 0.2;
+                    z += 0.22;
 
-                    float fov = 1.38 - wNorm * 0.20;
-                    vec2 xy = aPos.xy - uCam * 0.36;
+                    float fov = 1.42 - wNorm * 0.20;
+                    vec2 xy = aPos.xy - filmPan - uCam * 0.34;
                     vec2 ndc = vec2((xy.x * fov) / (z * aspect), (xy.y * fov) / z);
 
-                    float depthFade = smoothstep(12.0, 3.2, z) * smoothstep(0.2, 0.55, z);
-                    float ptSize = aMeta.x * (3.2 / (z + 0.85));
+                    float depthFade = smoothstep(12.0, 3.0, z) * smoothstep(0.22, 0.60, z);
+                    float ptSize = aMeta.x * (3.15 / (z + 0.85));
 
                     vAlpha = depthFade * aMeta.y;
-                    vSpike = step(4.6, ptSize * (1.0 - wNorm * 0.5));
+                    vSpike = step(4.5, ptSize * (1.0 - wNorm * 0.5));
                     vShade = aMeta.w;
 
                     gl_Position = vec4(ndc, 0.0, 1.0);
@@ -5038,17 +5077,31 @@
                 }
             `;
 
+            // PASS 4: Choreographed Looping Shooting Stars
+            const meteorVS = `
+                attribute vec2 aPos;
+                attribute float aAlpha;
+                varying float vAlpha;
+                varying float vShade;
+                void main() {
+                    vAlpha = aAlpha;
+                    vShade = 1.0;
+                    gl_Position = vec4(aPos, 0.0, 1.0);
+                }
+            `;
+
             const bgProg       = createProgram(bgVS, bgFS);
             const galaxyProg   = createProgram(galaxyVS, starPointFS);
             const warpLineProg = createProgram(warpLineVS, warpLineFS);
             const warpHeadProg = createProgram(warpHeadVS, starPointFS);
+            const meteorProg   = createProgram(meteorVS, warpLineFS);
 
-            if (!bgProg || !galaxyProg || !warpLineProg || !warpHeadProg) {
+            if (!bgProg || !galaxyProg || !warpLineProg || !warpHeadProg || !meteorProg) {
                 initFallbackStarfield2D(canvas, prefersReduced);
                 return;
             }
 
-            // Pre-bake a single 512x512 monochrome spiral nebula texture once on init
+            // Pre-bake Texture 1: 512x512 Monochrome Spiral Galaxy (baked once at startup)
             function createBakedNebulaTexture() {
                 const sz = 512;
                 const oc = document.createElement('canvas');
@@ -5064,9 +5117,9 @@
                     octx.translate(c, c);
 
                     const halo = octx.createRadialGradient(0, 0, 0, 0, 0, R);
-                    halo.addColorStop(0.00, 'rgba(255,255,255,0.22)');
-                    halo.addColorStop(0.24, 'rgba(255,255,255,0.09)');
-                    halo.addColorStop(0.62, 'rgba(255,255,255,0.025)');
+                    halo.addColorStop(0.00, 'rgba(255,255,255,0.24)');
+                    halo.addColorStop(0.24, 'rgba(255,255,255,0.10)');
+                    halo.addColorStop(0.62, 'rgba(255,255,255,0.028)');
                     halo.addColorStop(1.00, 'rgba(0,0,0,0)');
                     octx.fillStyle = halo;
                     octx.beginPath();
@@ -5079,15 +5132,15 @@
                     for (let a = 0; a < 4; a++) {
                         const isMain = a < 2;
                         const baseAng = a * Math.PI + (isMain ? 0 : 1.48);
-                        const steps = isMain ? 52 : 30;
+                        const steps = isMain ? 56 : 32;
                         for (let i = 2; i < steps; i++) {
                             const t = i / steps;
-                            const dist = Math.pow(t, 1.05) * R * (isMain ? 0.92 : 0.75);
+                            const dist = Math.pow(t, 1.05) * R * (isMain ? 0.92 : 0.76);
                             const ang = baseAng + Math.log(t * 14.0 + 1.0) * 1.9 + (rnd() - 0.5) * 0.28;
                             const x = Math.cos(ang) * dist;
                             const y = Math.sin(ang) * dist;
                             const rad = (10 + t * R * (isMain ? 0.16 : 0.11)) * (0.75 + rnd() * 0.5);
-                            const al = (isMain ? 0.045 : 0.022) * (1 - t * 0.72);
+                            const al = (isMain ? 0.048 : 0.024) * (1 - t * 0.72);
                             const g = octx.createRadialGradient(x, y, 0, x, y, rad);
                             g.addColorStop(0, `rgba(255,255,255,${al.toFixed(4)})`);
                             g.addColorStop(1, 'rgba(0,0,0,0)');
@@ -5108,7 +5161,7 @@
                             const y = Math.sin(ang) * dist;
                             const dr = 7 + t * R * 0.06;
                             const dg = octx.createRadialGradient(x, y, 0, x, y, dr);
-                            dg.addColorStop(0, `rgba(0,0,0,${(0.32 * (1 - t * 0.6)).toFixed(3)})`);
+                            dg.addColorStop(0, `rgba(0,0,0,${(0.34 * (1 - t * 0.6)).toFixed(3)})`);
                             dg.addColorStop(1, 'rgba(0,0,0,0)');
                             octx.fillStyle = dg;
                             octx.beginPath();
@@ -5117,14 +5170,14 @@
                         }
                     }
 
-                    const core = octx.createRadialGradient(0, 0, 0, 0, 0, R * 0.25);
-                    core.addColorStop(0.0, 'rgba(255,255,255,0.68)');
-                    core.addColorStop(0.24, 'rgba(255,255,255,0.28)');
-                    core.addColorStop(0.65, 'rgba(255,255,255,0.06)');
+                    const core = octx.createRadialGradient(0, 0, 0, 0, 0, R * 0.26);
+                    core.addColorStop(0.0, 'rgba(255,255,255,0.72)');
+                    core.addColorStop(0.24, 'rgba(255,255,255,0.30)');
+                    core.addColorStop(0.65, 'rgba(255,255,255,0.07)');
                     core.addColorStop(1.0, 'rgba(0,0,0,0)');
                     octx.fillStyle = core;
                     octx.beginPath();
-                    octx.arc(0, 0, R * 0.25, 0, Math.PI * 2);
+                    octx.arc(0, 0, R * 0.26, 0, Math.PI * 2);
                     octx.fill();
                     octx.restore();
                 }
@@ -5139,7 +5192,53 @@
                 return tex;
             }
 
+            // Pre-bake Texture 2: 256x256 Seamlessly Tileable Cosmic Mist Veil
+            function createTileableMistTexture() {
+                const sz = 256;
+                const oc = document.createElement('canvas');
+                oc.width = sz;
+                oc.height = sz;
+                const octx = oc.getContext('2d');
+                if (octx) {
+                    octx.fillStyle = '#000000';
+                    octx.fillRect(0, 0, sz, sz);
+                    let seed = 91823;
+                    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+                    for (let i = 0; i < 34; i++) {
+                        const cx = rnd() * sz;
+                        const cy = rnd() * sz;
+                        const rad = 28 + rnd() * 58;
+                        const al = 0.06 + rnd() * 0.10;
+                        for (let ox = -1; ox <= 1; ox++) {
+                            for (let oy = -1; oy <= 1; oy++) {
+                                const x = cx + ox * sz;
+                                const y = cy + oy * sz;
+                                if (x + rad < 0 || x - rad > sz || y + rad < 0 || y - rad > sz) continue;
+                                const g = octx.createRadialGradient(x, y, 0, x, y, rad);
+                                g.addColorStop(0, `rgba(255,255,255,${al.toFixed(3)})`);
+                                g.addColorStop(1, 'rgba(0,0,0,0)');
+                                octx.fillStyle = g;
+                                octx.beginPath();
+                                octx.arc(x, y, rad, 0, Math.PI * 2);
+                                octx.fill();
+                            }
+                        }
+                    }
+                }
+
+                const tex = gl.createTexture();
+                gl.bindTexture(gl.TEXTURE_2D, tex);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, oc);
+                return tex;
+            }
+
             const nebulaTex = createBakedNebulaTexture();
+            const cloudTex  = createTileableMistTexture();
 
             const quadBuf = gl.createBuffer();
             gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
@@ -5153,8 +5252,8 @@
             }
 
             const isMobile = Math.min(window.innerWidth, window.innerHeight) < 768;
-            const GALAXY_STARS = isMobile ? 1900 : 3400;
-            const DEEP_STARS   = isMobile ? 700  : 1200;
+            const GALAXY_STARS = isMobile ? 1850 : 3300;
+            const DEEP_STARS   = isMobile ? 650  : 1150;
             const TOTAL_GAL    = GALAXY_STARS + DEEP_STARS;
             const galData      = new Float32Array(TOTAL_GAL * 7);
 
@@ -5193,7 +5292,7 @@
                 galData[ptr++] = z;
                 galData[ptr++] = size;
                 galData[ptr++] = alpha;
-                galData[ptr++] = Math.random() * 100.0;
+                galData[ptr++] = Math.floor(Math.random() * 4) + Math.random();
                 galData[ptr++] = 0.80 + Math.random() * 0.20;
             }
 
@@ -5207,7 +5306,7 @@
                 galData[ptr++] = Math.abs(r * Math.cos(phi));
                 galData[ptr++] = 0.95 + mag * (mag > 0.91 ? 5.2 : 2.1);
                 galData[ptr++] = 0.18 + mag * 0.80;
-                galData[ptr++] = -(0.1 + Math.random() * 100.0);
+                galData[ptr++] = -(Math.floor(Math.random() * 4) + 0.05 + Math.random() * 0.9);
                 galData[ptr++] = 0.76 + Math.random() * 0.24;
             }
 
@@ -5215,7 +5314,7 @@
             gl.bindBuffer(gl.ARRAY_BUFFER, galaxyBuf);
             gl.bufferData(gl.ARRAY_BUFFER, galData, gl.STATIC_DRAW);
 
-            const WARP_STARS = isMobile ? 320 : 580;
+            const WARP_STARS = isMobile ? 320 : 560;
             const warpHeadData = new Float32Array(WARP_STARS * 7);
             const warpLineData = new Float32Array(WARP_STARS * 2 * 7);
 
@@ -5227,8 +5326,8 @@
                 const z = Math.random() * 12.0;
                 const mag = Math.pow(Math.random(), 2.3);
                 const size = 1.05 + mag * (mag > 0.88 ? 4.4 : 2.2);
-                const alpha = 0.30 + mag * 0.70;
-                const phase = Math.random() * 60.0;
+                const alpha = 0.32 + mag * 0.68;
+                const phase = Math.random();
                 const shade = 0.84 + Math.random() * 0.16;
 
                 warpHeadData[hp++] = x; warpHeadData[hp++] = y; warpHeadData[hp++] = z;
@@ -5249,14 +5348,25 @@
             gl.bindBuffer(gl.ARRAY_BUFFER, warpLineBuf);
             gl.bufferData(gl.ARRAY_BUFFER, warpLineData, gl.STATIC_DRAW);
 
+            const meteorData = new Float32Array(12);
+            const meteorBuf = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, meteorBuf);
+            gl.bufferData(gl.ARRAY_BUFFER, meteorData, gl.DYNAMIC_DRAW);
+
+            const METEOR_SPECS = [
+                { startPhase: 0.14, dur: 0.075, x0: -0.78, y0: 0.72, dx: 0.62, dy: -0.44, tail: 0.24 },
+                { startPhase: 0.62, dur: 0.070, x0:  0.74, y0: 0.66, dx: -0.58, dy: -0.38, tail: 0.22 }
+            ];
+
             const bgLoc = {
-                aPos:   gl.getAttribLocation(bgProg, 'aPos'),
-                uTex:   gl.getUniformLocation(bgProg, 'uTex'),
-                uRes:   gl.getUniformLocation(bgProg, 'uRes'),
-                uCam:   gl.getUniformLocation(bgProg, 'uCam'),
-                uAngle: gl.getUniformLocation(bgProg, 'uAngle'),
-                uWarp:  gl.getUniformLocation(bgProg, 'uWarp'),
-                uLight: gl.getUniformLocation(bgProg, 'uLight')
+                aPos:       gl.getAttribLocation(bgProg, 'aPos'),
+                uGalaxyTex: gl.getUniformLocation(bgProg, 'uGalaxyTex'),
+                uCloudTex:  gl.getUniformLocation(bgProg, 'uCloudTex'),
+                uRes:       gl.getUniformLocation(bgProg, 'uRes'),
+                uCam:       gl.getUniformLocation(bgProg, 'uCam'),
+                uPhase:     gl.getUniformLocation(bgProg, 'uPhase'),
+                uWarp:      gl.getUniformLocation(bgProg, 'uWarp'),
+                uLight:     gl.getUniformLocation(bgProg, 'uLight')
             };
             const galLoc = {
                 aPos:   gl.getAttribLocation(galaxyProg, 'aPos'),
@@ -5264,36 +5374,41 @@
                 uRes:   gl.getUniformLocation(galaxyProg, 'uRes'),
                 uCam:   gl.getUniformLocation(galaxyProg, 'uCam'),
                 uDpr:   gl.getUniformLocation(galaxyProg, 'uDpr'),
-                uTime:  gl.getUniformLocation(galaxyProg, 'uTime'),
-                uAngle: gl.getUniformLocation(galaxyProg, 'uAngle'),
+                uPhase: gl.getUniformLocation(galaxyProg, 'uPhase'),
                 uWarp:  gl.getUniformLocation(galaxyProg, 'uWarp'),
                 uLight: gl.getUniformLocation(galaxyProg, 'uLight')
             };
             const wlLoc = {
-                aPos:    gl.getAttribLocation(warpLineProg, 'aPos'),
-                aMeta:   gl.getAttribLocation(warpLineProg, 'aMeta'),
-                uRes:    gl.getUniformLocation(warpLineProg, 'uRes'),
-                uCam:    gl.getUniformLocation(warpLineProg, 'uCam'),
-                uTravel: gl.getUniformLocation(warpLineProg, 'uTravel'),
-                uWarp:   gl.getUniformLocation(warpLineProg, 'uWarp'),
-                uLight:  gl.getUniformLocation(warpLineProg, 'uLight')
+                aPos:   gl.getAttribLocation(warpLineProg, 'aPos'),
+                aMeta:  gl.getAttribLocation(warpLineProg, 'aMeta'),
+                uRes:   gl.getUniformLocation(warpLineProg, 'uRes'),
+                uCam:   gl.getUniformLocation(warpLineProg, 'uCam'),
+                uPhase: gl.getUniformLocation(warpLineProg, 'uPhase'),
+                uWarp:  gl.getUniformLocation(warpLineProg, 'uWarp'),
+                uLight: gl.getUniformLocation(warpLineProg, 'uLight')
             };
             const whLoc = {
-                aPos:    gl.getAttribLocation(warpHeadProg, 'aPos'),
-                aMeta:   gl.getAttribLocation(warpHeadProg, 'aMeta'),
-                uRes:    gl.getUniformLocation(warpHeadProg, 'uRes'),
-                uCam:    gl.getUniformLocation(warpHeadProg, 'uCam'),
-                uDpr:    gl.getUniformLocation(warpHeadProg, 'uDpr'),
-                uTravel: gl.getUniformLocation(warpHeadProg, 'uTravel'),
-                uWarp:   gl.getUniformLocation(warpHeadProg, 'uWarp'),
-                uLight:  gl.getUniformLocation(warpHeadProg, 'uLight')
+                aPos:   gl.getAttribLocation(warpHeadProg, 'aPos'),
+                aMeta:  gl.getAttribLocation(warpHeadProg, 'aMeta'),
+                uRes:   gl.getUniformLocation(warpHeadProg, 'uRes'),
+                uCam:   gl.getUniformLocation(warpHeadProg, 'uCam'),
+                uDpr:   gl.getUniformLocation(warpHeadProg, 'uDpr'),
+                uPhase: gl.getUniformLocation(warpHeadProg, 'uPhase'),
+                uWarp:  gl.getUniformLocation(warpHeadProg, 'uWarp'),
+                uLight: gl.getUniformLocation(warpHeadProg, 'uLight')
+            };
+            const mtLoc = {
+                aPos:   gl.getAttribLocation(meteorProg, 'aPos'),
+                aAlpha: gl.getAttribLocation(meteorProg, 'aAlpha'),
+                uLight: gl.getUniformLocation(meteorProg, 'uLight')
             };
 
+            const LOOP_SEC = 20.0;
             let W = 1, H = 1, DPR = 1;
             let camTargetX = 0, camTargetY = 0, camX = 0, camY = 0;
             let warp = 1.0, warpVel = 0.0, warpTarget = 1.0;
             let isPointerHeld = false;
-            let galaxyAngle = 0.0, travelZ = 0.0, elapsedSec = 0.0;
+            let loopTime = 0.0;
             let lastTime = performance.now();
             let rafId = 0;
 
@@ -5307,8 +5422,8 @@
                 gl.viewport(0, 0, canvas.width, canvas.height);
             }
 
-            function boostWarp(impulse = 5.4) {
-                warpTarget = Math.min(20.0, Math.max(warpTarget, warp) + impulse);
+            function boostWarp(impulse = 3.2) {
+                warpTarget = Math.min(12.0, Math.max(warpTarget, warp) + impulse);
             }
 
             const STRIDE = 7 * 4;
@@ -5321,17 +5436,16 @@
                 const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
                 lastTime = now;
                 const stepScale = dt * 60;
-                elapsedSec += dt;
 
                 if (isPointerHeld) {
-                    warpTarget = Math.min(20.0, warpTarget + 0.18 * stepScale);
+                    warpTarget = Math.min(12.0, warpTarget + 0.12 * stepScale);
                 } else {
-                    warpTarget = 1.0 + (warpTarget - 1.0) * Math.pow(0.952, stepScale);
-                    if (warpTarget < 1.012) warpTarget = 1.0;
+                    warpTarget = 1.0 + (warpTarget - 1.0) * Math.pow(0.945, stepScale);
+                    if (warpTarget < 1.01) warpTarget = 1.0;
                 }
-                const stiffness = warpTarget > warp ? 0.19 : 0.068;
+                const stiffness = warpTarget > warp ? 0.16 : 0.065;
                 warpVel += (warpTarget - warp) * stiffness * stepScale;
-                warpVel *= Math.pow(0.75, stepScale);
+                warpVel *= Math.pow(0.76, stepScale);
                 warp += warpVel;
                 if (warp < 1.0) { warp = 1.0; warpVel = 0.0; }
                 if (Math.abs(warp - 1.0) < 0.008 && warpTarget === 1.0) { warp = 1.0; warpVel = 0.0; }
@@ -5339,26 +5453,25 @@
                 camX += (camTargetX - camX) * (1 - Math.pow(0.91, stepScale));
                 camY += (camTargetY - camY) * (1 - Math.pow(0.91, stepScale));
 
-                if (!prefersReduced) {
-                    galaxyAngle += (0.015 * warp) * dt;
-                    travelZ += (0.44 * warp) * dt;
-                } else {
-                    travelZ += (0.06 * warp) * dt;
-                }
-
+                const speedScale = prefersReduced ? 0.22 : 1.0;
+                loopTime = (loopTime + dt * warp * speedScale) % LOOP_SEC;
+                const uPhase = loopTime / LOOP_SEC;
                 const lightF = isLightTheme ? 1.0 : 0.0;
 
                 gl.disable(gl.BLEND);
                 gl.useProgram(bgProg);
                 gl.activeTexture(gl.TEXTURE0);
                 gl.bindTexture(gl.TEXTURE_2D, nebulaTex);
-                gl.uniform1i(bgLoc.uTex, 0);
+                gl.uniform1i(bgLoc.uGalaxyTex, 0);
+                gl.activeTexture(gl.TEXTURE1);
+                gl.bindTexture(gl.TEXTURE_2D, cloudTex);
+                gl.uniform1i(bgLoc.uCloudTex, 1);
                 gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
                 gl.enableVertexAttribArray(bgLoc.aPos);
                 gl.vertexAttribPointer(bgLoc.aPos, 2, gl.FLOAT, false, 0, 0);
                 gl.uniform2f(bgLoc.uRes, W, H);
                 gl.uniform2f(bgLoc.uCam, camX, camY);
-                gl.uniform1f(bgLoc.uAngle, galaxyAngle);
+                gl.uniform1f(bgLoc.uPhase, uPhase);
                 gl.uniform1f(bgLoc.uWarp, warp);
                 gl.uniform1f(bgLoc.uLight, lightF);
                 gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -5375,26 +5488,23 @@
                 gl.uniform2f(galLoc.uRes, W, H);
                 gl.uniform2f(galLoc.uCam, camX, camY);
                 gl.uniform1f(galLoc.uDpr, DPR);
-                gl.uniform1f(galLoc.uTime, elapsedSec);
-                gl.uniform1f(galLoc.uAngle, galaxyAngle);
+                gl.uniform1f(galLoc.uPhase, uPhase);
                 gl.uniform1f(galLoc.uWarp, warp);
                 gl.uniform1f(galLoc.uLight, lightF);
                 gl.drawArrays(gl.POINTS, 0, TOTAL_GAL);
 
-                if (warp > 1.07) {
-                    gl.useProgram(warpLineProg);
-                    gl.bindBuffer(gl.ARRAY_BUFFER, warpLineBuf);
-                    gl.enableVertexAttribArray(wlLoc.aPos);
-                    gl.enableVertexAttribArray(wlLoc.aMeta);
-                    gl.vertexAttribPointer(wlLoc.aPos, 3, gl.FLOAT, false, STRIDE, 0);
-                    gl.vertexAttribPointer(wlLoc.aMeta, 4, gl.FLOAT, false, STRIDE, 12);
-                    gl.uniform2f(wlLoc.uRes, W, H);
-                    gl.uniform2f(wlLoc.uCam, camX, camY);
-                    gl.uniform1f(wlLoc.uTravel, travelZ);
-                    gl.uniform1f(wlLoc.uWarp, warp);
-                    gl.uniform1f(wlLoc.uLight, lightF);
-                    gl.drawArrays(gl.LINES, 0, WARP_STARS * 2);
-                }
+                gl.useProgram(warpLineProg);
+                gl.bindBuffer(gl.ARRAY_BUFFER, warpLineBuf);
+                gl.enableVertexAttribArray(wlLoc.aPos);
+                gl.enableVertexAttribArray(wlLoc.aMeta);
+                gl.vertexAttribPointer(wlLoc.aPos, 3, gl.FLOAT, false, STRIDE, 0);
+                gl.vertexAttribPointer(wlLoc.aMeta, 4, gl.FLOAT, false, STRIDE, 12);
+                gl.uniform2f(wlLoc.uRes, W, H);
+                gl.uniform2f(wlLoc.uCam, camX, camY);
+                gl.uniform1f(wlLoc.uPhase, uPhase);
+                gl.uniform1f(wlLoc.uWarp, warp);
+                gl.uniform1f(wlLoc.uLight, lightF);
+                gl.drawArrays(gl.LINES, 0, WARP_STARS * 2);
 
                 gl.useProgram(warpHeadProg);
                 gl.bindBuffer(gl.ARRAY_BUFFER, warpHeadBuf);
@@ -5405,10 +5515,43 @@
                 gl.uniform2f(whLoc.uRes, W, H);
                 gl.uniform2f(whLoc.uCam, camX, camY);
                 gl.uniform1f(whLoc.uDpr, DPR);
-                gl.uniform1f(whLoc.uTravel, travelZ);
+                gl.uniform1f(whLoc.uPhase, uPhase);
                 gl.uniform1f(whLoc.uWarp, warp);
                 gl.uniform1f(whLoc.uLight, lightF);
                 gl.drawArrays(gl.POINTS, 0, WARP_STARS);
+
+                let activeMeteors = 0;
+                for (let m = 0; m < METEOR_SPECS.length; m++) {
+                    const sp = METEOR_SPECS[m];
+                    const localT = (uPhase - sp.startPhase + 1.0) % 1.0;
+                    if (localT >= 0 && localT <= sp.dur) {
+                        const prog = localT / sp.dur;
+                        const fade = Math.sin(prog * Math.PI);
+                        const hx = sp.x0 + sp.dx * prog;
+                        const hy = sp.y0 + sp.dy * prog;
+                        const tx = hx - sp.dx * sp.tail * Math.min(1.0, prog * 3.0);
+                        const ty = hy - sp.dy * sp.tail * Math.min(1.0, prog * 3.0);
+                        const base = activeMeteors * 6;
+                        meteorData[base + 0] = hx;
+                        meteorData[base + 1] = hy;
+                        meteorData[base + 2] = fade * 0.88;
+                        meteorData[base + 3] = tx;
+                        meteorData[base + 4] = ty;
+                        meteorData[base + 5] = 0.0;
+                        activeMeteors++;
+                    }
+                }
+                if (activeMeteors > 0) {
+                    gl.useProgram(meteorProg);
+                    gl.bindBuffer(gl.ARRAY_BUFFER, meteorBuf);
+                    gl.bufferSubData(gl.ARRAY_BUFFER, 0, meteorData.subarray(0, activeMeteors * 6));
+                    gl.enableVertexAttribArray(mtLoc.aPos);
+                    gl.enableVertexAttribArray(mtLoc.aAlpha);
+                    gl.vertexAttribPointer(mtLoc.aPos, 2, gl.FLOAT, false, 12, 0);
+                    gl.vertexAttribPointer(mtLoc.aAlpha, 1, gl.FLOAT, false, 12, 8);
+                    gl.uniform1f(mtLoc.uLight, lightF);
+                    gl.drawArrays(gl.LINES, 0, activeMeteors * 2);
+                }
 
                 rafId = requestAnimationFrame(frame);
             }
@@ -5422,7 +5565,7 @@
 
             window.addEventListener('pointerdown', () => {
                 isPointerHeld = true;
-                boostWarp(5.4);
+                boostWarp(3.2);
             }, { passive: true });
 
             const releaseHold = () => { isPointerHeld = false; };
@@ -5432,8 +5575,8 @@
 
             if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
                 window.addEventListener('pointermove', (e) => {
-                    camTargetX = ((e.clientX / Math.max(1, W)) - 0.5) * 0.85;
-                    camTargetY = -((e.clientY / Math.max(1, H)) - 0.5) * 0.6;
+                    camTargetX = ((e.clientX / Math.max(1, W)) - 0.5) * 0.75;
+                    camTargetY = -((e.clientY / Math.max(1, H)) - 0.5) * 0.5;
                 }, { passive: true });
             }
 
@@ -5454,14 +5597,21 @@
         function initFallbackStarfield2D(canvas, prefersReduced) {
             const ctx = canvas.getContext('2d', { alpha: false });
             if (!ctx) return;
+            const LOOP_SEC = 20.0;
             let W = 1, H = 1, DPR = 1, warp = 1.0, warpTarget = 1.0, held = false;
+            let loopTime = 0.0, lastTime = performance.now();
             let isLight = document.documentElement.getAttribute('data-theme') === 'light';
             const stars = [];
-            function reset(s, rndZ) {
-                s.x = (Math.random() - 0.5) * W * 2.2;
-                s.y = (Math.random() - 0.5) * H * 2.2;
-                s.z = rndZ ? (60 + Math.random() * 1400) : (1200 + Math.random() * 300);
-                s.b = 0.25 + Math.pow(Math.random(), 2.2) * 0.75;
+            function initStars() {
+                stars.length = 0;
+                for (let i = 0; i < 240; i++) {
+                    stars.push({
+                        x: (Math.random() - 0.5) * W * 2.2,
+                        y: (Math.random() - 0.5) * H * 2.2,
+                        z0: Math.random() * 1400,
+                        b: 0.28 + Math.pow(Math.random(), 2.1) * 0.72
+                    });
+                }
             }
             function resize() {
                 W = Math.max(1, window.innerWidth);
@@ -5470,36 +5620,43 @@
                 canvas.width = Math.round(W * DPR);
                 canvas.height = Math.round(H * DPR);
                 ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-                stars.length = 0;
-                for (let i = 0; i < 260; i++) { const s = {}; reset(s, true); stars.push(s); }
+                initStars();
             }
-            window.addEventListener('pointerdown', () => { held = true; warpTarget = Math.min(18, Math.max(warpTarget, warp) + 5); }, { passive: true });
+            window.addEventListener('pointerdown', () => { held = true; warpTarget = Math.min(10, Math.max(warpTarget, warp) + 3); }, { passive: true });
             window.addEventListener('pointerup', () => { held = false; }, { passive: true });
             window.addEventListener('resize', resize, { passive: true });
             window._galaxyThemeSync = (lf) => { isLight = !!lf; };
             resize();
-            (function loop() {
+            (function loop(now) {
+                const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+                lastTime = now;
                 if (!document.hidden) {
-                    warpTarget = held ? Math.min(18, warpTarget + 0.15) : (1 + (warpTarget - 1) * 0.95);
+                    warpTarget = held ? Math.min(10, warpTarget + 0.12) : (1 + (warpTarget - 1) * 0.945);
                     warp += (warpTarget - warp) * 0.12;
+                    loopTime = (loopTime + dt * warp * (prefersReduced ? 0.25 : 1.0)) % LOOP_SEC;
+                    const phase = loopTime / LOOP_SEC;
+                    const theta = phase * Math.PI * 2;
                     ctx.fillStyle = isLight ? '#EAECEF' : '#010102';
                     ctx.fillRect(0, 0, W, H);
+                    const cx = W * 0.5 + Math.sin(theta) * W * 0.04;
+                    const cy = H * 0.5 + Math.sin(theta * 2) * H * 0.025;
                     const f = Math.min(W, H) * 0.72;
-                    const spd = (prefersReduced ? 0.3 : 2.2) * warp;
                     for (let i = 0; i < stars.length; i++) {
                         const s = stars[i];
-                        s.z -= spd;
-                        if (s.z < 14) { reset(s, false); continue; }
-                        const x = W * 0.5 + (s.x * f) / s.z;
-                        const y = H * 0.5 + (s.y * f) / s.z;
-                        if (x < -40 || x > W + 40 || y < -40 || y > H + 40) { reset(s, false); continue; }
-                        const a = Math.min(1, ((1400 - s.z) / 950) * s.b);
+                        let z = (s.z0 - phase * 1400) % 1400;
+                        if (z < 0) z += 1400;
+                        z += 35;
+                        const x = cx + (s.x * f) / z;
+                        const y = cy + (s.y * f) / z;
+                        if (x < -40 || x > W + 40 || y < -40 || y > H + 40) continue;
+                        const a = Math.min(1, ((1400 - z) / 950) * s.b);
+                        const sz = Math.max(1, (f / (z + 220)) * 1.45);
                         ctx.fillStyle = isLight ? `rgba(14,14,18,${(a * 0.7).toFixed(2)})` : `rgba(255,255,255,${a.toFixed(2)})`;
-                        ctx.fillRect(x, y, Math.max(1, (f / (s.z + 220)) * 1.4), Math.max(1, (f / (s.z + 220)) * 1.4));
+                        ctx.fillRect(x, y, sz, sz);
                     }
                 }
                 requestAnimationFrame(loop);
-            })();
+            })(performance.now());
         }
 
         function setupInteractiveEffects() {
