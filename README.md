@@ -37,12 +37,12 @@ Automatically filters out incompatible rules for your selected Android version a
 | **Secure Flag** | Disables `FLAG_SECURE` in `WindowState` / `WindowManagerService` and bypasses MIUI/HyperOS display capture blocks for screenshots and screen recording. |
 | **CN Notification Fix** | International build gates (`IS_INTERNATIONAL_BUILD`), cold-start push broadcasts & services, background force-stop prevention, Greeze & SmartPower intercept disable, PowerFrozen/broadcast blocklist bypass (A13+/A14+), and optional HyperOS boot keep-alive guard. |
 
-### 3. Extras — Smali Injection Engine (Zero `.sh`)
+### 3. Extras — Smali Injection Engine
 Powered by `baksmali`/`smali` 3.0.10 via 1-click chunked **GitHub Actions** staging (or optional **Live Server**):
 - **Root Hiding (`Lcom/internal/RootHideUtils;`):** Spoofs verified boot and build properties, hides ADB & Developer Options, normalizes `test-keys`/`dev-keys` Build tags, and hides root manager packages from user apps—while keeping Zygote, `system_server`, `SystemUI`, `Settings`, package installers, and `com.miui.*` / `com.xiaomi.*` processes completely untouched.
 - **Google Photos Unlimited (Pixel XL) & 120FPS Games (`Lcom/internal/PixelPropsUtils;`):** Injects Pixel XL spoofing and optional 120FPS game profiles directly into `framework.jar` (standalone or combined with Root Hiding).
 
-### 4. Built-In Bootloop Auto-Disable Protection
+### 4. Built-In Bootloop Auto-Disable Protection (Module Only)
 Every generated module ZIP automatically includes a two-stage rescue guard:
 - **Next-Boot Auto-Disable (`post-fs-data.sh`):** Runs before modules are mounted. If the previous boot failed to finish, it automatically creates `disable`, clears ART/Dalvik caches, and triggers a clean reboot.
 - **Active Boot Watchdog (`service.sh`):** Monitors Zygote during startup and auto-disables the module if Zygote crash-loops 4 times or boot hangs past **240 seconds**. Once Android boots stably (`sys.boot_completed=1` + 20s), the guard disarms itself.
