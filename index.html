@@ -6964,6 +6964,41 @@ for MIUI_JAR in miui-services.jar miui-framework.jar; do
   fi
 done
 
+# On odexed ROMs (e.g. MIUI 13 / A12), stale boot-framework.* and services.odex cause
+# SIGSEGV in SettingsProvider.odex / system_server. Whiteout conflicting prebuilt ART files.
+whiteout_file() {
+  SRC="$1"
+  DST="$MODPATH$1"
+  [ -e "$SRC" ] || [ -L "$SRC" ] || return 0
+  mkdir -p "$(dirname "$DST")"
+  rm -f "$DST" 2>/dev/null
+  if ! mknod "$DST" c 0 0 2>/dev/null; then
+    : > "$DST"
+  fi
+}
+
+if [ -f "$MODPATH/system/framework/framework.jar" ]; then
+  for F in /system/framework/boot-framework.vdex            /system/framework/arm64/boot-framework.art            /system/framework/arm64/boot-framework.oat            /system/framework/arm64/boot-framework.vdex            /system/framework/arm/boot-framework.art            /system/framework/arm/boot-framework.oat            /system/framework/arm/boot-framework.vdex; do
+    whiteout_file "$F"
+  done
+  ui_print "Disabled stale boot-framework.* ART image files."
+fi
+
+if [ -f "$MODPATH/system/framework/services.jar" ]; then
+  for F in /system/framework/oat/arm64/services.art            /system/framework/oat/arm64/services.odex            /system/framework/oat/arm64/services.vdex            /system/framework/oat/arm/services.art            /system/framework/oat/arm/services.odex            /system/framework/oat/arm/services.vdex; do
+    whiteout_file "$F"
+  done
+  ui_print "Disabled stale services.odex / services.vdex files."
+fi
+
+for MIUI_BASE in /system/framework /system/system_ext/framework; do
+  if [ -f "$MODPATH$MIUI_BASE/miui-services.jar" ]; then
+    for F in "$MIUI_BASE/oat/arm64/miui-services.art"              "$MIUI_BASE/oat/arm64/miui-services.odex"              "$MIUI_BASE/oat/arm64/miui-services.vdex"              "$MIUI_BASE/oat/arm/miui-services.art"              "$MIUI_BASE/oat/arm/miui-services.odex"              "$MIUI_BASE/oat/arm/miui-services.vdex"; do
+      whiteout_file "$F"
+    done
+  fi
+done
+
 set_perm_recursive $MODPATH/system 0 0 0755 0644
 set_perm $MODPATH/post-fs-data.sh 0 0 0755
 set_perm $MODPATH/service.sh 0 0 0755
@@ -6971,6 +7006,7 @@ rm -f "$MODPATH/.boot_in_progress"
 rm -rf /data/dalvik-cache/*/*framework*
 rm -rf /data/dalvik-cache/*/*services*
 rm -rf /data/dalvik-cache/*/*miui*
+rm -rf /data/dalvik-cache/*/*SettingsProvider*
 rm -rf /data/misc/apexdata/com.android.art/dalvik-cache/*
 rm -rf /data/system/package_cache/*
 ${wantGPhotos ? 'ui_print "GPhotos XMLs staged. Ensure Pixel XL Build spoof is active!"\n' : ''}ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART caches cleared."
