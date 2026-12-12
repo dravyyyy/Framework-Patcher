@@ -1544,22 +1544,60 @@ def ensure_tools() -> tuple[bool, str]:
     with _TOOLS_LOCK:
         TOOLS_DIR.mkdir(parents=True, exist_ok=True)
         for jar_path, url in [(BAKSMALI_JAR, BAKSMALI_URL), (SMALI_JAR, SMALI_URL)]:
-            if not jar_path.exists() or jar_path.stat().st_size < 100_000:
+            if not jar_path.exists() or jar_path.stat().st_size < 100_000 or jar_path.read_bytes()[:4] != b"PK\x03\x04":
                 print(f"[tools] Downloading {jar_path.name} ({SMALI_VERSION})...", flush=True)
                 req = urllib.request.Request(url, headers={"User-Agent": "CorePatch-Studio-Backend/1.0"})
                 with urllib.request.urlopen(req, timeout=60) as resp:
                     tmp = jar_path.with_suffix(f".{os.getpid()}.tmp")
                     with open(tmp, "wb") as fout:
                         shutil.copyfileobj(resp, fout)
+                    if tmp.read_bytes()[:4] != b"PK\x03\x04":
+                        tmp.unlink(missing_ok=True)
+                        raise RuntimeError(f"Downloaded {jar_path.name} from {url} is not a valid JAR archive.")
                     tmp.replace(jar_path)
     return True, "ok"
 
 
-def run_cmd(cmd: list[str]) -> None:
+def run_cmd(cmd: list[str]) -> str:
     proc = subprocess.run(cmd, capture_output=True, text=True)
+    combined = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
     if proc.returncode != 0:
-        err = (proc.stderr or proc.stdout or "Unknown subprocess error").strip()
-        raise RuntimeError(f"Command failed ({' '.join(cmd[:4])}): {err[:600]}")
+        raise RuntimeError(f"Command failed ({' '.join(cmd[:6])}): {combined[:800]}")
+    return combined
+
+
+def assemble_smali_dir(smali_dir: Path, out_dex: Path, api_level: int) -> None:
+    """Assemble a smali directory to a single DEX file with verbose diagnostics."""
+    if out_dex.exists():
+        out_dex.unlink()
+
+    smali_files = list(smali_dir.rglob("*.smali"))
+    if not smali_files:
+        raise RuntimeError(f"No .smali files found in {smali_dir.name} (baksmali produced empty output).")
+
+    # Place options (--api, -o) BEFORE positional input directory for strict jcommander CLI parsing
+    cmd = [
+        "java",
+        "-XX:+TieredCompilation",
+        "-XX:TieredStopAtLevel=1",
+        f"-Xmx{SMALI_XMX}",
+        "-jar",
+        str(SMALI_JAR),
+        "a",
+        "--api",
+        str(api_level),
+        "-o",
+        str(out_dex),
+        str(smali_dir),
+    ]
+    out_log = run_cmd(cmd)
+
+    if not out_dex.exists() or out_dex.stat().st_size < 112:
+        siblings = sorted(p.name for p in out_dex.parent.iterdir())
+        raise RuntimeError(
+            f"smali {SMALI_VERSION} exited 0 without writing {out_dex.name} "
+            f"(api={api_level}, smali_files={len(smali_files)}, dir={siblings}, out={out_log[:500]!r})"
+        )
 
 
 def dex_sort_key(name: str) -> int:
@@ -1656,7 +1694,7 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
             dex_ver = dex_meta[dex_name][0]
             dex_api = DEX_VERSION_TO_API.get(dex_ver, compile_api)
 
-            run_cmd(["java", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", f"-Xmx{SMALI_XMX}", "-jar", str(BAKSMALI_JAR), "d", "--api", str(dex_api), str(dex_in), "-o", str(smali_out)])
+            run_cmd(["java", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", f"-Xmx{SMALI_XMX}", "-jar", str(BAKSMALI_JAR), "d", "--api", str(dex_api), "-o", str(smali_out), str(dex_in)])
 
             if dex_name == inst_dex:
                 inst_smali = smali_out / "android" / "app" / "Instrumentation.smali"
@@ -1731,7 +1769,7 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                 rhu_updated_inplace = True
 
             dex_rebuilt = tmp_dir / f"rebuilt_{dex_name}"
-            run_cmd(["java", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", f"-Xmx{SMALI_XMX}", "-jar", str(SMALI_JAR), "a", "--api", str(dex_api), str(smali_out), "-o", str(dex_rebuilt)])
+            assemble_smali_dir(smali_out, dex_rebuilt, dex_api)
             entry_map[dex_name] = dex_rebuilt.read_bytes()
 
         # Compile helper class(es) not updated in-place into clean dedicated classesN.dex file(s)
@@ -1755,7 +1793,7 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
             shared_dex = f"classes{next_idx}.dex"
             next_idx += 1
             out_dex = tmp_dir / f"rebuilt_{shared_dex}"
-            run_cmd(["java", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", f"-Xmx{SMALI_XMX}", "-jar", str(SMALI_JAR), "a", "--api", str(compile_api), str(shared_dir), "-o", str(out_dex)])
+            assemble_smali_dir(shared_dir, out_dex, compile_api)
             entry_map[shared_dex] = out_dex.read_bytes()
             added_dexes.append(shared_dex)
             ppu_target_dex = shared_dex
@@ -1772,7 +1810,7 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                     next_idx += 1
                     added_dexes.append(ppu_target_dex)
                 out_dex = tmp_dir / f"rebuilt_{ppu_target_dex}"
-                run_cmd(["java", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", f"-Xmx{SMALI_XMX}", "-jar", str(SMALI_JAR), "a", "--api", str(compile_api), str(ppu_dir), "-o", str(out_dex)])
+                assemble_smali_dir(ppu_dir, out_dex, compile_api)
                 entry_map[ppu_target_dex] = out_dex.read_bytes()
 
             if need_rhu_compile:
@@ -1786,7 +1824,7 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                     next_idx += 1
                     added_dexes.append(rhu_target_dex)
                 out_dex = tmp_dir / f"rebuilt_{rhu_target_dex}"
-                run_cmd(["java", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", f"-Xmx{SMALI_XMX}", "-jar", str(SMALI_JAR), "a", "--api", str(compile_api), str(rhu_dir), "-o", str(out_dex)])
+                assemble_smali_dir(rhu_dir, out_dex, compile_api)
                 entry_map[rhu_target_dex] = out_dex.read_bytes()
 
         # Preserve original entry order + append any new classesN.dex
