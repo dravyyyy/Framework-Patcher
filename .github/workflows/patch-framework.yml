@@ -15,6 +15,9 @@ on:
         options:
           - gphotos
           - gphotos_120fps
+          - root_hide
+          - gphotos+root_hide
+          - gphotos_120fps+root_hide
       api_level:
         description: 'Target Android API Level'
         required: true
@@ -24,6 +27,7 @@ on:
 jobs:
   inject:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
       actions: read
@@ -50,8 +54,8 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           mkdir -p work
-          python3 -c '
-          import json, os, re, subprocess, urllib.request
+          python3 - << 'PYEOF'
+          import json, os, re, subprocess, time, urllib.error, urllib.request
           from pathlib import Path
 
           raw = os.environ["FW_URL"].strip()
@@ -62,51 +66,95 @@ jobs:
               "Authorization": f"Bearer {token}",
               "Accept": "application/vnd.github+json",
               "X-GitHub-Api-Version": "2022-11-28",
-              "User-Agent": "Framework-Patcher-Action"
+              "User-Agent": "Framework-Patcher-Action",
           }
           dl_hdr = {
               "Authorization": f"Bearer {token}",
               "Accept": "application/octet-stream",
               "X-GitHub-Api-Version": "2022-11-28",
-              "User-Agent": "Framework-Patcher-Action"
+              "User-Agent": "Framework-Patcher-Action",
           }
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          no_redir_opener = urllib.request.build_opener(NoRedirect())
+
+          def list_all_assets(rel_id):
+              assets = []
+              for page in range(1, 11):
+                  url = f"https://api.github.com/repos/{repo}/releases/{rel_id}/assets?per_page=100&page={page}"
+                  req = urllib.request.Request(url, headers=api_hdr)
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      batch = json.loads(resp.read().decode("utf-8"))
+                  if not isinstance(batch, list) or not batch:
+                      break
+                  assets.extend(batch)
+                  if len(batch) < 100:
+                      break
+              return assets
+
+          def download_asset(asset_id):
+              url = f"https://api.github.com/repos/{repo}/releases/assets/{asset_id}"
+              last_err = None
+              for attempt in range(3):
+                  req = urllib.request.Request(url, headers=dl_hdr)
+                  try:
+                      with no_redir_opener.open(req, timeout=180) as resp:
+                          return resp.read()
+                  except urllib.error.HTTPError as e:
+                      if e.code in (301, 302, 303, 307, 308):
+                          loc = e.headers.get("Location")
+                          if not loc:
+                              raise
+                          blob_req = urllib.request.Request(loc, headers={"User-Agent": "Framework-Patcher-Action"})
+                          with urllib.request.urlopen(blob_req, timeout=180) as bresp:
+                              return bresp.read()
+                      last_err = e
+                  except Exception as e:
+                      last_err = e
+                  if attempt < 2:
+                      time.sleep(2 * (attempt + 1))
+              raise last_err
+
+          def delete_asset(asset_id):
+              url = f"https://api.github.com/repos/{repo}/releases/assets/{asset_id}"
+              try:
+                  urllib.request.urlopen(urllib.request.Request(url, headers=api_hdr, method="DELETE"), timeout=20)
+              except Exception:
+                  pass
 
           if raw.startswith("gh-release-parts://"):
               asset_name = re.sub(r"[^a-zA-Z0-9._-]", "", raw[len("gh-release-parts://"):])
               req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/smali-staging-v1", headers=api_hdr)
               with urllib.request.urlopen(req, timeout=30) as resp:
                   rel = json.loads(resp.read().decode("utf-8"))
+              all_assets = list_all_assets(rel["id"])
               parts = sorted(
-                  [a for a in (rel.get("assets") or []) if isinstance(a.get("name"), str) and a["name"].startswith(asset_name + ".part")],
-                  key=lambda x: x["name"]
+                  [a for a in all_assets if isinstance(a.get("name"), str) and a["name"].startswith(asset_name + ".part")],
+                  key=lambda x: x["name"],
               )
               if not parts:
                   raise SystemExit(f"ERROR: No staged chunk parts found for {asset_name!r}.")
               print(f"Assembling {len(parts)} staged chunk(s) for {asset_name}...")
               with open(out_path, "wb") as fout:
                   for p in parts:
-                      dl_req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/assets/{p["id"]}", headers=dl_hdr)
-                      with urllib.request.urlopen(dl_req, timeout=180) as dresp:
-                          fout.write(dresp.read())
-                      # Remove input chunk right after reading to keep release clean
-                      try:
-                          urllib.request.urlopen(
-                              urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/assets/{p["id"]}", headers=api_hdr, method="DELETE"),
-                              timeout=20
-                          )
-                      except Exception:
-                          pass
+                      aid = p["id"]
+                      fout.write(download_asset(aid))
+                      delete_asset(aid)
           elif raw.startswith("gh-release://"):
               asset_name = re.sub(r"[^a-zA-Z0-9._-]", "", raw[len("gh-release://"):])
               req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/smali-staging-v1", headers=api_hdr)
               with urllib.request.urlopen(req, timeout=30) as resp:
                   rel = json.loads(resp.read().decode("utf-8"))
-              asset = next((a for a in (rel.get("assets") or []) if a.get("name") == asset_name), None)
+              all_assets = list_all_assets(rel["id"])
+              asset = next((a for a in all_assets if a.get("name") == asset_name), None)
               if not asset:
                   raise SystemExit(f"ERROR: Staged release asset {asset_name!r} not found.")
-              dl_req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/assets/{asset["id"]}", headers=dl_hdr)
-              with urllib.request.urlopen(dl_req, timeout=180) as dresp:
-                  out_path.write_bytes(dresp.read())
+              aid = asset["id"]
+              out_path.write_bytes(download_asset(aid))
+              delete_asset(aid)
               print(f"Downloaded staged GitHub release asset: {asset_name}")
           else:
               u = raw
@@ -121,13 +169,14 @@ jobs:
           if len(b) < 100 or b[:4] != bytes([0x50, 0x4B, 0x03, 0x04]):
               raise SystemExit(f"ERROR: Downloaded file is not a valid ZIP/JAR archive (size={len(b)} bytes).")
           print(f"Verified valid JAR archive ({len(b)/(1024*1024):.2f} MB).")
-          '
+          PYEOF
           ls -lh work/input_framework.jar
 
-      - name: Inject PixelPropsUtils & 4-Byte ZipAlign
+      - name: Inject Smali Kit & 4-Byte ZipAlign
         env:
           KIT: ${{ inputs.kit }}
           API_LEVEL: ${{ inputs.api_level }}
+          SMALI_XMX: 1536m
         run: |
           python3 server.py --inject work/input_framework.jar work/framework.jar --kit "$KIT" --api "$API_LEVEL"
 
@@ -138,8 +187,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
         run: |
-          python3 -c '
-          import json, os, re, urllib.request
+          python3 - << 'PYEOF'
+          import json, os, re, time, urllib.request
           from pathlib import Path
 
           raw = os.environ["FW_URL"].strip()
@@ -152,21 +201,31 @@ jobs:
               "Authorization": f"Bearer {token}",
               "Accept": "application/vnd.github+json",
               "X-GitHub-Api-Version": "2022-11-28",
-              "User-Agent": "Framework-Patcher-Action"
+              "User-Agent": "Framework-Patcher-Action",
           }
           req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/smali-staging-v1", headers=api_hdr)
           with urllib.request.urlopen(req, timeout=30) as resp:
               rel = json.loads(resp.read().decode("utf-8"))
           rel_id = rel["id"]
 
-          for a in (rel.get("assets") or []):
+          all_assets = []
+          for page in range(1, 11):
+              lurl = f"https://api.github.com/repos/{repo}/releases/{rel_id}/assets?per_page=100&page={page}"
+              with urllib.request.urlopen(urllib.request.Request(lurl, headers=api_hdr), timeout=30) as lresp:
+                  batch = json.loads(lresp.read().decode("utf-8"))
+              if not isinstance(batch, list) or not batch:
+                  break
+              all_assets.extend(batch)
+              if len(batch) < 100:
+                  break
+
+          for a in all_assets:
               an = a.get("name") or ""
               if an == out_asset or an.startswith(out_asset + ".part"):
+                  aid = a["id"]
+                  durl = f"https://api.github.com/repos/{repo}/releases/assets/{aid}"
                   try:
-                      urllib.request.urlopen(
-                          urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/assets/{a["id"]}", headers=api_hdr, method="DELETE"),
-                          timeout=20
-                      )
+                      urllib.request.urlopen(urllib.request.Request(durl, headers=api_hdr, method="DELETE"), timeout=20)
                   except Exception:
                       pass
 
@@ -177,40 +236,49 @@ jobs:
               part_bytes = data[idx * chunk_sz : (idx + 1) * chunk_sz]
               part_name = f"{out_asset}.part{idx:04d}"
               up_url = f"https://uploads.github.com/repos/{repo}/releases/{rel_id}/assets?name={part_name}"
-              up_req = urllib.request.Request(
-                  up_url,
-                  data=part_bytes,
-                  method="POST",
-                  headers={
-                      "Authorization": f"Bearer {token}",
-                      "Accept": "application/vnd.github+json",
-                      "X-GitHub-Api-Version": "2022-11-28",
-                      "User-Agent": "Framework-Patcher-Action",
-                      "Content-Type": "application/octet-stream",
-                      "Content-Length": str(len(part_bytes))
-                  }
-              )
-              with urllib.request.urlopen(up_req, timeout=180) as uresp:
-                  uresp.read()
+              last_err = None
+              for attempt in range(3):
+                  try:
+                      up_req = urllib.request.Request(
+                          up_url,
+                          data=part_bytes,
+                          method="POST",
+                          headers={
+                              "Authorization": f"Bearer {token}",
+                              "Accept": "application/vnd.github+json",
+                              "X-GitHub-Api-Version": "2022-11-28",
+                              "User-Agent": "Framework-Patcher-Action",
+                              "Content-Type": "application/octet-stream",
+                              "Content-Length": str(len(part_bytes)),
+                          },
+                      )
+                      with urllib.request.urlopen(up_req, timeout=180) as uresp:
+                          uresp.read()
+                      last_err = None
+                      break
+                  except Exception as e:
+                      last_err = e
+                      if attempt < 2:
+                          time.sleep(2 * (attempt + 1))
+              if last_err is not None:
+                  raise last_err
           print(f"Uploaded {total_parts} staged output part(s) for {out_asset} ({len(data)/(1024*1024):.2f} MB total).")
-          '
+          PYEOF
 
       - name: Resolve Android Version Label
         id: ver
         env:
           API_LEVEL: ${{ inputs.api_level }}
+          KIT: ${{ inputs.kit }}
         run: |
-          ANDROID_VER=$(python3 -c '
-          import os
-          m = {"37":"17","36":"16","35":"15","34":"14","33":"13","31":"12"}
-          api = os.environ.get("API_LEVEL", "37").strip()
-          print(m.get(api, api))
-          ')
+          ANDROID_VER=$(python3 -c 'import os; m={"37":"17","36":"16","35":"15","34":"14","33":"13","31":"12"}; print(m.get(os.environ.get("API_LEVEL","37").strip(), os.environ.get("API_LEVEL","37").strip()))')
+          KIT_SLUG=$(python3 -c 'import os, re; print(re.sub(r"[^a-zA-Z0-9._-]", "_", os.environ.get("KIT","gphotos").strip()))')
           echo "android_ver=$ANDROID_VER" >> "$GITHUB_OUTPUT"
+          echo "kit_slug=$KIT_SLUG" >> "$GITHUB_OUTPUT"
 
       - name: Upload Patched framework.jar Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: patched-framework-${{ inputs.kit }}-Android${{ steps.ver.outputs.android_ver }}
+          name: patched-framework-${{ steps.ver.outputs.kit_slug }}-Android${{ steps.ver.outputs.android_ver }}
           path: work/framework.jar
           retention-days: 7
