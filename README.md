@@ -1,56 +1,67 @@
-# CorePatch Studio v1.0
+<div align="center">
 
-Browser-based Android framework patcher supporting **Android 12–17 (API 31–37)** and **MIUI 13–HyperOS 4**, featuring version-aware patch filtering, 4-byte `STORE` ZipAlign, CorePatch/DSV signature bypass, HyperOS & AOSP non-updateable system app bypass, `FLAG_SECURE` removal, HyperOS/MIUI CN Notification fixes, and 1-click `framework.jar` Smali injection (`PixelPropsUtils`) via **GitHub Actions + Vercel**.
+# CorePatch Studio `V1`
 
-## Features
+**Browser-Based Android Framework & HyperOS Patcher**
 
-- **In-Browser DEX & ZipAlign Engine:** Patches `framework.jar`, `services.jar`, `miui-services.jar`, and raw `.dex` files locally with automatic SHA-1/Adler-32 recalculation, `try_item` verification, and strict 4-byte `STORE` ZipAlign verification.
-- **Version-Aware Patch Catalog (Android 12–17):** Automatically hides and disables patches that are unnecessary or incompatible with the selected Android version (e.g., Android 12 / MIUI 13 runs only the safe MIUI 13-compatible CN Notification rules while skipping MIUI 14+/HyperOS-only SmartPower/Greeze/build-gate patches, and auto-routes all JARs to `system/framework/`).
-  - **CorePatch & DSV:** APK signature verifier bypass, V1 scheme & digest support, downgrade allowance, SharedUID mismatch (A13+), Upgrade KeySet, signature permissions, install/scan/reconcile bypasses, and non-updateable system app bypass (A13+).
-  - **Secure Flag:** Window `FLAG_SECURE` and MIUI/HyperOS display capture bypass.
-  - **CN Notifications (A12–A17):** International build gates, SmartPower/PowerFrozen/Greeze disable, cold-start push broadcasts & services, broadcast blocklist (A14+), and optional HyperOS boot keep-alive guard (A14+).
-  - **Extras (Smali Engine — Zero `.sh`):** 1-click chunked `framework.jar` Smali injection via GitHub Actions (`baksmali`/`smali` 3.0.10) for **Root Hiding** (`Lcom/internal/RootHideUtils;` — boot/prop spoofing, ADB/Dev Options hiding, Build tag normalization, and root manager package hiding on A12–A17), **Google Photos Unlimited (Pixel XL)**, and **120FPS Games** (standalone or combined).
-- **Ready-to-Flash Output + Built-In Bootloop Protection:** Generates a Magisk / KernelSU / APatch module ZIP (`Framework-Patcher_Android<ver>_<author>.zip`) with an automatic **Bootloop Auto-Disable Guard** (`post-fs-data.sh` + `service.sh` watchdog that disables the module on failed boot, 4x zygote crash-loop, or 240s boot hang), plus individual ROM-ready patched JARs and `PATCH_REPORT.txt`.
+![Version](https://img.shields.io/badge/Version-V1-2563EB?style=for-the-badge)
+![Android](https://img.shields.io/badge/Android-12%E2%80%9317%20(API%2031%E2%80%9337)-10B981?style=for-the-badge)
+![ROMs](https://img.shields.io/badge/MIUI%2013%20%E2%80%93%20HyperOS%204-8B5CF6?style=for-the-badge)
+![Telegram](https://img.shields.io/badge/Telegram-@susdraven-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)
 
-## Repository Layout
+Patch `framework.jar`, `services.jar`, `miui-services.jar`, and raw `.dex` files directly in your browser—complete with 4-byte `STORE` ZipAlign, 1-click `framework.jar` Smali injection, and built-in **Bootloop Auto-Disable Protection**.
 
-```text
-Framework-Patcher/
-├── index.html                           # CorePatch Studio v1.0 Web UI + local DEX/ZipAlign engine
-├── server.py                            # Smali 3.0.10 CLI/HTTP injector (used by GitHub Actions)
-├── vercel.json                          # Vercel serverless timeout & cache-control headers
-├── README.md                            # Project documentation
-├── api/
-│   └── github-workflow.js               # Vercel serverless proxy + chunked staging for GitHub Actions
-└── .github/
-    └── workflows/
-        └── patch-framework.yml          # GitHub Actions Smali injection workflow
-```
+</div>
 
-## Deployment (Vercel + GitHub Actions)
+---
 
-### 1. Push to GitHub
-Push all files in this repository to `main` on `dravyyyy/Framework-Patcher`, then open the **Actions** tab and confirm **Patch framework.jar (Smali Injector)** is enabled.
+## Overview
 
-### 2. Create a Fine-Grained GitHub Token
-1. Open **GitHub -> Settings -> Developer settings -> Personal access tokens -> Fine-grained tokens -> Generate new token**.
-2. Set **Repository access** to **Only select repositories** -> `dravyyyy/Framework-Patcher`.
-3. Under **Repository permissions**, set:
-   - **Actions:** Read and write
-   - **Contents:** Read and write (required for temporary chunked Release staging)
-4. Generate and copy the `github_pat_...` token.
+**CorePatch Studio V1** is a fast, client-side Android framework patching studio designed for **Magisk**, **KernelSU**, **KernelSU Next**, and **APatch**. All core DEX bytecode patching and 4-byte ZipAlign verification happen locally in your browser, while optional Smali injections (`Root Hiding`, `Google Photos Unlimited`, and `120FPS Games`) run seamlessly via **GitHub Actions** or a self-hosted **Live Server**.
 
-### 3. Configure Vercel
-Import `dravyyyy/Framework-Patcher` on [Vercel](https://vercel.com) (**Framework Preset:** `Other`, empty Build Command and Output Directory), add these Environment Variables across **Production / Preview / Development**, and **Redeploy**:
+---
 
-| Key | Value |
+## Key Features
+
+### 1. In-Browser DEX & ZipAlign Engine
+- **100% Local Core Patching:** Extracts, patches, and repacks JAR/DEX files directly in your browser—no external uploads required for core patches.
+- **Bytecode & Verifier Safety:** Preserves exact Dalvik instruction widths, validates `try_item` boundaries, and automatically recalculates DEX SHA-1 and Adler-32 headers.
+- **Strict 4-Byte ZipAlign:** Repacks every JAR uncompressed (`STORE`) and verifies exact 4-byte alignment (`zipalign -c 4`).
+
+### 2. Version-Aware Patch Catalog (Android 12–17)
+Automatically filters out incompatible rules for your selected Android version and routes MIUI/HyperOS JARs between `system/framework/` and `system/system_ext/framework/` (with bidirectional path auto-alignment in `customize.sh` at flash time).
+
+| Category | Included Patches |
 | :--- | :--- |
-| `GITHUB_TOKEN` | Your fine-grained PAT (`github_pat_...`) |
-| `GITHUB_OWNER` | `dravyyyy` |
-| `GITHUB_REPO` | `Framework-Patcher` |
-| `GITHUB_WORKFLOW` | `patch-framework.yml` |
-| `GITHUB_REF` | `main` |
+| **CorePatch & DSV** | APK signature verifier bypass, V1 signature scheme & manifest digest support, app downgrade allowance, SharedUID mismatch (A13+), Upgrade KeySet bypass, signature-level permission grants, surgical install/scan/reconcile bypasses, and HyperOS & AOSP *"are not updateable"* system app bypass (A13+). |
+| **Secure Flag** | Disables `FLAG_SECURE` in `WindowState` / `WindowManagerService` and bypasses MIUI/HyperOS display capture blocks for screenshots and screen recording. |
+| **CN Notification Fix** | International build gates (`IS_INTERNATIONAL_BUILD`), cold-start push broadcasts & services, background force-stop prevention, Greeze & SmartPower intercept disable, PowerFrozen/broadcast blocklist bypass (A13+/A14+), and optional HyperOS boot keep-alive guard. |
 
-### 4. Verify
-- Open `https://<your-site>.vercel.app/api/github-workflow?action=health` and confirm `"ok": true`.
-- Open your site and verify **Step 03 -> Extras Smali Engine** shows **`Connected • dravyyyy/Framework-Patcher`**.
+### 3. Extras — Smali Injection Engine (Zero `.sh`)
+Powered by `baksmali`/`smali` 3.0.10 via 1-click chunked **GitHub Actions** staging (or optional **Live Server**):
+- **Root Hiding (`Lcom/internal/RootHideUtils;`):** Spoofs verified boot and build properties, hides ADB & Developer Options, normalizes `test-keys`/`dev-keys` Build tags, and hides root manager packages from user apps—while keeping Zygote, `system_server`, `SystemUI`, `Settings`, package installers, and `com.miui.*` / `com.xiaomi.*` processes completely untouched.
+- **Google Photos Unlimited (Pixel XL) & 120FPS Games (`Lcom/internal/PixelPropsUtils;`):** Injects Pixel XL spoofing and optional 120FPS game profiles directly into `framework.jar` (standalone or combined with Root Hiding).
+
+### 4. Built-In Bootloop Auto-Disable Protection
+Every generated module ZIP automatically includes a two-stage rescue guard:
+- **Next-Boot Auto-Disable (`post-fs-data.sh`):** Runs before modules are mounted. If the previous boot failed to finish, it automatically creates `disable`, clears ART/Dalvik caches, and triggers a clean reboot.
+- **Active Boot Watchdog (`service.sh`):** Monitors Zygote during startup and auto-disables the module if Zygote crash-loops 4 times or boot hangs past **240 seconds**. Once Android boots stably (`sys.boot_completed=1` + 20s), the guard disarms itself.
+- **Diagnostics:** Rescue events are logged to `/data/adb/modules/dsv_corepatch_module/bootloop_guard.log`.
+
+---
+
+## Quick Usage
+
+1. **Add Files:** Drop your device's stock deodexed `framework.jar`, `services.jar`, and `miui-services.jar` (or import via direct URL).
+2. **Select Patches:** Choose your core patch groups and optionally toggle **Extras** (`Root Hiding`, `Google Photos Unlimited`, or `120FPS Games`).
+3. **Build & Flash:** Select your matching **Android Version (12–17)**, click **Build Module**, and flash the generated `Framework-Patcher_Android*.zip` in **KernelSU / Magisk / APatch**.
+
+> **Note:** Always use stock deodexed JARs from the exact ROM build currently installed on your device. First boot after flashing may take slightly longer while ART rebuilds cleared caches.
+
+---
+
+## Contact & Support
+
+Have questions, feedback, or bug reports? Reach out on Telegram:
+
+- **Developer:** [@susdraven](https://t.me/susdraven)
