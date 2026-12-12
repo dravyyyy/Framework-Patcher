@@ -1207,6 +1207,14 @@
             .presets { grid-template-columns: repeat(4, 1fr); }
         }
 
+        .presets.presets-3 {
+            grid-template-columns: repeat(3, 1fr);
+        }
+
+        .hidden-by-version {
+            display: none !important;
+        }
+
         .preset-pill {
             background: transparent;
             color: var(--text-muted);
@@ -1513,6 +1521,26 @@
         }
 
         .dropdown-option.selected .dropdown-option-title { font-weight: 600; }
+
+        .dropdown-check-option {
+            cursor: pointer;
+            user-select: none;
+            align-items: center;
+            padding: 0.56rem 0.64rem;
+        }
+
+        .dropdown-check-option .custom-checkbox {
+            margin-top: 0;
+        }
+
+        .dropdown-check-option .dropdown-option-sub {
+            white-space: normal;
+            line-height: 1.32;
+        }
+
+        #core-patches-dropdown .dropdown-menu {
+            max-height: 310px;
+        }
 
         .dropdown-option-sub {
             font-size: 0.68rem;
@@ -2481,13 +2509,6 @@
             background: var(--warn-bg);
         }
 
-        .empty-filter-msg {
-            text-align: center;
-            padding: 1.5rem 0.5rem;
-            color: var(--text-muted);
-            font-size: 0.76rem;
-            display: none;
-        }
 
         .footer-note {
             width: 100%;
@@ -2786,22 +2807,8 @@
             }
 
             /* Column 02: Patches */
-            #card-patches .presets,
-            #card-patches .patch-toolbar {
+            #card-patches > .field-label {
                 flex-shrink: 0;
-            }
-
-            #card-patches .preset-pill {
-                padding: 0.38rem 0.3rem;
-                font-size: 0.71rem;
-            }
-
-            #card-patches .patch-container {
-                flex: 1 1 0;
-                min-height: 0;
-                display: flex;
-                flex-direction: column;
-                padding: 0.46rem;
             }
 
             #card-patches .patch-list {
@@ -2809,7 +2816,7 @@
                 min-height: 0;
                 max-height: none;
                 overflow-y: auto;
-                padding-right: 4px;
+                padding-right: 2px;
             }
 
             #card-patches .patch-cat-items,
@@ -3030,59 +3037,33 @@
                     <span class="card-title">Patches</span>
                 </div>
                 <div class="header-right">
-                    <button type="button" class="subtle-action-btn" id="expand-all-btn" onclick="toggleAllCategories()">Expand All</button>
                     <span id="patch-count-badge" class="badge badge-accent">0 active</span>
                 </div>
             </div>
 
-            <div class="presets" id="presets-bar">
-                <span class="seg-indicator" id="presets-indicator" aria-hidden="true"></span>
-                <button type="button" class="preset-pill active" data-preset="recommended" onclick="setPreset('recommended', this)">Recommended</button>
-                <button type="button" class="preset-pill" data-preset="corepatch" onclick="setPreset('corepatch', this)">CorePatch</button>
-                <button type="button" class="preset-pill" data-preset="secure" onclick="setPreset('secure', this)">Secure Flag</button>
-                <button type="button" class="preset-pill" data-preset="cn" id="preset-cn-btn" onclick="setPreset('cn', this)">CN Fix</button>
-            </div>
-
-            <div class="patch-toolbar">
-                <div class="custom-dropdown" id="cat-dropdown">
-                    <button type="button" class="dropdown-trigger" id="cat-dropdown-btn" onclick="toggleDropdown('cat-dropdown', event)" aria-haspopup="listbox" aria-expanded="false">
+            <div class="field-label">
+                <span>Core Patches</span>
+                <div class="custom-dropdown" id="core-patches-dropdown">
+                    <button type="button" class="dropdown-trigger" id="core-patches-dropdown-btn" onclick="toggleDropdown('core-patches-dropdown', event)" aria-haspopup="listbox" aria-expanded="false">
                         <span class="dropdown-trigger-left">
-                            <span class="dropdown-icon-box" id="cat-dd-icon"></span>
+                            <span class="dropdown-icon-box" id="core-dd-icon"></span>
                             <span class="dropdown-trigger-text">
-                                <span class="dropdown-trigger-label" id="cat-dd-label">All Categories</span>
-                                <span class="dropdown-trigger-sub" id="cat-dd-sub">Filter by group or expand below</span>
+                                <span class="dropdown-trigger-label" id="core-dd-label">Core Patches</span>
+                                <span class="dropdown-trigger-sub" id="core-dd-sub">Select patches to apply</span>
                             </span>
                         </span>
                         <span class="dropdown-trigger-right">
-                            <span class="dropdown-pill-badge" id="cat-dd-badge">0/0</span>
+                            <span class="dropdown-pill-badge" id="core-dd-badge">0/0</span>
                             <span class="dropdown-arrow" aria-hidden="true">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
                             </span>
                         </span>
                     </button>
-                    <div class="dropdown-menu" id="cat-dropdown-menu" role="listbox"></div>
-                </div>
-
-                <div class="search-row">
-                    <div class="search-wrap">
-                        <span class="search-icon" aria-hidden="true">
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                        </span>
-                        <input type="text" class="soft-input" id="patch-search" placeholder="Search patches or JARs..." oninput="filterPatches()">
-                        <button type="button" class="search-clear" id="patch-search-clear" onclick="clearPatchSearch()" aria-label="Clear search">
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                        </button>
-                    </div>
-                    <button type="button" class="filter-chip-btn" id="active-only-btn" onclick="toggleActiveOnlyFilter()" title="Show only enabled patches">
-                        Active
-                    </button>
+                    <div class="dropdown-menu" id="core-patches-dropdown-menu" role="listbox" aria-multiselectable="true"></div>
                 </div>
             </div>
 
-            <div class="patch-container">
-                <div class="patch-list" id="patch-list"></div>
-                <div class="empty-filter-msg" id="empty-filter-msg">No matching patches.</div>
-            </div>
+            <div class="patch-list" id="patch-list"></div>
         </section>
 
         <!-- 03: Build -->
@@ -3431,18 +3412,22 @@
             return out;
         }
 
-        // Exact browser implementation of `/usr/bin/zipalign -c 4`
+        // Exact browser implementation of `/usr/bin/zipalign -c 4` (verifies STORE + 4-byte alignment)
         function verifyZipAlign4(jarBytes) {
             const view = new DataView(jarBytes.buffer, jarBytes.byteOffset, jarBytes.byteLength);
             let pos = 0, count = 0;
             while (pos + 30 <= jarBytes.byteLength) {
                 const sig = view.getUint32(pos, true);
                 if (sig !== 0x04034B50) break;
+                const compMethod = view.getUint16(pos + 8, true);
                 const compSize = view.getUint32(pos + 18, true);
+                const uncompSize = view.getUint32(pos + 22, true);
                 const nameLen = view.getUint16(pos + 26, true);
                 const extraLen = view.getUint16(pos + 28, true);
                 const dataOff = pos + 30 + nameLen + extraLen;
-                if (dataOff % 4 !== 0) return { ok: false, offset: dataOff };
+                if (compMethod !== 0 || compSize !== uncompSize || (dataOff % 4 !== 0)) {
+                    return { ok: false, offset: dataOff };
+                }
                 count++;
                 pos = dataOff + compSize;
             }
@@ -3516,9 +3501,10 @@
             {
                 id: 'cp_shared_uid',
                 title: 'Allow SharedUID Mismatch',
-                sub: 'Permits joining shared user IDs across different signatures',
+                sub: 'Permits joining shared user IDs across different signatures (A13–A17)',
                 targets: ['services.jar'],
                 group: 'corepatch',
+                minApi: 33,
                 default: true,
                 classNames: ['Lcom/android/server/pm/PackageManagerServiceUtils;'],
                 methodName: 'canJoinSharedUserId',
@@ -3546,7 +3532,9 @@
                 default: true,
                 classNames: [
                     'Lcom/android/server/pm/InstallPackageHelper;',
-                    'Lcom/android/server/pm/PackageManagerService;'
+                    'Lcom/android/server/pm/PackageManagerService;',
+                    'Lcom/android/server/pm/permission/PermissionManagerService;',
+                    'Lcom/android/server/pm/permission/PermissionManagerServiceImpl;'
                 ],
                 methodName: 'doesSignatureMatchForPermissions',
                 returnType: 'Z',
@@ -3608,9 +3596,10 @@
             {
                 id: 'cp_not_updateable',
                 title: 'Allow Non-Updateable System Apps',
-                sub: 'Bypasses HyperOS & AOSP "are not updateable" blocks (e.g. Settings.apk)',
+                sub: 'Bypasses HyperOS & AOSP "are not updateable" blocks (A13–A17)',
                 targets: ['services.jar', 'miui-services.jar'],
                 group: 'corepatch',
+                minApi: 33,
                 default: true,
                 patchType: 'surgical_not_updateable'
             },
@@ -3662,25 +3651,27 @@
             {
                 id: 'cn_gates_all',
                 title: 'Global Build Gates',
-                sub: 'Switches IS_INTERNATIONAL_BUILD to true across system services',
+                sub: 'Switches IS_INTERNATIONAL_BUILD to true across system services (A13–A17)',
                 targets: ['miui-services.jar'],
                 group: 'cn',
+                minApi: 33,
                 default: true,
                 patchType: 'cn_gates'
             },
             {
                 id: 'cn_greeze_cfg',
                 title: 'Greeze & Activity Security',
-                sub: 'Disables CN freezer policy flags and blocking intents',
+                sub: 'Disables HyperOS CN freezer policy flags and blocking intents (A14–A17)',
                 targets: ['miui-services.jar'],
                 group: 'cn',
+                minApi: 34,
                 default: true,
                 patchType: 'cn_greeze'
             },
             {
                 id: 'cn_broadcast_coldstart',
                 title: 'Cold-Start Push Broadcasts',
-                sub: 'Allows FCM broadcasts to wake closed apps after reboot',
+                sub: 'Allows FCM broadcasts to wake closed apps after reboot (A12–A17)',
                 targets: ['miui-services.jar'],
                 group: 'cn',
                 default: true,
@@ -3692,9 +3683,10 @@
             {
                 id: 'cn_broadcast_blocklist',
                 title: 'Disable Broadcast Blocklist',
-                sub: 'Prevents HyperOS from loading CN broadcast restrictions',
+                sub: 'Prevents HyperOS from loading CN broadcast restrictions (A14–A17)',
                 targets: ['miui-services.jar'],
                 group: 'cn',
+                minApi: 34,
                 default: true,
                 classNames: ['Lcom/android/server/am/BroadcastQueueModernStubImpl;', 'Lcom/android/server/am/BroadcastQueueImpl;', 'Lcom/android/server/am/MiuiBroadcastQueueImpl;'],
                 methodName: 'updateBlockBroadcast',
@@ -3704,7 +3696,7 @@
             {
                 id: 'cn_coldstart_service',
                 title: 'Cold-Start Services',
-                sub: 'Allows background services and process restarts on wake',
+                sub: 'Allows background services and process restarts on wake (A12–A17)',
                 targets: ['miui-services.jar'],
                 group: 'cn',
                 default: true,
@@ -3720,7 +3712,7 @@
             {
                 id: 'cn_no_forcestop',
                 title: 'Prevent Background Force-Stop',
-                sub: 'Stops HyperOS from forcing idle apps into FLAG_STOPPED',
+                sub: 'Stops MIUI/HyperOS from forcing idle apps into FLAG_STOPPED (A12–A17)',
                 targets: ['miui-services.jar'],
                 group: 'cn',
                 default: true,
@@ -3732,9 +3724,10 @@
             {
                 id: 'cn_smartpower_intercept',
                 title: 'Disable SmartPower Intercept',
-                sub: 'Stops SmartPower from dropping idle pushes, services, and alarms',
+                sub: 'Stops SmartPower from dropping idle pushes, services, and alarms (A13–A17)',
                 targets: ['miui-services.jar'],
                 group: 'cn',
+                minApi: 33,
                 default: true,
                 classNames: ['Lcom/miui/server/smartpower/SmartPowerPolicyManager;'],
                 methodNames: ['shouldInterceptBroadcast', 'shouldInterceptService', 'shouldInterceptAlarm', 'shouldInterceptProvider'],
@@ -3742,15 +3735,29 @@
                 patchType: 'const/4_0'
             },
             {
-                id: 'cn_powerfrozen_off',
-                title: 'Disable Cgroup Freezer',
-                sub: 'Disables PowerFrozen, Greeze, and GMS freezer limits',
+                id: 'cn_greeze_off',
+                title: 'Disable Greeze Freezer',
+                sub: 'Disables GreezeManagerService freezer checks (A12–A17)',
                 targets: ['miui-services.jar'],
                 group: 'cn',
                 default: true,
                 classNames: [
+                    'Lcom/miui/server/greeze/GreezeManagerService;'
+                ],
+                methodNames: ['isEnable', 'isEnabled', 'isGmsApp'],
+                returnType: 'Z',
+                patchType: 'const/4_0'
+            },
+            {
+                id: 'cn_powerfrozen_off',
+                title: 'Disable Cgroup Freezer',
+                sub: 'Disables PowerFrozen and Aurogon freezer limits (A13–A17)',
+                targets: ['miui-services.jar'],
+                group: 'cn',
+                minApi: 33,
+                default: true,
+                classNames: [
                     'Lcom/miui/server/smartpower/PowerFrozenManager;',
-                    'Lcom/miui/server/greeze/GreezeManagerService;',
                     'Lcom/miui/server/greeze/AurogonImmobulusMode;'
                 ],
                 methodNames: ['isEnable', 'isEnabled', 'isGmsApp'],
@@ -3760,9 +3767,10 @@
             {
                 id: 'cn_runtime_keepalive',
                 title: 'Boot Keep-Alive Guard',
-                sub: 'Optional system.prop + service.sh (AppOps, powmillet/MILLET & FCM guard)',
+                sub: 'Optional HyperOS system.prop + service.sh (AppOps, MILLET & FCM guard, A14–A17)',
                 targets: ['system.prop', 'service.sh'],
                 group: 'cn',
+                minApi: 34,
                 default: false,
                 legacy: true,
                 patchType: 'module_keepalive'
@@ -3840,6 +3848,15 @@
                 group: 'extras',
                 default: false,
                 patchType: 'gphotos_xml_kit'
+            },
+            {
+                id: 'root_hiding',
+                title: 'Root Hiding (framework.jar Smali)',
+                sub: 'Hides boot/prop flags, ADB/Dev Options, Build tags & root manager apps inside framework.jar (A12–A17, zero .sh)',
+                targets: ['framework.jar'],
+                group: 'extras',
+                default: false,
+                patchType: 'root_hiding_smali_kit'
             }
         ];
 
@@ -3860,14 +3877,18 @@
             plus:     `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
             upload:   `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
             image:    `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`,
-            zap:      `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`
+            zap:      `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
+            lock:     `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`
         };
 
+        const CORE_PATCH_GROUPS = [
+            { id: 'corepatch', icon: ICONS.shield, title: 'CorePatch & DSV',     sub: 'Signature bypass, downgrades & system app updates', defaultChecked: true },
+            { id: 'secure',    icon: ICONS.eyeOff, title: 'Secure Flag',         sub: 'Allow screenshots & display capture in secure apps', defaultChecked: true },
+            { id: 'cn',        icon: ICONS.bell,   title: 'CN Notification Fix', sub: 'HyperOS/MIUI push, cold-start & freezer bypass',     defaultChecked: true }
+        ];
+
         const PATCH_CATEGORIES = [
-            { id: 'corepatch', icon: ICONS.shield,  title: 'CorePatch & DSV',  sub: 'Signature bypass, downgrades & SharedUID', collapsible: true },
-            { id: 'secure',    icon: ICONS.eyeOff,  title: 'Secure Flag',      sub: 'Screenshots & display capture bypass',     collapsible: true },
-            { id: 'cn',        icon: ICONS.bell,    title: 'CN Notifications', sub: 'HyperOS push, cold-start & freezer fix',   collapsible: true },
-            { id: 'extras',    icon: ICONS.sliders, title: 'Extras',           sub: 'Direct framework.jar Smali injection',     collapsible: true }
+            { id: 'extras', icon: ICONS.sliders, title: 'Extras', sub: 'Direct framework.jar Smali injection (zero .sh)', collapsible: true }
         ];
 
         const API_META = {
@@ -3921,8 +3942,29 @@
         let loadedFiles = [];
         let activeObjectUrls = [];
         let isBuilding = false;
-        let selectedCategoryFilter = 'all';
-        let activeOnlyFilter = false;
+        let lastAppliedApiNum = 37;
+
+        function getSelectedApiNum() {
+            const sel = document.getElementById('android-version-select');
+            const raw = sel ? sel.value : (safeStorageGet('corepatch_api_level') || '37');
+            const n = parseInt(raw, 10);
+            return Number.isFinite(n) ? n : 37;
+        }
+
+        function isPatchApplicable(patch, apiNum = getSelectedApiNum()) {
+            if (!patch) return false;
+            if (patch.minApi && apiNum < patch.minApi) return false;
+            if (patch.maxApi && apiNum > patch.maxApi) return false;
+            return true;
+        }
+
+        function isCoreGroupApplicable(groupId, apiNum = getSelectedApiNum()) {
+            return PATCH_CATALOG.some(p => p.group === groupId && !!p.default && isPatchApplicable(p, apiNum));
+        }
+
+        function getApplicableCoreGroups(apiNum = getSelectedApiNum()) {
+            return CORE_PATCH_GROUPS.filter(g => isCoreGroupApplicable(g.id, apiNum));
+        }
         let themePreference = safeStorageGet('corepatch_theme') || 'dark';
         let backendOnline = false;
         let backendEngineInfo = '';
@@ -4175,8 +4217,7 @@
             }
 
             saveGhUrl();
-            const want120 = !!document.getElementById('patch-gphotos_120fps_smali')?.checked;
-            const kit = want120 ? 'gphotos_120fps' : 'gphotos';
+            const kit = resolveSelectedSmaliKit('gphotos');
             const apiLevel = document.getElementById('android-version-select')?.value || '37';
             const androidVer = (API_META[apiLevel] && API_META[apiLevel].ver) || apiLevel;
 
@@ -4201,6 +4242,7 @@
                 }
 
                 const triggeredAt = data.triggered_at || Date.now();
+                const prevRunId = Number(data.prev_run_id || 0);
                 const actionsUrl = data.actions_url || 'https://github.com/dravyyyy/Framework-Patcher/actions';
                 if (runBtn) runBtn.textContent = 'Running...';
                 log('Workflow dispatched! Polling Ubuntu runner...');
@@ -4217,7 +4259,7 @@
                     polls++;
                     const elapsed = Math.max(1, Math.round((Date.now() - startMs) / 1000));
                     try {
-                        const sr = await fetch(`/api/github-workflow?action=status&since=${triggeredAt}`, { cache: 'no-store' });
+                        const sr = await fetch(`/api/github-workflow?action=status&prev_run_id=${prevRunId}&since=${triggeredAt}`, { cache: 'no-store' });
                         const sd = await safeParseJson(sr);
                         if (!ghPollActive) return;
                         if (sr.ok && sd && sd.ok) {
@@ -4345,72 +4387,33 @@
             if (!e.target.closest('.custom-dropdown')) closeAllDropdowns();
         });
 
-        function renderCategoryDropdownMenu() {
-            const menu = document.getElementById('cat-dropdown-menu');
+        function renderCorePatchesDropdown() {
+            const menu = document.getElementById('core-patches-dropdown-menu');
+            const iconBox = document.getElementById('core-dd-icon');
+            if (iconBox) iconBox.innerHTML = ICONS.layers;
             if (!menu) return;
-            const totalChecked = PATCH_CATALOG.filter(p => document.getElementById(`patch-${p.id}`)?.checked).length;
-            const totalCount = PATCH_CATALOG.length;
 
-            const allOpt = `
-                <button type="button" class="dropdown-option${selectedCategoryFilter === 'all' ? ' selected' : ''}" style="--opt-idx:0;" onclick="selectCategoryFilter('all')">
+            menu.innerHTML = CORE_PATCH_GROUPS.map((g, idx) => `
+                <label class="dropdown-option dropdown-check-option${g.defaultChecked ? ' selected' : ''}" id="group-row-${g.id}" style="--opt-idx:${idx};">
                     <span class="dropdown-option-left">
-                        <span class="dropdown-option-icon">${ICONS.layers}</span>
+                        <span class="dropdown-option-icon">${g.icon}</span>
                         <span class="dropdown-option-info">
-                            <span class="dropdown-option-title">All Categories</span>
-                            <span class="dropdown-option-sub">${PATCH_CATEGORIES.length} groups</span>
+                            <span class="dropdown-option-title">${escapeHtml(g.title)}</span>
+                            <span class="dropdown-option-sub">${escapeHtml(g.sub)}</span>
                         </span>
                     </span>
                     <span class="dropdown-option-right">
-                        <span class="dropdown-pill-badge">${totalChecked}/${totalCount}</span>
-                        <span class="dropdown-check">${selectedCategoryFilter === 'all' ? ICONS.check : ''}</span>
+                        <input type="checkbox" class="custom-checkbox" id="group-${g.id}" ${g.defaultChecked ? 'checked' : ''} onchange="onCoreGroupChange('${g.id}')">
                     </span>
-                </button>
-            `;
+                </label>
+            `).join('');
+        }
 
-            const catOpts = PATCH_CATEGORIES.map((cat, idx) => {
-                const items = PATCH_CATALOG.filter(p => p.group === cat.id);
-                const checked = items.filter(p => document.getElementById(`patch-${p.id}`)?.checked).length;
-                const isSel = selectedCategoryFilter === cat.id;
-                return `
-                    <button type="button" class="dropdown-option${isSel ? ' selected' : ''}" style="--opt-idx:${idx + 1};" onclick="selectCategoryFilter('${cat.id}')">
-                        <span class="dropdown-option-left">
-                            <span class="dropdown-option-icon">${cat.icon}</span>
-                            <span class="dropdown-option-info">
-                                <span class="dropdown-option-title">${escapeHtml(cat.title)}</span>
-                                <span class="dropdown-option-sub">${escapeHtml(cat.sub)}</span>
-                            </span>
-                        </span>
-                        <span class="dropdown-option-right">
-                            <span class="dropdown-pill-badge">${checked}/${items.length}</span>
-                            <span class="dropdown-check">${isSel ? ICONS.check : ''}</span>
-                        </span>
-                    </button>
-                `;
-            }).join('');
-
-            menu.innerHTML = allOpt + catOpts;
-
-            const ddIcon = document.getElementById('cat-dd-icon');
-            const ddLabel = document.getElementById('cat-dd-label');
-            const ddSub = document.getElementById('cat-dd-sub');
-            const ddBadge = document.getElementById('cat-dd-badge');
-
-            if (selectedCategoryFilter === 'all') {
-                if (ddIcon) ddIcon.innerHTML = ICONS.layers;
-                if (ddLabel) ddLabel.textContent = 'All Categories';
-                if (ddSub) ddSub.textContent = 'Filter by group or expand below';
-                if (ddBadge) ddBadge.textContent = `${totalChecked}/${totalCount}`;
-            } else {
-                const cat = PATCH_CATEGORIES.find(c => c.id === selectedCategoryFilter);
-                const items = PATCH_CATALOG.filter(p => p.group === selectedCategoryFilter);
-                const checked = items.filter(p => document.getElementById(`patch-${p.id}`)?.checked).length;
-                if (cat) {
-                    if (ddIcon) ddIcon.innerHTML = cat.icon;
-                    if (ddLabel) ddLabel.textContent = cat.title;
-                    if (ddSub) ddSub.textContent = cat.sub;
-                    if (ddBadge) ddBadge.textContent = `${checked}/${items.length}`;
-                }
-            }
+        function onCoreGroupChange(groupId) {
+            const cb = document.getElementById('group-' + groupId);
+            const row = document.getElementById('group-row-' + groupId);
+            if (row && cb) row.classList.toggle('selected', cb.checked);
+            updatePatchCountBadge();
         }
 
         function isCategoryCollapsed(catEl) {
@@ -4433,7 +4436,6 @@
             const alreadyTarget = (isCategoryCollapsed(catEl) === shouldCollapse);
             if (alreadyTarget && !catEl._drawerCleanup) return;
 
-            // Cancel any in-flight drawer animation cleanly
             if (catEl._drawerCleanup) {
                 catEl._drawerCleanup();
                 catEl._drawerCleanup = null;
@@ -4454,7 +4456,6 @@
             }
 
             if (!shouldCollapse) {
-                // Smooth fade + drop-down open
                 catEl.classList.remove('collapsed');
                 drawer.classList.add('is-animating');
                 drawer.style.transition = 'none';
@@ -4493,7 +4494,6 @@
                 const timer = setTimeout(finish, 420);
                 catEl._drawerCleanup = finish;
             } else {
-                // Smooth fade + slide-up close
                 const startHeight = drawer.offsetHeight || drawer.scrollHeight;
                 drawer.classList.add('is-animating');
                 drawer.style.transition = 'none';
@@ -4534,105 +4534,82 @@
             }
         }
 
-        function selectCategoryFilter(catId) {
-            selectedCategoryFilter = catId;
-            closeAllDropdowns();
-            if (catId !== 'all') {
-                const catEl = document.getElementById(`cat-${catId}`);
-                if (catEl) setCategoryCollapsed(catEl, false, true);
-            }
-            filterPatches();
-            renderCategoryDropdownMenu();
-            updateExpandAllButton();
-        }
-
-        function toggleActiveOnlyFilter() {
-            activeOnlyFilter = !activeOnlyFilter;
-            const btn = document.getElementById('active-only-btn');
-            if (btn) btn.classList.toggle('active', activeOnlyFilter);
-            filterPatches();
-        }
-
-        function updateExpandAllButton() {
-            const btn = document.getElementById('expand-all-btn');
-            if (!btn) return;
-            const visibleCats = PATCH_CATEGORIES
-                .filter(c => c.collapsible !== false)
-                .map(c => document.getElementById(`cat-${c.id}`))
-                .filter(el => el && !el.classList.contains('hidden-by-filter'));
-            if (visibleCats.length === 0) {
-                btn.style.display = 'none';
-                return;
-            }
-            btn.style.display = '';
-            const anyCollapsed = visibleCats.some(el => isCategoryCollapsed(el));
-            btn.textContent = anyCollapsed ? 'Expand All' : 'Collapse All';
-        }
-
-        function toggleAllCategories() {
-            const visibleCats = PATCH_CATEGORIES
-                .filter(c => c.collapsible !== false)
-                .map(c => document.getElementById(`cat-${c.id}`))
-                .filter(el => el && !el.classList.contains('hidden-by-filter'));
-            const anyCollapsed = visibleCats.some(el => isCategoryCollapsed(el));
-            visibleCats.forEach(el => setCategoryCollapsed(el, !anyCollapsed, true));
-            updateExpandAllButton();
-        }
-
-        function syncPresetHighlight() {
-            const presetBtns = document.querySelectorAll('.preset-pill');
-            const checks = {};
-            for (const p of PATCH_CATALOG) {
-                checks[p.id] = !!document.getElementById(`patch-${p.id}`)?.checked;
-            }
-            const matches = {
-                recommended: PATCH_CATALOG.every(p => checks[p.id] === !!p.default),
-                corepatch:   PATCH_CATALOG.every(p => checks[p.id] === (p.group === 'corepatch' && !p.legacy)),
-                secure:      PATCH_CATALOG.every(p => checks[p.id] === (p.group === 'secure')),
-                cn:          PATCH_CATALOG.every(p => checks[p.id] === (p.group === 'cn' && !p.legacy))
-            };
-            presetBtns.forEach(btn => {
-                const key = btn.getAttribute('data-preset');
-                btn.classList.toggle('active', !!matches[key]);
-            });
-            requestAnimationFrame(() => positionSegmentIndicator('presets-bar', 'presets-indicator', '.preset-pill.active'));
-        }
-
         function updatePatchCountBadge() {
             const badge = document.getElementById('patch-count-badge');
             const step02 = document.getElementById('step-badge-02');
-            const totalChecked = PATCH_CATALOG.filter(p => document.getElementById(`patch-${p.id}`)?.checked).length;
-            if (badge) badge.innerText = `${totalChecked} active`;
-            if (step02) step02.classList.toggle('step-done', totalChecked > 0);
+            const apiNum = getSelectedApiNum();
+            const applicableGroups = getApplicableCoreGroups(apiNum);
+            const activeGroups = applicableGroups.filter(g => document.getElementById('group-' + g.id)?.checked);
 
-            for (const cat of PATCH_CATEGORIES) {
-                const items = PATCH_CATALOG.filter(p => p.group === cat.id);
-                const checked = items.filter(p => document.getElementById(`patch-${p.id}`)?.checked).length;
-                const countEl = document.getElementById(`cat-count-${cat.id}`);
-                if (countEl) countEl.textContent = `${checked}/${items.length}`;
-                const toggleBtn = document.getElementById(`cat-toggle-${cat.id}`);
-                if (toggleBtn) toggleBtn.textContent = (cat.id === 'extras' ? (checked > 0 ? 'Clear' : 'Photos') : (checked === items.length ? 'None' : 'All'));
+            for (const g of CORE_PATCH_GROUPS) {
+                const row = document.getElementById('group-row-' + g.id);
+                const cb = document.getElementById('group-' + g.id);
+                if (row && cb) row.classList.toggle('selected', cb.checked && isCoreGroupApplicable(g.id, apiNum));
             }
-            for (const p of PATCH_CATALOG) {
-                if (p.group === 'extras') {
-                    const row = document.getElementById(`patch-row-${p.id}`);
-                    const cb = document.getElementById(`patch-${p.id}`);
-                    if (row && cb) row.classList.toggle('is-active', cb.checked);
-                }
+
+            const ddLabel = document.getElementById('core-dd-label');
+            const ddSub = document.getElementById('core-dd-sub');
+            const ddBadge = document.getElementById('core-dd-badge');
+            if (ddLabel) {
+                ddLabel.textContent = activeGroups.length === applicableGroups.length && applicableGroups.length > 0
+                    ? 'All Core Patches'
+                    : (activeGroups.length === 0 ? 'No Core Patches Selected' : activeGroups.map(g => g.title).join(', '));
             }
-            renderCategoryDropdownMenu();
-            syncPresetHighlight();
+            if (ddSub) {
+                ddSub.textContent = activeGroups.length > 0
+                    ? activeGroups.map(g => g.title).join(' • ')
+                    : 'Tap to choose patches';
+            }
+            if (ddBadge) ddBadge.textContent = `${activeGroups.length}/${applicableGroups.length}`;
+
+            const extrasItems = PATCH_CATALOG.filter(p => p.group === 'extras' && isPatchApplicable(p, apiNum));
+            const extrasChecked = extrasItems.filter(p => document.getElementById('patch-' + p.id)?.checked).length;
+            const countEl = document.getElementById('cat-count-extras');
+            if (countEl) countEl.textContent = `${extrasChecked}/${extrasItems.length}`;
+            const toggleBtn = document.getElementById('cat-toggle-extras');
+            if (toggleBtn) toggleBtn.textContent = extrasChecked > 0 ? 'Clear' : 'Photos';
+
+            for (const p of extrasItems) {
+                const row = document.getElementById('patch-row-' + p.id);
+                const cb = document.getElementById('patch-' + p.id);
+                if (row && cb) row.classList.toggle('is-active', cb.checked);
+            }
+
+            const totalActiveToggles = activeGroups.length + extrasChecked;
+            if (badge) badge.innerText = `${totalActiveToggles} active`;
+            if (step02) step02.classList.toggle('step-done', totalActiveToggles > 0);
             updateGithubKitHint();
-            if (activeOnlyFilter) filterPatches();
+        }
+
+        function resolveSelectedSmaliKit(fallbackDefault = '') {
+            const wantGPhotos = !!document.getElementById('patch-gphotos_smali')?.checked;
+            const want120     = !!document.getElementById('patch-gphotos_120fps_smali')?.checked;
+            const wantRh      = !!document.getElementById('patch-root_hiding')?.checked;
+            const base = want120 ? 'gphotos_120fps' : (wantGPhotos ? 'gphotos' : '');
+            if (base && wantRh) return `${base}+root_hide`;
+            if (base) return base;
+            if (wantRh) return 'root_hide';
+            return fallbackDefault;
+        }
+
+        function formatSmaliKitLabel(kit) {
+            const labels = {
+                'gphotos': 'Google Photos Unlimited (Pixel XL)',
+                'gphotos_120fps': 'Google Photos + 120FPS Games',
+                'root_hide': 'Root Hiding (framework.jar Smali)',
+                'gphotos+root_hide': 'Google Photos + Root Hiding (Smali)',
+                'gphotos_120fps+root_hide': 'Photos + 120FPS + Root Hiding (Smali)'
+            };
+            return labels[kit] || 'Google Photos Unlimited (Pixel XL)';
         }
 
         function updateGithubKitHint() {
             const el = document.getElementById('gh-kit-hint');
             if (!el) return;
-            const want120 = !!document.getElementById('patch-gphotos_120fps_smali')?.checked;
+            const kit = resolveSelectedSmaliKit('gphotos');
             const apiLevel = document.getElementById('android-version-select')?.value || '37';
             const androidVer = (API_META[apiLevel] && API_META[apiLevel].ver) || apiLevel;
-            const kitLabel = want120 ? 'Google Photos + 120FPS Games' : 'Google Photos Unlimited (Pixel XL)';
+            const kitLabel = formatSmaliKitLabel(kit);
             el.innerHTML = `Active kit: <strong>${escapeHtml(kitLabel)}</strong> &bull; Android ${escapeHtml(androidVer)}`;
         }
 
@@ -4663,15 +4640,14 @@
         function toggleCategoryCollapse(catId) {
             const cat = PATCH_CATEGORIES.find(c => c.id === catId);
             if (!cat || cat.collapsible === false) return;
-            const el = document.getElementById(`cat-${catId}`);
+            const el = document.getElementById('cat-' + catId);
             if (!el) return;
             const willCollapse = !isCategoryCollapsed(el);
             setCategoryCollapsed(el, willCollapse, true);
-            updateExpandAllButton();
         }
 
         function onPatchCheckboxChange(patchId) {
-            const cb = document.getElementById(`patch-${patchId}`);
+            const cb = document.getElementById('patch-' + patchId);
             if (cb && cb.checked) {
                 if (patchId === 'gphotos_smali') {
                     const other = document.getElementById('patch-gphotos_120fps_smali');
@@ -4686,164 +4662,68 @@
 
         function toggleCategorySelection(catId, event) {
             if (event) event.stopPropagation();
-            const items = PATCH_CATALOG.filter(p => p.group === catId);
+            const apiNum = getSelectedApiNum();
+            const items = PATCH_CATALOG.filter(p => p.group === catId && isPatchApplicable(p, apiNum));
             if (catId === 'extras') {
-                const anyChecked = items.some(p => document.getElementById(`patch-${p.id}`)?.checked);
+                const anyChecked = items.some(p => document.getElementById('patch-' + p.id)?.checked);
                 items.forEach(p => {
-                    const cb = document.getElementById(`patch-${p.id}`);
+                    const cb = document.getElementById('patch-' + p.id);
                     if (cb) cb.checked = (!anyChecked && p.id === 'gphotos_smali');
                 });
                 updatePatchCountBadge();
-                return;
-            }
-            const allChecked = items.every(p => document.getElementById(`patch-${p.id}`)?.checked);
-            const targetState = !allChecked;
-            items.forEach(p => {
-                const cb = document.getElementById(`patch-${p.id}`);
-                if (cb) cb.checked = targetState;
-            });
-            updatePatchCountBadge();
-        }
-
-        function filterPatches() {
-            const input = document.getElementById('patch-search');
-            const clearBtn = document.getElementById('patch-search-clear');
-            const emptyMsg = document.getElementById('empty-filter-msg');
-            if (!input) return;
-            const q = input.value.trim().toLowerCase();
-            if (clearBtn) clearBtn.style.display = q ? 'inline-flex' : 'none';
-
-            let visibleCount = 0;
-            for (const cat of PATCH_CATEGORIES) {
-                const catEl = document.getElementById(`cat-${cat.id}`);
-                const matchesCatFilter = (selectedCategoryFilter === 'all' || selectedCategoryFilter === cat.id);
-                const items = PATCH_CATALOG.filter(p => p.group === cat.id);
-                let catVisible = 0;
-
-                items.forEach(p => {
-                    const itemEl = document.getElementById(`patch-row-${p.id}`);
-                    if (!itemEl) return;
-                    const cb = document.getElementById(`patch-${p.id}`);
-                    const matchesActive = !activeOnlyFilter || !!(cb && cb.checked);
-                    const hay = `${p.title} ${p.sub} ${p.targets.join(' ')} ${p.group} ${cat.title}`.toLowerCase();
-                    const show = matchesCatFilter && matchesActive && (!q || hay.includes(q));
-                    itemEl.classList.toggle('hidden-by-filter', !show);
-                    if (show) {
-                        catVisible++;
-                        visibleCount++;
-                    }
-                });
-
-                if (catEl) {
-                    catEl.classList.toggle('hidden-by-filter', catVisible === 0);
-                    if ((q || selectedCategoryFilter !== 'all' || activeOnlyFilter) && catVisible > 0 && isCategoryCollapsed(catEl)) {
-                        setCategoryCollapsed(catEl, false, false);
-                    }
-                }
-            }
-            if (emptyMsg) emptyMsg.style.display = (visibleCount === 0) ? 'block' : 'none';
-            updateExpandAllButton();
-        }
-
-        function clearPatchSearch() {
-            const input = document.getElementById('patch-search');
-            if (input) {
-                input.value = '';
-                filterPatches();
-                input.focus();
             }
         }
 
         function initUI() {
             applyTheme();
+            renderCorePatchesDropdown();
+
             const list = document.getElementById('patch-list');
             if (list) {
                 const extrasIconMap = {
                     gphotos_smali: ICONS.image,
                     gphotos_120fps_smali: ICONS.zap,
-                    gphotos_xml_only: ICONS.fileText
+                    gphotos_xml_only: ICONS.fileText,
+                    root_hiding: ICONS.lock
                 };
 
                 list.innerHTML = PATCH_CATEGORIES.map(cat => {
                     const items = PATCH_CATALOG.filter(p => p.group === cat.id);
                     if (items.length === 0) return '';
-                    const isExtras = cat.id === 'extras';
-                    const isCollapsible = cat.collapsible !== false;
-                    if (isExtras) {
-                        return `
-                            <div class="patch-category collapsed extras-category" id="cat-${cat.id}">
-                                <div class="patch-cat-header" onclick="toggleCategoryCollapse('${cat.id}')">
-                                    <div class="patch-cat-left">
-                                        <span class="patch-cat-icon">${cat.icon}</span>
-                                        <span class="patch-cat-meta">
-                                            <span class="patch-cat-title">${escapeHtml(cat.title)}<span class="extras-eyebrow">Add-on</span></span>
-                                            <span class="patch-cat-sub">${escapeHtml(cat.sub)}</span>
-                                        </span>
-                                    </div>
-                                    <div class="patch-cat-right">
-                                        <span class="patch-cat-count" id="cat-count-${cat.id}">0/${items.length}</span>
-                                        <button type="button" class="patch-cat-toggle" id="cat-toggle-${cat.id}" onclick="toggleCategorySelection('${cat.id}', event)">Photos</button>
-                                        <span class="patch-cat-chevron" aria-hidden="true">${ICONS.chevron}</span>
-                                    </div>
-                                </div>
-                                <div class="patch-cat-drawer">
-                                    <div class="patch-cat-drawer-inner">
-                                        <div class="patch-cat-items extras-grid">
-                                            ${items.map(p => `
-                                                <label class="extras-tile${p.default ? ' is-active' : ''}" id="patch-row-${p.id}">
-                                                    <span class="extras-tile-icon" aria-hidden="true">${extrasIconMap[p.id] || ICONS.sliders}</span>
-                                                    <div class="extras-tile-body">
-                                                        <div class="extras-tile-top">
-                                                            <span class="extras-tile-title">${escapeHtml(p.title)}</span>
-                                                            <input type="checkbox" class="extras-switch" id="patch-${p.id}" ${p.default ? 'checked' : ''} onchange="onPatchCheckboxChange('${p.id}')">
-                                                        </div>
-                                                        <span class="extras-tile-sub">${escapeHtml(p.sub)}</span>
-                                                        <div class="patch-badge-wrap">
-                                                            ${p.targets.map(t => `<span class="patch-target-badge">${escapeHtml(t)}</span>`).join('')}
-                                                        </div>
-                                                    </div>
-                                                </label>
-                                            `).join('')}
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        `;
-                    }
                     return `
-                        <div class="patch-category ${isCollapsible ? 'collapsed' : 'static-category'}" id="cat-${cat.id}">
-                            <div class="patch-cat-header"${isCollapsible ? ` onclick="toggleCategoryCollapse('${cat.id}')"` : ''}>
+                        <div class="patch-category collapsed extras-category" id="cat-${cat.id}">
+                            <div class="patch-cat-header" onclick="toggleCategoryCollapse('${cat.id}')">
                                 <div class="patch-cat-left">
                                     <span class="patch-cat-icon">${cat.icon}</span>
                                     <span class="patch-cat-meta">
-                                        <span class="patch-cat-title">${escapeHtml(cat.title)}</span>
+                                        <span class="patch-cat-title">${escapeHtml(cat.title)}<span class="extras-eyebrow">Add-on</span></span>
                                         <span class="patch-cat-sub">${escapeHtml(cat.sub)}</span>
                                     </span>
                                 </div>
                                 <div class="patch-cat-right">
                                     <span class="patch-cat-count" id="cat-count-${cat.id}">0/${items.length}</span>
-                                    <button type="button" class="patch-cat-toggle" id="cat-toggle-${cat.id}" onclick="toggleCategorySelection('${cat.id}', event)">All</button>
-                                    ${isCollapsible ? `<span class="patch-cat-chevron" aria-hidden="true">${ICONS.chevron}</span>` : ''}
+                                    <button type="button" class="patch-cat-toggle" id="cat-toggle-${cat.id}" onclick="toggleCategorySelection('${cat.id}', event)">Photos</button>
+                                    <span class="patch-cat-chevron" aria-hidden="true">${ICONS.chevron}</span>
                                 </div>
                             </div>
                             <div class="patch-cat-drawer">
                                 <div class="patch-cat-drawer-inner">
-                                    <div class="patch-cat-items">
+                                    <div class="patch-cat-items extras-grid">
                                         ${items.map(p => `
-                                    <label class="patch-item${p.legacy ? ' legacy-item' : ''}" id="patch-row-${p.id}">
-                                        <input type="checkbox" class="custom-checkbox" id="patch-${p.id}" ${p.default ? 'checked' : ''} onchange="onPatchCheckboxChange('${p.id}')">
-                                        <div class="patch-desc">
-                                            <div class="patch-row-top">
-                                                <span class="patch-title">${escapeHtml(p.title)}</span>
-                                                <div class="patch-badge-wrap">
-                                                    ${p.targets.map(t => `<span class="patch-target-badge">${escapeHtml(t)}</span>`).join('')}
-                                                    ${p.legacy ? '<span class="patch-warn-badge">Optional</span>' : ''}
+                                            <label class="extras-tile${p.default ? ' is-active' : ''}" id="patch-row-${p.id}">
+                                                <span class="extras-tile-icon" aria-hidden="true">${extrasIconMap[p.id] || ICONS.sliders}</span>
+                                                <div class="extras-tile-body">
+                                                    <div class="extras-tile-top">
+                                                        <span class="extras-tile-title">${escapeHtml(p.title)}</span>
+                                                        <input type="checkbox" class="extras-switch" id="patch-${p.id}" ${p.default ? 'checked' : ''} onchange="onPatchCheckboxChange('${p.id}')">
+                                                    </div>
+                                                    <span class="extras-tile-sub">${escapeHtml(p.sub)}</span>
+                                                    <div class="patch-badge-wrap">
+                                                        ${p.targets.map(t => `<span class="patch-target-badge">${escapeHtml(t)}</span>`).join('')}
+                                                    </div>
                                                 </div>
-                                            </div>
-                                            <span class="patch-sub">${escapeHtml(p.sub)}</span>
-                                        </div>
-                                    </label>
-                                `).join('')}
+                                            </label>
+                                        `).join('')}
                                     </div>
                                 </div>
                             </div>
@@ -4852,8 +4732,6 @@
                 }).join('');
             }
             clearLog();
-            updatePatchCountBadge();
-            updateExpandAllButton();
             onVersionChange();
         }
 
@@ -4865,10 +4743,38 @@
             onVersionChange();
         }
 
+        function applyVersionVisibility(prevApiNum, newApiNum) {
+            for (const g of CORE_PATCH_GROUPS) {
+                const wasOk = isCoreGroupApplicable(g.id, prevApiNum);
+                const nowOk = isCoreGroupApplicable(g.id, newApiNum);
+                const row = document.getElementById('group-row-' + g.id);
+                const cb = document.getElementById('group-' + g.id);
+                if (row) row.classList.toggle('hidden-by-version', !nowOk);
+                if (cb) {
+                    if (!nowOk) {
+                        cb.checked = false;
+                    } else if (!wasOk) {
+                        cb.checked = !!g.defaultChecked;
+                    }
+                }
+            }
+
+            for (const p of PATCH_CATALOG) {
+                if (p.group !== 'extras') continue;
+                const nowOk = isPatchApplicable(p, newApiNum);
+                const row = document.getElementById('patch-row-' + p.id);
+                const cb = document.getElementById('patch-' + p.id);
+                if (row) row.classList.toggle('hidden-by-version', !nowOk);
+                if (cb && !nowOk) cb.checked = false;
+            }
+        }
+
         function onVersionChange() {
             const selectEl = document.getElementById('android-version-select');
             if (!selectEl) return;
             const api = selectEl.value;
+            const newApiNum = parseInt(api, 10) || 37;
+            const prevApiNum = lastAppliedApiNum;
             const meta = API_META[api] || { title: `Android ${api}`, sub: 'Framework', ver: '17' };
 
             const badgeEl = document.getElementById('console-version-badge');
@@ -4885,24 +4791,28 @@
                 const optApi = opt.getAttribute('data-api');
                 const isSel = (optApi === api);
                 opt.classList.toggle('selected', isSel);
-                const chk = document.getElementById(`api-chk-${optApi}`);
+                const chk = document.getElementById('api-chk-' + optApi);
                 if (chk) chk.innerHTML = isSel ? ICONS.check : '';
             });
-            updateGithubKitHint();
-        }
 
-        function setPreset(type, btnEl) {
-            document.querySelectorAll('.preset-pill').forEach(el => el.classList.remove('active'));
-            if (btnEl) btnEl.classList.add('active');
-            PATCH_CATALOG.forEach(p => {
-                const cb = document.getElementById(`patch-${p.id}`);
-                if (!cb) return;
-                if (type === 'recommended') cb.checked = !!p.default;
-                else if (type === 'corepatch') cb.checked = (p.group === 'corepatch' && !p.legacy);
-                else if (type === 'secure') cb.checked = (p.group === 'secure');
-                else if (type === 'cn') cb.checked = (p.group === 'cn' && !p.legacy);
-            });
+            applyVersionVisibility(prevApiNum, newApiNum);
+            lastAppliedApiNum = newApiNum;
             updatePatchCountBadge();
+
+            if (loadedFiles.length > 0) {
+                let changed = false;
+                for (const f of loadedFiles) {
+                    const lower = f.name.toLowerCase();
+                    if (lower.includes('miui-services') || lower.includes('miui-framework')) {
+                        const desired = inferTargetPath(f.name);
+                        if (f.targetPath !== desired) {
+                            f.targetPath = desired;
+                            changed = true;
+                        }
+                    }
+                }
+                if (changed) renderQueue();
+            }
         }
 
         function triggerFilePicker(event) {
@@ -4945,7 +4855,6 @@
         }
 
         function syncAllSegmentIndicators() {
-            positionSegmentIndicator('presets-bar', 'presets-indicator', '.preset-pill.active');
             positionSegmentIndicator('backend-mode-tabs', 'mode-tabs-indicator', '.backend-mode-tab.active');
         }
 
@@ -5210,7 +5119,14 @@
             return filename.toLowerCase().endsWith('.dex') ? 'dex' : 'jar';
         }
 
+        function isLegacyFrameworkLayout() {
+            const sel = document.getElementById('android-version-select');
+            const api = sel ? sel.value : (safeStorageGet('corepatch_api_level') || '37');
+            return api === '31';
+        }
+
         function inferTargetPath(name) {
+            if (isLegacyFrameworkLayout()) return 'system/framework/';
             const lower = name.toLowerCase();
             return (lower.includes('miui-services') || lower.includes('miui-framework'))
                 ? 'system/system_ext/framework/'
@@ -5394,9 +5310,9 @@
             await recalculateDexHashes(dex);
             const alignedBuf = buildZipAlignedJar([{ name: 'classes.dex', data: dex }]).buffer;
             loadedFiles = [
-                { name: 'framework.jar', data: alignedBuf, targetPath: 'system/framework/', kind: 'jar' },
-                { name: 'services.jar', data: alignedBuf, targetPath: 'system/framework/', kind: 'jar' },
-                { name: 'miui-services.jar', data: alignedBuf, targetPath: 'system/system_ext/framework/', kind: 'jar' }
+                { name: 'framework.jar', data: alignedBuf, targetPath: inferTargetPath('framework.jar'), kind: 'jar' },
+                { name: 'services.jar', data: alignedBuf, targetPath: inferTargetPath('services.jar'), kind: 'jar' },
+                { name: 'miui-services.jar', data: alignedBuf, targetPath: inferTargetPath('miui-services.jar'), kind: 'jar' }
             ];
             renderQueue();
             log('Demo files loaded.');
@@ -5510,19 +5426,41 @@
         }
 
         // Verifies that the entire instruction stream walks cleanly from 0 to exact insnsSize
-        function verifyMethodStream(view, insnsPtr, insnsSize) {
+        // and that all DEX try_item boundaries (if codeOff is provided) remain on valid instruction offsets.
+        function verifyMethodStream(view, insnsPtr, insnsSize, codeOff = -1) {
+            const validOffsets = (codeOff >= 0) ? new Set() : null;
             let u = 0, guard = 0;
             while (u < insnsSize && guard++ <= insnsSize) {
+                if (validOffsets) validOffsets.add(u);
                 const w = getInsnWidthUnits(view, insnsPtr, u, insnsSize);
                 if (w <= 0) return false;
                 u += w;
             }
-            return u === insnsSize;
+            if (u !== insnsSize) return false;
+
+            if (validOffsets && codeOff >= 0) {
+                validOffsets.add(insnsSize);
+                const triesSize = view.getUint16(codeOff + 6, true);
+                if (triesSize > 0) {
+                    const pad = (insnsSize % 2 === 1) ? 2 : 0;
+                    const triesPtr = insnsPtr + insnsSize * 2 + pad;
+                    if (triesPtr + triesSize * 8 > view.byteLength) return false;
+                    for (let t = 0; t < triesSize; t++) {
+                        const startAddr = view.getUint32(triesPtr + t * 8, true);
+                        const insnCount = view.getUint16(triesPtr + t * 8 + 4, true);
+                        const endAddr = startAddr + insnCount;
+                        if (!validOffsets.has(startAddr) || endAddr > insnsSize || !validOffsets.has(endAddr)) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
         }
 
         // Safe instruction-boundary stub writer with automatic verification & rollback.
         // Never alters tries_size, registers_size, or insns_size.
-        function writeAlignedMethodStub(bytes, view, insnsPtr, insnsSize, stubBytes) {
+        function writeAlignedMethodStub(bytes, view, insnsPtr, insnsSize, stubBytes, codeOff = -1) {
             const neededUnits = stubBytes.length / 2;
             if (insnsSize < neededUnits) return false;
             let coveredUnits = 0;
@@ -5539,7 +5477,7 @@
                 bytes[insnsPtr + b] = 0x00; // pad remaining overwritten instruction bytes with nop
             }
 
-            if (!verifyMethodStream(view, insnsPtr, insnsSize)) {
+            if (!verifyMethodStream(view, insnsPtr, insnsSize, codeOff)) {
                 bytes.set(backup, insnsPtr);
                 return false;
             }
@@ -5678,12 +5616,20 @@
                 const isAuditClass = !!spoofAudit && (
                     classDesc === 'Lcom/internal/PixelPropsUtils;' ||
                     classDesc === 'Lcom/android/internal/util/crdroid/PixelPropsUtils;' ||
+                    classDesc === 'Lcom/internal/RootHideUtils;' ||
                     classDesc === 'Landroid/app/Instrumentation;' ||
-                    classDesc === 'Landroid/app/ApplicationPackageManager;'
+                    classDesc === 'Landroid/app/ApplicationPackageManager;' ||
+                    classDesc === 'Landroid/os/SystemProperties;' ||
+                    classDesc === 'Landroid/provider/Settings$Global;' ||
+                    classDesc === 'Landroid/provider/Settings$Secure;'
                 );
                 if (spoofAudit && (classDesc === 'Lcom/internal/PixelPropsUtils;' || classDesc === 'Lcom/android/internal/util/crdroid/PixelPropsUtils;')) {
                     spoofAudit.hasClass = true;
                     spoofAudit.className = classDesc;
+                }
+                if (spoofAudit && classDesc === 'Lcom/internal/RootHideUtils;') {
+                    spoofAudit.hasRootHideClass = true;
+                    spoofAudit.rhuClassName = classDesc;
                 }
                 const isNotUpdateableClass = notUpdateableStrIdxs.size > 0 && (
                     classDesc.includes('/pm/') ||
@@ -5777,9 +5723,9 @@
                     const insnsPtr  = codeOff + 16;
                     if (insnsPtr + insnsSize * 2 > bytes.length) continue;
 
-                    // 0. Live verification of PixelPropsUtils hooks inside framework.jar
+                    // 0. Live verification of PixelPropsUtils & RootHideUtils hooks inside framework.jar
                     if (spoofAudit && classDesc === 'Landroid/app/Instrumentation;' && mName === 'newApplication') {
-                        let u = 0;
+                        let u = 0, foundPpu = false, foundRh = false;
                         while (u < insnsSize) {
                             const w = getInsnWidthUnits(view, insnsPtr, u, insnsSize);
                             const bOff = insnsPtr + u * 2;
@@ -5790,16 +5736,84 @@
                                     const tmOff = methodIdsOff + mIdx * 8;
                                     const tClass = getTypeDescriptor(view.getUint16(tmOff, true));
                                     const tName  = getString(view.getUint32(tmOff + 4, true));
-                                    if (tClass.includes('PixelPropsUtils') && tName === 'setProps') {
+                                    if (!foundPpu && tClass.includes('PixelPropsUtils') && tName === 'setProps') {
                                         spoofAudit.hasInstHook = true;
                                         spoofAudit.instHookCount++;
+                                        foundPpu = true;
+                                    } else if (!foundRh && tClass.includes('RootHideUtils') && tName === 'hideBuildTags') {
+                                        spoofAudit.rhInstHooks++;
+                                        foundRh = true;
+                                    }
+                                }
+                            }
+                            u += (w > 0 ? w : 1);
+                        }
+                    } else if (spoofAudit && classDesc === 'Landroid/app/ApplicationPackageManager;') {
+                        if (mName === 'hasSystemFeature' && retType === 'Z') {
+                            let u = 0;
+                            while (u < insnsSize) {
+                                const w = getInsnWidthUnits(view, insnsPtr, u, insnsSize);
+                                const bOff = insnsPtr + u * 2;
+                                const op = bytes[bOff];
+                                if (w === 3 && (op === 0x71 || op === 0x77) && u + 2 < insnsSize) {
+                                    const mIdx = view.getUint16(bOff + 2, true);
+                                    if (mIdx < methodIdsSize) {
+                                        const tmOff = methodIdsOff + mIdx * 8;
+                                        const tClass = getTypeDescriptor(view.getUint16(tmOff, true));
+                                        const tName  = getString(view.getUint32(tmOff + 4, true));
+                                        if (tClass.includes('PixelPropsUtils') && tName === 'overrideFeature') {
+                                            spoofAudit.hasFeatHook = true;
+                                        }
+                                    }
+                                } else if (w === 2 && op === 0x1A && u + 1 < insnsSize) {
+                                    const sIdx = view.getUint16(bOff + 2, true);
+                                    if (getString(sIdx) === 'com.google.android.apps.photos') spoofAudit.hasFeatHook = true;
+                                } else if (w === 3 && op === 0x1B && u + 2 < insnsSize) {
+                                    const sIdx = view.getUint32(bOff + 2, true);
+                                    if (getString(sIdx) === 'com.google.android.apps.photos') spoofAudit.hasFeatHook = true;
+                                }
+                                u += (w > 0 ? w : 1);
+                            }
+                        } else if (mName === 'getPackageInfoAsUser' || mName === 'getApplicationInfoAsUser' || mName === 'getLaunchIntentForPackage' || mName === 'getInstalledPackagesAsUser' || mName === 'getInstalledApplicationsAsUser') {
+                            let u = 0;
+                            while (u < insnsSize) {
+                                const w = getInsnWidthUnits(view, insnsPtr, u, insnsSize);
+                                const bOff = insnsPtr + u * 2;
+                                const op = bytes[bOff];
+                                if (w === 3 && (op === 0x71 || op === 0x77) && u + 2 < insnsSize) {
+                                    const mIdx = view.getUint16(bOff + 2, true);
+                                    if (mIdx < methodIdsSize) {
+                                        const tmOff = methodIdsOff + mIdx * 8;
+                                        const tClass = getTypeDescriptor(view.getUint16(tmOff, true));
+                                        if (tClass.includes('RootHideUtils')) {
+                                            spoofAudit.rhPkgHooks++;
+                                            break;
+                                        }
+                                    }
+                                }
+                                u += (w > 0 ? w : 1);
+                            }
+                        }
+                    } else if (spoofAudit && classDesc === 'Landroid/os/SystemProperties;' && (mName === 'get' || mName === 'getInt' || mName === 'getBoolean')) {
+                        let u = 0;
+                        while (u < insnsSize) {
+                            const w = getInsnWidthUnits(view, insnsPtr, u, insnsSize);
+                            const bOff = insnsPtr + u * 2;
+                            const op = bytes[bOff];
+                            if (w === 3 && (op === 0x71 || op === 0x77) && u + 2 < insnsSize) {
+                                const mIdx = view.getUint16(bOff + 2, true);
+                                if (mIdx < methodIdsSize) {
+                                    const tmOff = methodIdsOff + mIdx * 8;
+                                    const tClass = getTypeDescriptor(view.getUint16(tmOff, true));
+                                    if (tClass.includes('RootHideUtils')) {
+                                        spoofAudit.rhPropHooks++;
                                         break;
                                     }
                                 }
                             }
                             u += (w > 0 ? w : 1);
                         }
-                    } else if (spoofAudit && classDesc === 'Landroid/app/ApplicationPackageManager;' && mName === 'hasSystemFeature' && retType === 'Z') {
+                    } else if (spoofAudit && (classDesc === 'Landroid/provider/Settings$Global;' || classDesc === 'Landroid/provider/Settings$Secure;') && mName === 'getStringForUser') {
                         let u = 0;
                         while (u < insnsSize) {
                             const w = getInsnWidthUnits(view, insnsPtr, u, insnsSize);
@@ -5810,17 +5824,11 @@
                                 if (mIdx < methodIdsSize) {
                                     const tmOff = methodIdsOff + mIdx * 8;
                                     const tClass = getTypeDescriptor(view.getUint16(tmOff, true));
-                                    const tName  = getString(view.getUint32(tmOff + 4, true));
-                                    if (tClass.includes('PixelPropsUtils') && tName === 'overrideFeature') {
-                                        spoofAudit.hasFeatHook = true;
+                                    if (tClass.includes('RootHideUtils')) {
+                                        spoofAudit.rhSettingsHooks++;
+                                        break;
                                     }
                                 }
-                            } else if (w === 2 && op === 0x1A && u + 1 < insnsSize) {
-                                const sIdx = view.getUint16(bOff + 2, true);
-                                if (getString(sIdx) === 'com.google.android.apps.photos') spoofAudit.hasFeatHook = true;
-                            } else if (w === 3 && op === 0x1B && u + 2 < insnsSize) {
-                                const sIdx = view.getUint32(bOff + 2, true);
-                                if (getString(sIdx) === 'com.google.android.apps.photos') spoofAudit.hasFeatHook = true;
                             }
                             u += (w > 0 ? w : 1);
                         }
@@ -5875,7 +5883,7 @@
                     if (wantCnGreeze && classDesc === 'Lmiui/app/ActivitySecurityHelper;' &&
                         (mName === 'getMalwareBlockingIntent' || mName === 'getCheckStartActivityIntent') &&
                         retType === 'Landroid/content/Intent;' && regsSize >= 1) {
-                        if (writeAlignedMethodStub(bytes, view, insnsPtr, insnsSize, [0x12, 0x00, 0x11, 0x00])) {
+                        if (writeAlignedMethodStub(bytes, view, insnsPtr, insnsSize, [0x12, 0x00, 0x11, 0x00], codeOff)) {
                             patchedNames.push(`${classDesc}->${mName}()${retType}`);
                             log(`  [PATCHED] ${dexName}: ${classDesc}->${mName}()${retType}`);
                         }
@@ -5962,7 +5970,7 @@
                                     }
                                 } else if (!hitBoundary && bwdLimit === 0 && localHits === 0 && retType === 'V' && insns[idx].u <= 24) {
                                     // Rewrite C: Dedicated void helper that unconditionally throws "are not updateable"
-                                    if (writeAlignedMethodStub(bytes, view, insnsPtr, insnsSize, [0x0E, 0x00])) {
+                                    if (writeAlignedMethodStub(bytes, view, insnsPtr, insnsSize, [0x0E, 0x00], codeOff)) {
                                         localHits++;
                                     }
                                 }
@@ -6014,17 +6022,17 @@
                                 log(`  [PATCHED] ${dexName}: ${classDesc}->${mName}()${retType}`);
                             }
                         } else if (patch.patchType === 'const/4_1' && regsSize >= 1) {
-                            if (writeAlignedMethodStub(bytes, view, insnsPtr, insnsSize, [0x12, 0x10, 0x0F, 0x00])) {
+                            if (writeAlignedMethodStub(bytes, view, insnsPtr, insnsSize, [0x12, 0x10, 0x0F, 0x00], codeOff)) {
                                 patchedNames.push(`${classDesc}->${mName}()${retType}`);
                                 log(`  [PATCHED] ${dexName}: ${classDesc}->${mName}()${retType}`);
                             }
                         } else if (patch.patchType === 'const/4_0' && regsSize >= 1) {
-                            if (writeAlignedMethodStub(bytes, view, insnsPtr, insnsSize, [0x12, 0x00, 0x0F, 0x00])) {
+                            if (writeAlignedMethodStub(bytes, view, insnsPtr, insnsSize, [0x12, 0x00, 0x0F, 0x00], codeOff)) {
                                 patchedNames.push(`${classDesc}->${mName}()${retType}`);
                                 log(`  [PATCHED] ${dexName}: ${classDesc}->${mName}()${retType}`);
                             }
                         } else if (patch.patchType === 'return_void') {
-                            if (writeAlignedMethodStub(bytes, view, insnsPtr, insnsSize, [0x0E, 0x00])) {
+                            if (writeAlignedMethodStub(bytes, view, insnsPtr, insnsSize, [0x0E, 0x00], codeOff)) {
                                 patchedNames.push(`${classDesc}->${mName}()${retType}`);
                                 log(`  [PATCHED] ${dexName}: ${classDesc}->${mName}()${retType}`);
                             }
@@ -6187,12 +6195,14 @@
 
         const STAGE_CHUNK_BYTES = 3670016; // 3.5 MiB (safely under Vercel 4.5 MB request/response limit)
 
-        function postSingleChunk(assetName, idx, total, chunkBytes) {
+        function postSingleChunkOnce(assetName, idx, total, chunkBytes, releaseId, isRetry) {
             return new Promise((resolve, reject) => {
                 const xhr = new XMLHttpRequest();
+                const relQ = releaseId ? `&release_id=${encodeURIComponent(releaseId)}` : '';
+                const retryQ = isRetry ? '&retry=1' : '';
                 xhr.open(
                     'POST',
-                    `/api/github-workflow?action=stage-chunk&asset=${encodeURIComponent(assetName)}&idx=${idx}&total=${total}`,
+                    `/api/github-workflow?action=stage-chunk&asset=${encodeURIComponent(assetName)}&idx=${idx}&total=${total}${relQ}${retryQ}`,
                     true
                 );
                 xhr.setRequestHeader('Content-Type', 'application/octet-stream');
@@ -6220,14 +6230,31 @@
             });
         }
 
+        async function postSingleChunk(assetName, idx, total, chunkBytes, releaseId) {
+            let lastErr = null;
+            for (let attempt = 0; attempt < 3; attempt++) {
+                try {
+                    return await postSingleChunkOnce(assetName, idx, total, chunkBytes, releaseId, attempt > 0);
+                } catch (err) {
+                    lastErr = err;
+                    if (attempt < 2) {
+                        await new Promise(r => setTimeout(r, 800 * (attempt + 1)));
+                    }
+                }
+            }
+            throw lastErr;
+        }
+
         async function uploadJarInChunks(jarBytes, assetName, onProgress) {
             const total = Math.max(1, Math.ceil(jarBytes.byteLength / STAGE_CHUNK_BYTES));
             const partNames = [];
+            let releaseId = 0;
             for (let idx = 0; idx < total; idx++) {
                 const start = idx * STAGE_CHUNK_BYTES;
                 const end = Math.min(jarBytes.byteLength, start + STAGE_CHUNK_BYTES);
                 const slice = jarBytes.subarray(start, end);
-                const res = await postSingleChunk(assetName, idx, total, slice);
+                const res = await postSingleChunk(assetName, idx, total, slice, releaseId);
+                if (res && res.release_id) releaseId = res.release_id;
                 partNames.push(res.part_name || `${assetName}.part${String(idx).padStart(4, '0')}`);
                 if (onProgress) {
                     onProgress(Math.round(((idx + 1) / total) * 100), idx + 1, total);
@@ -6236,10 +6263,11 @@
             return partNames;
         }
 
-        function fetchSinglePartBytes(partName) {
+        function fetchSinglePartBytesOnce(partName, assetId) {
             return new Promise((resolve, reject) => {
                 const xhr = new XMLHttpRequest();
-                xhr.open('GET', `/api/github-workflow?action=staged-download&asset=${encodeURIComponent(partName)}&t=${Date.now()}`, true);
+                const idQ = assetId ? `&asset_id=${encodeURIComponent(assetId)}` : '';
+                xhr.open('GET', `/api/github-workflow?action=staged-download&asset=${encodeURIComponent(partName)}${idQ}&t=${Date.now()}`, true);
                 xhr.responseType = 'arraybuffer';
                 xhr.timeout = 120000;
                 xhr.onload = () => {
@@ -6258,6 +6286,21 @@
             });
         }
 
+        async function fetchSinglePartBytes(partName, assetId = 0) {
+            let lastErr = null;
+            for (let attempt = 0; attempt < 3; attempt++) {
+                try {
+                    return await fetchSinglePartBytesOnce(partName, assetId);
+                } catch (err) {
+                    lastErr = err;
+                    if (attempt < 2) {
+                        await new Promise(r => setTimeout(r, 800 * (attempt + 1)));
+                    }
+                }
+            }
+            throw lastErr;
+        }
+
         async function downloadStagedOutParts(outAsset, onProgress) {
             const metaRes = await fetch(`/api/github-workflow?action=staged-meta&asset=${encodeURIComponent(outAsset)}&t=${Date.now()}`, { cache: 'no-store' });
             const meta = await safeParseJson(metaRes);
@@ -6265,11 +6308,12 @@
                 throw new Error((meta && meta.error) || `Staged metadata HTTP ${metaRes.status}`);
             }
 
+            const partIds = Array.isArray(meta.part_ids) ? meta.part_ids : [];
             if (meta.chunked && Array.isArray(meta.part_names) && meta.part_names.length > 0) {
                 const parts = [];
                 let totalLen = 0;
                 for (let i = 0; i < meta.part_names.length; i++) {
-                    const pBytes = await fetchSinglePartBytes(meta.part_names[i]);
+                    const pBytes = await fetchSinglePartBytes(meta.part_names[i], partIds[i] || 0);
                     parts.push(pBytes);
                     totalLen += pBytes.byteLength;
                     if (onProgress) {
@@ -6288,7 +6332,7 @@
                 return combined;
             }
 
-            const singleBytes = await fetchSinglePartBytes(outAsset);
+            const singleBytes = await fetchSinglePartBytes(outAsset, partIds[0] || 0);
             if (singleBytes.byteLength < 100 || singleBytes[0] !== 0x50 || singleBytes[1] !== 0x4B || singleBytes[2] !== 0x03 || singleBytes[3] !== 0x04) {
                 throw new Error('Downloaded spoofed framework.jar is not a valid JAR/ZIP archive');
             }
@@ -6331,6 +6375,7 @@
                 }
 
                 const triggeredAt = dispData.triggered_at || Date.now();
+                const prevRunId = Number(dispData.prev_run_id || 0);
                 const actionsUrl = dispData.actions_url || 'https://github.com/dravyyyy/Framework-Patcher/actions';
                 const startMs = Date.now();
                 log('GitHub Ubuntu runner queued (Java 21 + baksmali/smali)...');
@@ -6342,7 +6387,7 @@
                     const elapsed = Math.max(1, Math.round((Date.now() - startMs) / 1000));
                     const pollFrac = Math.min(0.45, (elapsed / 120) * 0.45);
                     try {
-                        const sr = await fetch(`/api/github-workflow?action=status&since=${triggeredAt}`, { cache: 'no-store' });
+                        const sr = await fetch(`/api/github-workflow?action=status&prev_run_id=${prevRunId}&since=${triggeredAt}`, { cache: 'no-store' });
                         const sd = await safeParseJson(sr);
                         if (sr.ok && sd && sd.ok) {
                             if (sd.html_url) runUrl = sd.html_url;
@@ -6388,13 +6433,22 @@
             auditObj.hasInstHook = false;
             auditObj.hasFeatHook = false;
             auditObj.ppuDex = '';
+            auditObj.hasRootHideClass = false;
+            auditObj.rhuClassName = '';
+            auditObj.rhuDex = '';
+            auditObj.rhInstHooks = 0;
+            auditObj.rhPropHooks = 0;
+            auditObj.rhSettingsHooks = 0;
+            auditObj.rhPkgHooks = 0;
             const z = await new JSZip().loadAsync(jarBytes);
             const keys = Object.keys(z.files).filter(k => !z.files[k].dir && /^classes\d*\.dex$/i.test(k));
             for (const k of keys) {
                 const raw = await z.files[k].async('uint8array');
                 const hadClass = auditObj.hasClass;
+                const hadRh = auditObj.hasRootHideClass;
                 await patchDexBuffer(raw, [], 'framework.jar', k, auditObj);
                 if (!hadClass && auditObj.hasClass) auditObj.ppuDex = k;
+                if (!hadRh && auditObj.hasRootHideClass) auditObj.rhuDex = k;
             }
         }
 
@@ -6429,8 +6483,16 @@
             try {
                 const moduleZip = new JSZip();
                 const directDownloads = [];
-                const activePatches = PATCH_CATALOG.filter(p => document.getElementById(`patch-${p.id}`)?.checked);
                 const selectedApi = document.getElementById('android-version-select')?.value || '37';
+                const selectedApiNum = parseInt(selectedApi, 10) || 37;
+                const enabledGroupTitles = getApplicableCoreGroups(selectedApiNum)
+                    .filter(g => document.getElementById('group-' + g.id)?.checked)
+                    .map(g => g.title);
+                const activePatches = PATCH_CATALOG.filter(p => {
+                    if (!isPatchApplicable(p, selectedApiNum)) return false;
+                    if (p.group === 'extras') return !!document.getElementById('patch-' + p.id)?.checked;
+                    return !!p.default && !!document.getElementById('group-' + p.group)?.checked;
+                });
                 const selectedAndroidVer = (API_META[selectedApi] && API_META[selectedApi].ver) || selectedApi;
                 enforceLockedModuleInfo();
                 const modName = LOCKED_MODULE_INFO.name;
@@ -6442,7 +6504,8 @@
                     `Author: ${modAuthor}`,
                     `Target Android: Android ${selectedAndroidVer}`,
                     `Timestamp: ${new Date().toISOString()}`,
-                    `Selected Patch Rules: ${activePatches.length}`,
+                    `Enabled Patches: ${enabledGroupTitles.join(', ') || 'None'}`,
+                    `Active Internal Rules: ${activePatches.length}`,
                     `----------------------------------------`
                 ];
 
@@ -6450,11 +6513,18 @@
                 const totalFiles = loadedFiles.length;
                 const wantGPhotosSmali = activePatches.some(p => p.patchType === 'gphotos_smali_kit');
                 const wantGPhotos120   = activePatches.some(p => p.patchType === 'gphotos_120fps_kit');
+                const wantRootHiding   = activePatches.some(p => p.patchType === 'root_hiding_smali_kit');
                 const wantGPhotosXml   = activePatches.some(p => p.patchType === 'gphotos_xml_kit');
-                const wantAnySmaliKit  = wantGPhotosSmali || wantGPhotos120;
+                const wantPpuKit       = wantGPhotosSmali || wantGPhotos120;
+                const smaliKitId       = resolveSelectedSmaliKit('');
+                const wantAnySmaliKit  = Boolean(smaliKitId);
                 const wantGPhotos      = wantGPhotosXml;
-                const smaliKitId       = wantGPhotos120 ? 'gphotos_120fps' : 'gphotos';
-                const fwSpoofAudit     = { checked: false, hasClass: false, className: '', instHookCount: 0, hasInstHook: false, hasFeatHook: false, ppuDex: '' };
+                const fwSpoofAudit     = {
+                    checked: false,
+                    hasClass: false, className: '', instHookCount: 0, hasInstHook: false, hasFeatHook: false, ppuDex: '',
+                    hasRootHideClass: false, rhuClassName: '', rhuDex: '',
+                    rhInstHooks: 0, rhPropHooks: 0, rhSettingsHooks: 0, rhPkgHooks: 0
+                };
                 let frameworkJarProcessed = false;
 
                 for (let fIdx = 0; fIdx < totalFiles; fIdx++) {
@@ -6559,23 +6629,44 @@
                         }
                         finalAlignCount = postAlign.count;
 
-                        const hdrClass = resp.headers.get('X-Spoof-Class') || 'Lcom/internal/PixelPropsUtils;';
-                        const hdrInst  = parseInt(resp.headers.get('X-Spoof-Inst-Hooks') || '2', 10);
-                        const hdrFeat  = resp.headers.get('X-Spoof-Feat-Hook') !== 'false';
+                        const hdrClass = resp.headers.get('X-Spoof-Class') || '';
+                        const hdrInst  = parseInt(resp.headers.get('X-Spoof-Inst-Hooks') || '0', 10);
+                        const hdrFeat  = resp.headers.get('X-Spoof-Feat-Hook') === 'true';
                         const hdrDex   = resp.headers.get('X-Spoof-Dex') || '';
+                        const hdrRhCls = resp.headers.get('X-RootHide-Class') || '';
+                        const hdrRhDex = resp.headers.get('X-RootHide-Dex') || '';
+                        const hdrRhProps = parseInt(resp.headers.get('X-RootHide-Props') || '0', 10);
+                        const hdrRhSet   = parseInt(resp.headers.get('X-RootHide-Settings') || '0', 10);
+                        const hdrRhPkg   = parseInt(resp.headers.get('X-RootHide-Pkgs') || '0', 10);
+                        const hdrRhInst  = parseInt(resp.headers.get('X-RootHide-Inst') || '0', 10);
 
                         fwSpoofAudit.checked = true;
-                        fwSpoofAudit.hasClass = true;
-                        fwSpoofAudit.className = hdrClass;
-                        fwSpoofAudit.instHookCount = hdrInst;
-                        fwSpoofAudit.hasInstHook = hdrInst > 0;
-                        fwSpoofAudit.hasFeatHook = hdrFeat;
-                        fwSpoofAudit.ppuDex = hdrDex;
-                        jarModifiedCount += (hdrInst + (hdrFeat ? 1 : 0) + 1);
-                        totalPatchedItems += (hdrInst + (hdrFeat ? 1 : 0) + 1);
-
-                        log(`[INJECTED] framework.jar: ${hdrClass} (${hdrDex || 'classes*.dex'}) + Instrumentation (${hdrInst}/2) + hasSystemFeature (${hdrFeat ? 'OK' : 'MISSING'}).`);
-                        reportLines.push(`INJECTED_SMALI framework.jar: kit=${smaliKitId}, class=${hdrClass} (${hdrDex}), Instrumentation=${hdrInst}/2, hasSystemFeature=${hdrFeat}`);
+                        let injectedHooks = 0;
+                        if (wantPpuKit || hdrClass) {
+                            fwSpoofAudit.hasClass = true;
+                            fwSpoofAudit.className = hdrClass || 'Lcom/internal/PixelPropsUtils;';
+                            fwSpoofAudit.instHookCount = hdrInst;
+                            fwSpoofAudit.hasInstHook = hdrInst > 0;
+                            fwSpoofAudit.hasFeatHook = hdrFeat;
+                            fwSpoofAudit.ppuDex = hdrDex;
+                            injectedHooks += (hdrInst + (hdrFeat ? 1 : 0) + 1);
+                            log(`[INJECTED] framework.jar: ${fwSpoofAudit.className} (${hdrDex || 'classes*.dex'}) + Instrumentation (${hdrInst}/2) + hasSystemFeature (${hdrFeat ? 'OK' : 'MISSING'}).`);
+                            reportLines.push(`INJECTED_SMALI framework.jar: kit=${smaliKitId}, class=${fwSpoofAudit.className} (${hdrDex}), Instrumentation=${hdrInst}/2, hasSystemFeature=${hdrFeat}`);
+                        }
+                        if (wantRootHiding || hdrRhCls) {
+                            fwSpoofAudit.hasRootHideClass = true;
+                            fwSpoofAudit.rhuClassName = hdrRhCls || 'Lcom/internal/RootHideUtils;';
+                            fwSpoofAudit.rhuDex = hdrRhDex;
+                            fwSpoofAudit.rhPropHooks = hdrRhProps;
+                            fwSpoofAudit.rhSettingsHooks = hdrRhSet;
+                            fwSpoofAudit.rhPkgHooks = hdrRhPkg;
+                            fwSpoofAudit.rhInstHooks = hdrRhInst;
+                            injectedHooks += (1 + hdrRhProps + hdrRhSet + hdrRhPkg + hdrRhInst);
+                            log(`[INJECTED] framework.jar: ${fwSpoofAudit.rhuClassName} (${hdrRhDex || 'classes*.dex'}) — Props:${hdrRhProps}, Settings:${hdrRhSet}, Pkgs:${hdrRhPkg}, Build:${hdrRhInst}.`);
+                            reportLines.push(`INJECTED_ROOT_HIDE framework.jar: class=${fwSpoofAudit.rhuClassName} (${hdrRhDex}), Props=${hdrRhProps}, Settings=${hdrRhSet}, Pkgs=${hdrRhPkg}, Build=${hdrRhInst}`);
+                        }
+                        jarModifiedCount += injectedHooks;
+                        totalPatchedItems += injectedHooks;
                     } else if (isFrameworkJar && wantAnySmaliKit && smaliEngineMode === 'github') {
                         const ghResult = await runOneClickGithubSmali(finalJarBytes, smaliKitId, selectedApi, basePct + slicePct * 0.85, slicePct * 0.15);
                         if (ghResult.bytes) {
@@ -6585,13 +6676,21 @@
                             }
                             finalJarBytes = ghResult.bytes;
                             finalAlignCount = postAlign.count;
-                            setProgress(basePct + slicePct * 0.99, 'Verifying PixelPropsUtils hooks...');
+                            setProgress(basePct + slicePct * 0.99, 'Verifying injected Smali hooks...');
                             await auditInjectedFramework(finalJarBytes, fwSpoofAudit);
-                            const injectedHooks = (fwSpoofAudit.hasClass ? 1 : 0) + fwSpoofAudit.instHookCount + (fwSpoofAudit.hasFeatHook ? 1 : 0);
+                            const ppuHooks = (fwSpoofAudit.hasClass ? 1 : 0) + fwSpoofAudit.instHookCount + (fwSpoofAudit.hasFeatHook ? 1 : 0);
+                            const rhHooks  = (fwSpoofAudit.hasRootHideClass ? 1 : 0) + fwSpoofAudit.rhPropHooks + fwSpoofAudit.rhSettingsHooks + fwSpoofAudit.rhPkgHooks + fwSpoofAudit.rhInstHooks;
+                            const injectedHooks = ppuHooks + rhHooks;
                             jarModifiedCount += injectedHooks;
                             totalPatchedItems += injectedHooks;
-                            log(`[INJECTED] framework.jar: ${fwSpoofAudit.className || 'Lcom/internal/PixelPropsUtils;'} (${fwSpoofAudit.ppuDex || 'classes*.dex'}) + Instrumentation (${fwSpoofAudit.instHookCount}/2) + hasSystemFeature (${fwSpoofAudit.hasFeatHook ? 'OK' : 'MISSING'}).`);
-                            reportLines.push(`INJECTED_SMALI framework.jar (GitHub Actions): kit=${smaliKitId}, class=${fwSpoofAudit.className} (${fwSpoofAudit.ppuDex}), Instrumentation=${fwSpoofAudit.instHookCount}/2, hasSystemFeature=${fwSpoofAudit.hasFeatHook}`);
+                            if (wantPpuKit || fwSpoofAudit.hasClass) {
+                                log(`[INJECTED] framework.jar: ${fwSpoofAudit.className || 'Lcom/internal/PixelPropsUtils;'} (${fwSpoofAudit.ppuDex || 'classes*.dex'}) + Instrumentation (${fwSpoofAudit.instHookCount}/2) + hasSystemFeature (${fwSpoofAudit.hasFeatHook ? 'OK' : 'MISSING'}).`);
+                                reportLines.push(`INJECTED_SMALI framework.jar (GitHub Actions): kit=${smaliKitId}, class=${fwSpoofAudit.className} (${fwSpoofAudit.ppuDex}), Instrumentation=${fwSpoofAudit.instHookCount}/2, hasSystemFeature=${fwSpoofAudit.hasFeatHook}`);
+                            }
+                            if (wantRootHiding || fwSpoofAudit.hasRootHideClass) {
+                                log(`[INJECTED] framework.jar: ${fwSpoofAudit.rhuClassName || 'Lcom/internal/RootHideUtils;'} (${fwSpoofAudit.rhuDex || 'classes*.dex'}) — Props:${fwSpoofAudit.rhPropHooks}, Settings:${fwSpoofAudit.rhSettingsHooks}, Pkgs:${fwSpoofAudit.rhPkgHooks}, Build:${fwSpoofAudit.rhInstHooks}.`);
+                                reportLines.push(`INJECTED_ROOT_HIDE framework.jar (GitHub Actions): class=${fwSpoofAudit.rhuClassName} (${fwSpoofAudit.rhuDex}), Props=${fwSpoofAudit.rhPropHooks}, Settings=${fwSpoofAudit.rhSettingsHooks}, Pkgs=${fwSpoofAudit.rhPkgHooks}, Build=${fwSpoofAudit.rhInstHooks}`);
+                            }
                         } else if (ghResult.artifact) {
                             log(`[NOTICE] GitHub Actions succeeded but direct browser fetch was unavailable — download artifact from Extras Smali Engine.`);
                             setGhResult(
@@ -6620,23 +6719,36 @@
 
                 const wantKeepAlive = activePatches.some(p => p.patchType === 'module_keepalive');
 
-                if (wantKeepAlive) {
-                    moduleZip.file('system.prop',
-`# Optional HyperOS 4 CN Notification Keep-Alive (disables freezer without breaking PowerKeeper / refresh rate)
-persist.sys.powmillet.enable=false
-persist.sys.gz.enable=false
-persist.sys.millet.enable=false
-persist.sys.smartpower.fz.enable=false
-`);
-                    moduleZip.file('service.sh',
-`#!/system/bin/sh
-# Optional HyperOS 4 CN Notification & Cold-Start Keep-Alive Daemon
-(
-  while [ "$(getprop sys.boot_completed)" != "1" ]; do
-    sleep 2
-  done
-  sleep 12
+                // Built-in Bootloop Auto-Disable Protection (Magisk / KernelSU / KernelSU Next / APatch)
+                const postFsDataScript = `#!/system/bin/sh
+# CorePatch Studio — Built-in Bootloop Auto-Disable Guard (post-fs-data)
+# Runs BEFORE module files are mounted. Never calls setprop (safe in blocking stage).
+MODDIR=\${0%/*}
+FLAG="$MODDIR/.boot_in_progress"
+LOG="$MODDIR/bootloop_guard.log"
 
+if [ -f "$FLAG" ]; then
+  # Previous boot failed to complete -> disable this module automatically
+  touch "$MODDIR/disable"
+  rm -f "$FLAG"
+  {
+    echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 'boot')] Previous boot failed to complete. Module auto-disabled."
+  } >> "$LOG" 2>/dev/null
+  rm -rf /data/dalvik-cache/*/*framework* /data/dalvik-cache/*/*services* /data/dalvik-cache/*/*miui* /data/misc/apexdata/com.android.art/dalvik-cache/* /data/system/package_cache/* 2>/dev/null
+  sync
+  if [ -f "$MODDIR/disable" ]; then
+    /system/bin/reboot 2>/dev/null || reboot 2>/dev/null
+  fi
+  exit 0
+fi
+
+# Mark boot attempt in progress; service.sh clears this once Android boots stably
+touch "$FLAG"
+sync
+`;
+
+                const keepAliveSnippet = wantKeepAlive ? `
+  # Optional HyperOS CN Notification & Cold-Start Keep-Alive Daemon
   add_millet_pkg() {
     PKG="$1"
     CUR=$(settings get system MILLET_NO_RESTRICT_APP 2>/dev/null)
@@ -6705,11 +6817,84 @@ persist.sys.smartpower.fz.enable=false
       am broadcast -a com.google.android.intent.action.GCM_RECONNECT -p com.google.android.gms >/dev/null 2>&1
     fi
   done
-) >/dev/null 2>&1 &
+` : '';
+
+                const serviceScript = `#!/system/bin/sh
+# CorePatch Studio — Bootloop Watchdog & Boot Completion Guard (late_start service)
+MODDIR=\${0%/*}
+FLAG="$MODDIR/.boot_in_progress"
+LOG="$MODDIR/bootloop_guard.log"
+
+(
+  ELAPSED=0
+  TIMEOUT=240
+  LAST_ZYGOTE=""
+  ZYGOTE_RESTARTS=0
+
+  trigger_rescue() {
+    REASON="$1"
+    touch "$MODDIR/disable"
+    rm -f "$FLAG"
+    {
+      echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 'watchdog')] $REASON -> Auto-disabled module & rebooting."
+    } >> "$LOG" 2>/dev/null
+    rm -rf /data/dalvik-cache/*/*framework* /data/dalvik-cache/*/*services* /data/dalvik-cache/*/*miui* /data/misc/apexdata/com.android.art/dalvik-cache/* /data/system/package_cache/* 2>/dev/null
+    sync
+    if [ -f "$MODDIR/disable" ]; then
+      /system/bin/reboot 2>/dev/null || reboot 2>/dev/null
+    fi
+    exit 0
+  }
+
+  while [ "$(getprop sys.boot_completed 2>/dev/null)" != "1" ]; do
+    CUR_ZYGOTE=$(pidof zygote64 2>/dev/null || pidof zygote 2>/dev/null)
+    if [ -n "$CUR_ZYGOTE" ]; then
+      if [ -n "$LAST_ZYGOTE" ] && [ "$CUR_ZYGOTE" != "$LAST_ZYGOTE" ]; then
+        ZYGOTE_RESTARTS=$((ZYGOTE_RESTARTS + 1))
+        if [ "$ZYGOTE_RESTARTS" -ge 4 ]; then
+          trigger_rescue "Zygote crash-loop detected ($ZYGOTE_RESTARTS restarts)"
+        fi
+      fi
+      LAST_ZYGOTE="$CUR_ZYGOTE"
+    fi
+
+    if [ "$ELAPSED" -ge "$TIMEOUT" ]; then
+      trigger_rescue "Boot timed out after \${TIMEOUT}s"
+    fi
+
+    sleep 3
+    ELAPSED=$((ELAPSED + 3))
+  done
+
+  # Wait 20s after boot_completed to ensure Zygote stays stable before clearing flag
+  sleep 20
+  NOW_ZYGOTE=$(pidof zygote64 2>/dev/null || pidof zygote 2>/dev/null)
+  if [ -n "$LAST_ZYGOTE" ] && [ -n "$NOW_ZYGOTE" ] && [ "$NOW_ZYGOTE" != "$LAST_ZYGOTE" ]; then
+    trigger_rescue "Zygote crashed right after boot_completed"
+  fi
+  if [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
+    rm -f "$FLAG"
+    sync
+  fi
+${keepAliveSnippet}) >/dev/null 2>&1 &
+`;
+
+                moduleZip.file('post-fs-data.sh', postFsDataScript);
+                moduleZip.file('service.sh', serviceScript);
+                log('Bundled Bootloop Auto-Disable Protection (post-fs-data.sh + service.sh).');
+                reportLines.push('BUNDLED post-fs-data.sh + service.sh (Automatic Bootloop Auto-Disable Guard: next-boot disable + 4x zygote crash & 240s hang watchdog)');
+
+                if (wantKeepAlive) {
+                    moduleZip.file('system.prop',
+`# Optional HyperOS 4 CN Notification Keep-Alive (disables freezer without breaking PowerKeeper / refresh rate)
+persist.sys.powmillet.enable=false
+persist.sys.gz.enable=false
+persist.sys.millet.enable=false
+persist.sys.smartpower.fz.enable=false
 `);
-                    log('Bundled optional Boot Keep-Alive Guard (system.prop + service.sh).');
+                    log('Bundled optional Boot Keep-Alive Guard (system.prop + service.sh daemon).');
                     reportLines.push('BUNDLED system.prop (powmillet/gz/millet/smartpower freezer disabled)');
-                    reportLines.push('BUNDLED service.sh (MILLET_NO_RESTRICT_APP guard + Greezer IM GMS disable + AppOps 10008/10053 + FCM reconnect)');
+                    reportLines.push('BUNDLED service.sh keep-alive daemon (MILLET_NO_RESTRICT_APP guard + Greezer IM GMS disable + AppOps 10008/10053 + FCM reconnect)');
                 }
 
                 if (wantAnySmaliKit && !frameworkJarProcessed) {
@@ -6755,7 +6940,7 @@ name=${modName}
 version=v1.0
 versionCode=10
 author=${modAuthor}
-description=4-Byte ZipAligned CorePatch, DSV, Secure Flag & HyperOS CN Notification Fix (Android ${selectedAndroidVer}) by ${modAuthor}
+description=4-Byte ZipAligned CorePatch, DSV, Secure Flag${wantRootHiding ? ', Smali Root Hiding' : ''} & HyperOS CN Notification Fix (Android ${selectedAndroidVer}, Bootloop Guard) by ${modAuthor}
 `);
 
                 moduleZip.file('customize.sh',
@@ -6763,14 +6948,32 @@ description=4-Byte ZipAligned CorePatch, DSV, Secure Flag & HyperOS CN Notificat
 ui_print "   Framework-Patcher v1.0 by ${modAuthor}"
 ui_print "   Target Android: Android ${selectedAndroidVer} (ZipAligned 4)"
 ui_print "   Total Patched Targets: ${totalPatchedItems}"
+ui_print "   Bootloop Auto-Disable Guard: ENABLED"
 ui_print "*************************************************"
+
+# Bidirectional auto-align for miui-services.jar & miui-framework.jar across MIUI 13 (A12) through HyperOS 4 (A17)
+for MIUI_JAR in miui-services.jar miui-framework.jar; do
+  if [ -f "$MODPATH/system/system_ext/framework/$MIUI_JAR" ] && [ ! -f "/system/system_ext/framework/$MIUI_JAR" ] && [ ! -f "/system_ext/framework/$MIUI_JAR" ] && [ -f "/system/framework/$MIUI_JAR" ]; then
+    mkdir -p "$MODPATH/system/framework"
+    mv -f "$MODPATH/system/system_ext/framework/$MIUI_JAR" "$MODPATH/system/framework/$MIUI_JAR"
+    ui_print "Adjusted $MIUI_JAR path -> /system/framework/"
+  elif [ -f "$MODPATH/system/framework/$MIUI_JAR" ] && [ ! -f "/system/framework/$MIUI_JAR" ] && { [ -f "/system/system_ext/framework/$MIUI_JAR" ] || [ -f "/system_ext/framework/$MIUI_JAR" ]; }; then
+    mkdir -p "$MODPATH/system/system_ext/framework"
+    mv -f "$MODPATH/system/framework/$MIUI_JAR" "$MODPATH/system/system_ext/framework/$MIUI_JAR"
+    ui_print "Adjusted $MIUI_JAR path -> /system/system_ext/framework/"
+  fi
+done
+
 set_perm_recursive $MODPATH/system 0 0 0755 0644
-${wantKeepAlive ? 'set_perm $MODPATH/service.sh 0 0 0755\n' : ''}rm -rf /data/dalvik-cache/*/*framework*
+set_perm $MODPATH/post-fs-data.sh 0 0 0755
+set_perm $MODPATH/service.sh 0 0 0755
+rm -f "$MODPATH/.boot_in_progress"
+rm -rf /data/dalvik-cache/*/*framework*
 rm -rf /data/dalvik-cache/*/*services*
 rm -rf /data/dalvik-cache/*/*miui*
 rm -rf /data/misc/apexdata/com.android.art/dalvik-cache/*
 rm -rf /data/system/package_cache/*
-${wantGPhotos ? 'ui_print "GPhotos XMLs staged. Ensure Pixel XL Build spoof is active!"\n' : ''}ui_print "4-byte aligned JARs staged & ART/Dalvik caches cleared."
+${wantGPhotos ? 'ui_print "GPhotos XMLs staged. Ensure Pixel XL Build spoof is active!"\n' : ''}ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART caches cleared."
 `);
 
                 reportLines.push(`----------------------------------------`, `Total Patched Targets: ${totalPatchedItems}`);
@@ -6818,18 +7021,24 @@ ${wantGPhotos ? 'ui_print "GPhotos XMLs staged. Ensure Pixel XL Build spoof is a
                 const spoofBanner = document.getElementById('spoof-status-banner');
                 if (spoofBanner) {
                     spoofBanner.className = 'spoof-status-banner';
-                    if (fwSpoofAudit.checked && fwSpoofAudit.hasClass && fwSpoofAudit.hasInstHook && fwSpoofAudit.hasFeatHook) {
-                        spoofBanner.classList.add('verified');
+                    const ppuOk = fwSpoofAudit.hasClass && fwSpoofAudit.hasInstHook && fwSpoofAudit.hasFeatHook;
+                    const rhOk  = fwSpoofAudit.hasRootHideClass && fwSpoofAudit.rhPropHooks > 0 && fwSpoofAudit.rhPkgHooks > 0;
+                    const verifiedParts = [];
+                    if (ppuOk) {
                         const dexTag = fwSpoofAudit.ppuDex ? ` (${fwSpoofAudit.ppuDex})` : '';
-                        spoofBanner.textContent = `Injected & verified in framework.jar: ${fwSpoofAudit.className}${dexTag} + Instrumentation (${fwSpoofAudit.instHookCount}/2) + hasSystemFeature active.`;
+                        verifiedParts.push(`${fwSpoofAudit.className}${dexTag} + Instrumentation (${fwSpoofAudit.instHookCount}/2) + hasSystemFeature`);
+                    }
+                    if (rhOk) {
+                        const rDex = fwSpoofAudit.rhuDex ? ` (${fwSpoofAudit.rhuDex})` : '';
+                        verifiedParts.push(`${fwSpoofAudit.rhuClassName}${rDex} [Props:${fwSpoofAudit.rhPropHooks}, Settings:${fwSpoofAudit.rhSettingsHooks}, Pkgs:${fwSpoofAudit.rhPkgHooks}, Build:${fwSpoofAudit.rhInstHooks}]`);
+                    }
+                    if (fwSpoofAudit.checked && verifiedParts.length > 0 && (!wantPpuKit || ppuOk) && (!wantRootHiding || rhOk)) {
+                        spoofBanner.classList.add('verified');
+                        spoofBanner.textContent = `Injected & verified in framework.jar: ${verifiedParts.join(' | ')}.`;
                         spoofBanner.style.display = 'block';
-                    } else if (fwSpoofAudit.checked && (fwSpoofAudit.hasClass || fwSpoofAudit.hasInstHook || fwSpoofAudit.hasFeatHook)) {
+                    } else if (fwSpoofAudit.checked && (fwSpoofAudit.hasClass || fwSpoofAudit.hasRootHideClass || wantAnySmaliKit)) {
                         spoofBanner.classList.add('pending');
-                        spoofBanner.textContent = `Partial framework.jar spoof — class:${fwSpoofAudit.hasClass ? 'OK' : 'MISSING'}, Instrumentation:${fwSpoofAudit.hasInstHook ? 'OK' : 'MISSING'}, hasSystemFeature:${fwSpoofAudit.hasFeatHook ? 'OK' : 'MISSING'}.`;
-                        spoofBanner.style.display = 'block';
-                    } else if (wantAnySmaliKit && smaliEngineMode === 'github' && !fwSpoofAudit.checked) {
-                        spoofBanner.classList.add('pending');
-                        spoofBanner.textContent = 'GitHub Actions mode: download framework.jar below, upload it to Pixeldrain/GitHub Release, paste the link in Extras Smali Engine above, and tap Run Action.';
+                        spoofBanner.textContent = `Partial framework.jar injection — PPU:${ppuOk ? 'OK' : (wantPpuKit ? 'MISSING' : 'OFF')}, RootHide:${rhOk ? 'OK' : (wantRootHiding ? 'MISSING' : 'OFF')}.`;
                         spoofBanner.style.display = 'block';
                     } else if (wantAnySmaliKit && !frameworkJarProcessed) {
                         spoofBanner.classList.add('pending');
