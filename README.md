@@ -17,10 +17,6 @@ Patch `framework.jar`, `services.jar`, `miui-services.jar`, and raw `.dex` files
 
 ### [Website](https://framework-patcher.vercel.app/)
 
----
-
-## Overview
-
 **CorePatch Studio V1** is a fast, client-side Android framework patching studio designed for **Magisk**, **KernelSU**, **KernelSU Next**, and **APatch**. All core DEX bytecode patching and 4-byte ZipAlign verification happen locally in your browser, while optional Smali injections (`Root Hiding`, `Google Photos Unlimited`, and `120FPS Games`) run seamlessly via **GitHub Actions** or a self-hosted **Live Server**.
 
 ---
