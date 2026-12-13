@@ -3759,7 +3759,7 @@
             {
                 id: 'root_hiding',
                 title: 'Root Hiding',
-                sub: 'Rebuilt v2: lazy init, props, ADB/Dev, Debug, full PM + native resetprop',
+                sub: 'Rebuilt v2.1: boot-safe fast-path, full PM + intent queries, props, ADB/Dev + resetprop',
                 targets: ['framework.jar'],
                 group: 'extras',
                 default: false,
@@ -8060,7 +8060,7 @@ LOG="$MODDIR/bootloop_guard.log"
     {
       echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 'watchdog')] $REASON -> Auto-disabled module & rebooting."
       echo "--- Crash Snapshot (logcat) ---"
-      logcat -d -b crash -b main -b system 2>/dev/null | grep -E "FATAL EXCEPTION|AndroidRuntime|VerifyError|NoSuchMethodError|SystemServer|RootHideUtils|SIGSEGV|Abort message" | tail -n 40
+      logcat -d -b crash -b main -b system 2>/dev/null | grep -v "SystemServerTiming" | grep -E "FATAL EXCEPTION|AndroidRuntime|VerifyError|NoSuchMethodError|ExceptionInInitializer|LinkageError|SystemServer|RootHideUtils|SIGSEGV|Abort message" | tail -n 50
       echo "-------------------------------"
     } >> "$LOG" 2>/dev/null
     rm -rf /data/dalvik-cache/*/*framework* /data/dalvik-cache/*/*services* /data/dalvik-cache/*/*miui* /data/dalvik-cache/*/*SettingsProvider* /data/misc/apexdata/com.android.art/dalvik-cache/* /data/system/package_cache/* 2>/dev/null

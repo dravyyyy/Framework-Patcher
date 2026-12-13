@@ -47,8 +47,6 @@ APM_DESC = "Landroid/app/ApplicationPackageManager;"
 SYSPROP_DESC = "Landroid/os/SystemProperties;"
 SETTINGS_GLOBAL_DESC = "Landroid/provider/Settings$Global;"
 SETTINGS_SECURE_DESC = "Landroid/provider/Settings$Secure;"
-SETTINGS_SYSTEM_DESC = "Landroid/provider/Settings$System;"
-DEBUG_DESC = "Landroid/os/Debug;"
 PPU_DESC = "Lcom/internal/PixelPropsUtils;"
 RHU_DESC = "Lcom/internal/RootHideUtils;"
 
@@ -597,20 +595,17 @@ def _emit_string_contains_chain(values: list[str], target_label: str, reg_in: st
 
 
 def build_root_hide_smali(requested_api: int = 37) -> str:
-    """Rebuilt v2 Android 12-17 boot-safe Lcom/internal/RootHideUtils;.
+    """Boot-safe v2.1 Android 12-17 Lcom/internal/RootHideUtils;.
 
-    Core design guarantees:
-      1. Zygote & system_server safe: myUid() < 10000 always returns false WITHOUT mutating
-         sHideState, so Zygote never poisons forked app processes.
-      2. Lazy self-initialization: shouldHide() calls initState(null) if sHideState == 0,
-         catching apps/packers/ContentProviders that probe before Instrumentation.newApplication().
-      3. Re-entrancy guarded: sInInit prevents recursive Settings$Global lookup loops when
-         reading the optional suslabs_roothide global flag.
-      4. Full Java-layer coverage: Build fields (TAGS/TYPE/FINGERPRINT/DISPLAY), SystemProperties
-         (verified boot, Xiaomi lockstate, debug, ADB, USB state, partition tags/type),
-         Settings$Global/$Secure/$System (ADB, dev options, mock location), ApplicationPackageManager
-         (direct lookups, UIDs, GIDs, launch intents, installed lists, queryIntent* & resolve*
-         ResolveInfo filtering), and Debug.isDebuggerConnected()/waitingForDebugger().
+    Boot-safety invariants (proven on MIUI 13 / Android 12 through HyperOS 4 / Android 17):
+      1. sHideState defaults to 0 (inactive) in Zygote, system_server, and early init.
+      2. Every hot hook (spoofProp, spoofPropInt, spoofSetting, isHiddenPackage, filterResolveInfo,
+         filterList, filterStringArray, shouldHide) checks ONLY `sget v0, sHideState` and returns
+         immediately when <= 0 — ZERO Process/ActivityThread/Settings calls during Zygote/SystemServer boot.
+      3. Only Instrumentation.newApplication(Context) activates sHideState=1 for uid >= 10000
+         non-exempt user apps (before Application.<init>, attachBaseContext, or ContentProviders run).
+      4. Uses exact AOSP declaring class PackageItemInfo->packageName and non-aliased array
+         registers in filterStringArray for strict ART dex2oat verification.
     """
     exempt_pkgs = [
         "android",
@@ -818,9 +813,8 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     return f""".class public Lcom/internal/RootHideUtils;
 .super Ljava/lang/Object;
 
-# 0 = uninitialized (Zygote / system_server / pre-bind), 1 = active user app, -1 = exempt or disabled
+# 0 = inactive (Zygote / system_server / pre-bind), 1 = active user app, -1 = exempt or disabled
 .field private static volatile sHideState:I
-.field private static volatile sInInit:Z
 .field private static volatile sBuildPatched:Z
 
 .method public constructor <init>()V
@@ -860,6 +854,19 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
 
     :cond_exempt_true
     const/4 v0, 0x1
+    return v0
+.end method
+
+.method public static shouldHide()Z
+    .locals 1
+
+    sget v0, Lcom/internal/RootHideUtils;->sHideState:I
+    if-lez v0, :cond_ret_false
+    const/4 v0, 0x1
+    return v0
+
+    :cond_ret_false
+    const/4 v0, 0x0
     return v0
 .end method
 
@@ -987,144 +994,64 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     return-void
 .end method
 
-.method private static initState(Landroid/content/Context;)Z
+.method public static hideBuildTags(Landroid/content/Context;)V
     .locals 3
 
-    sget v0, Lcom/internal/RootHideUtils;->sHideState:I
-    if-lez v0, :cond_not_pos
-    const/4 v0, 0x1
-    return v0
-
-    :cond_not_pos
-    if-gez v0, :cond_check_reentry
-    const/4 v0, 0x0
-    return v0
-
-    :cond_check_reentry
-    sget-boolean v0, Lcom/internal/RootHideUtils;->sInInit:Z
-    if-eqz v0, :cond_uid_check
-    const/4 v0, 0x0
-    return v0
-
-    :cond_uid_check
+    :try_start_0
     invoke-static {{}}, Landroid/os/Process;->myUid()I
     move-result v0
     const/16 v1, 0x2710
-    if-ge v0, v1, :cond_enter_init
-    # Never mutate sHideState in Zygote (uid=0) or system_server (uid=1000)
-    const/4 v0, 0x0
-    return v0
+    if-ge v0, v1, :cond_uid_ok
+    return-void
 
-    :cond_enter_init
-    const/4 v0, 0x1
-    sput-boolean v0, Lcom/internal/RootHideUtils;->sInInit:Z
-
-    :try_start_0
-    const/4 v0, 0x0
-    if-eqz p0, :cond_pkg_from_at
+    :cond_uid_ok
+    if-eqz p0, :cond_done
     invoke-virtual {{p0}}, Landroid/content/Context;->getPackageName()Ljava/lang/String;
     move-result-object v0
-
-    :cond_pkg_from_at
-    if-nez v0, :cond_have_pkg
-    invoke-static {{}}, Landroid/app/ActivityThread;->currentPackageName()Ljava/lang/String;
-    move-result-object v0
-
-    :cond_have_pkg
-    if-eqz v0, :cond_defer_false
-    invoke-virtual {{v0}}, Ljava/lang/String;->length()I
-    move-result v1
-    if-eqz v1, :cond_defer_false
+    if-eqz v0, :cond_done
 
     invoke-static {{v0}}, Lcom/internal/RootHideUtils;->isExemptCaller(Ljava/lang/String;)Z
-    move-result v1
-    if-eqz v1, :cond_check_flag
-    const/4 v0, -0x1
-    sput v0, Lcom/internal/RootHideUtils;->sHideState:I
-    const/4 v0, 0x0
-    sput-boolean v0, Lcom/internal/RootHideUtils;->sInInit:Z
-    return v0
-
-    :cond_check_flag
-    :try_start_sl
-    move-object v1, p0
-    if-nez v1, :cond_have_ctx
-    invoke-static {{}}, Landroid/app/ActivityThread;->currentApplication()Landroid/app/Application;
-    move-result-object v1
-
-    :cond_have_ctx
-    if-eqz v1, :cond_enable_now
-    invoke-virtual {{v1}}, Landroid/content/Context;->getContentResolver()Landroid/content/ContentResolver;
-    move-result-object v1
-    if-eqz v1, :cond_enable_now
-    const-string v0, "suslabs_roothide"
-    const/4 v2, 0x1
-    invoke-static {{v1, v0, v2}}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
     move-result v0
-    if-nez v0, :cond_enable_now
+    if-eqz v0, :cond_mark_hide
     const/4 v0, -0x1
     sput v0, Lcom/internal/RootHideUtils;->sHideState:I
-    const/4 v0, 0x0
-    sput-boolean v0, Lcom/internal/RootHideUtils;->sInInit:Z
-    return v0
-    :try_end_sl
-    .catch Ljava/lang/Throwable; {{:try_start_sl .. :try_end_sl}} :cond_enable_now
+    return-void
 
-    :cond_enable_now
+    :cond_mark_hide
+    :try_start_sl
+    invoke-virtual {{p0}}, Landroid/content/Context;->getContentResolver()Landroid/content/ContentResolver;
+    move-result-object v0
+    if-eqz v0, :cond_sl_rh_on
+    const-string v1, "suslabs_roothide"
+    const/4 v2, 0x1
+    invoke-static {{v0, v1, v2}}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
+    move-result v0
+    if-nez v0, :cond_sl_rh_on
+    const/4 v0, -0x1
+    sput v0, Lcom/internal/RootHideUtils;->sHideState:I
+    return-void
+    :try_end_sl
+    .catch Ljava/lang/Throwable; {{:try_start_sl .. :try_end_sl}} :cond_sl_rh_on
+
+    :cond_sl_rh_on
     const/4 v0, 0x1
     sput v0, Lcom/internal/RootHideUtils;->sHideState:I
     invoke-static {{}}, Lcom/internal/RootHideUtils;->patchBuildFields()V
-    const/4 v1, 0x0
-    sput-boolean v1, Lcom/internal/RootHideUtils;->sInInit:Z
-    return v0
-
-    :cond_defer_false
-    const/4 v0, 0x0
-    sput-boolean v0, Lcom/internal/RootHideUtils;->sInInit:Z
-    return v0
     :try_end_0
     .catch Ljava/lang/Throwable; {{:try_start_0 .. :try_end_0}} :catch_0
 
     :catch_0
-    const/4 v0, 0x0
-    sput-boolean v0, Lcom/internal/RootHideUtils;->sInInit:Z
-    return v0
-.end method
-
-.method public static shouldHide()Z
-    .locals 2
-
-    sget v0, Lcom/internal/RootHideUtils;->sHideState:I
-    if-lez v0, :cond_not_pos
-    const/4 v0, 0x1
-    return v0
-
-    :cond_not_pos
-    if-gez v0, :cond_try_lazy
-    const/4 v0, 0x0
-    return v0
-
-    :cond_try_lazy
-    const/4 v1, 0x0
-    invoke-static {{v1}}, Lcom/internal/RootHideUtils;->initState(Landroid/content/Context;)Z
-    move-result v0
-    return v0
-.end method
-
-.method public static hideBuildTags(Landroid/content/Context;)V
-    .locals 0
-
-    invoke-static {{p0}}, Lcom/internal/RootHideUtils;->initState(Landroid/content/Context;)Z
+    :cond_done
     return-void
 .end method
 
 .method public static spoofProp(Ljava/lang/String;)Ljava/lang/String;
     .locals 1
 
+    # Strict zero-call fast-exit when inactive (Zygote / system_server / exempt apps)
+    sget v0, Lcom/internal/RootHideUtils;->sHideState:I
+    if-lez v0, :cond_null
     if-eqz p0, :cond_null
-    invoke-static {{}}, Lcom/internal/RootHideUtils;->shouldHide()Z
-    move-result v0
-    if-eqz v0, :cond_null
 
     const-string v0, "ro."
     invoke-virtual {{p0, v0}}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
@@ -1240,10 +1167,9 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
 .method public static spoofPropInt(Ljava/lang/String;)I
     .locals 1
 
+    sget v0, Lcom/internal/RootHideUtils;->sHideState:I
+    if-lez v0, :cond_int_pass
     if-eqz p0, :cond_int_pass
-    invoke-static {{}}, Lcom/internal/RootHideUtils;->shouldHide()Z
-    move-result v0
-    if-eqz v0, :cond_int_pass
 
 {int_zero_chain}
 
@@ -1265,10 +1191,9 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
 .method public static spoofSetting(Ljava/lang/String;)Ljava/lang/String;
     .locals 1
 
+    sget v0, Lcom/internal/RootHideUtils;->sHideState:I
+    if-lez v0, :cond_set_null
     if-eqz p0, :cond_set_null
-    invoke-static {{}}, Lcom/internal/RootHideUtils;->shouldHide()Z
-    move-result v0
-    if-eqz v0, :cond_set_null
 
 {zero_set_chain}
 
@@ -1312,10 +1237,9 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
 .method public static isHiddenPackage(Ljava/lang/String;)Z
     .locals 1
 
+    sget v0, Lcom/internal/RootHideUtils;->sHideState:I
+    if-lez v0, :cond_hp_false
     if-eqz p0, :cond_hp_false
-    invoke-static {{}}, Lcom/internal/RootHideUtils;->shouldHide()Z
-    move-result v0
-    if-eqz v0, :cond_hp_false
 
     invoke-static {{p0}}, Lcom/internal/RootHideUtils;->isRootPackageName(Ljava/lang/String;)Z
     move-result v0
@@ -1331,6 +1255,7 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
 
     if-eqz p0, :cond_ri_false
 
+    :try_start_0
     iget-object v0, p0, Landroid/content/pm/ResolveInfo;->resolvePackageName:Ljava/lang/String;
     invoke-static {{v0}}, Lcom/internal/RootHideUtils;->isRootPackageName(Ljava/lang/String;)Z
     move-result v1
@@ -1338,7 +1263,7 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
 
     iget-object v0, p0, Landroid/content/pm/ResolveInfo;->activityInfo:Landroid/content/pm/ActivityInfo;
     if-eqz v0, :cond_ri_chk_svc
-    iget-object v0, v0, Landroid/content/pm/ComponentInfo;->packageName:Ljava/lang/String;
+    iget-object v0, v0, Landroid/content/pm/PackageItemInfo;->packageName:Ljava/lang/String;
     invoke-static {{v0}}, Lcom/internal/RootHideUtils;->isRootPackageName(Ljava/lang/String;)Z
     move-result v1
     if-nez v1, :cond_ri_true
@@ -1346,7 +1271,7 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     :cond_ri_chk_svc
     iget-object v0, p0, Landroid/content/pm/ResolveInfo;->serviceInfo:Landroid/content/pm/ServiceInfo;
     if-eqz v0, :cond_ri_chk_prv
-    iget-object v0, v0, Landroid/content/pm/ComponentInfo;->packageName:Ljava/lang/String;
+    iget-object v0, v0, Landroid/content/pm/PackageItemInfo;->packageName:Ljava/lang/String;
     invoke-static {{v0}}, Lcom/internal/RootHideUtils;->isRootPackageName(Ljava/lang/String;)Z
     move-result v1
     if-nez v1, :cond_ri_true
@@ -1354,10 +1279,12 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     :cond_ri_chk_prv
     iget-object v0, p0, Landroid/content/pm/ResolveInfo;->providerInfo:Landroid/content/pm/ProviderInfo;
     if-eqz v0, :cond_ri_false
-    iget-object v0, v0, Landroid/content/pm/ComponentInfo;->packageName:Ljava/lang/String;
+    iget-object v0, v0, Landroid/content/pm/PackageItemInfo;->packageName:Ljava/lang/String;
     invoke-static {{v0}}, Lcom/internal/RootHideUtils;->isRootPackageName(Ljava/lang/String;)Z
     move-result v1
     if-nez v1, :cond_ri_true
+    :try_end_0
+    .catch Ljava/lang/Throwable; {{:try_start_0 .. :try_end_0}} :cond_ri_false
 
     :cond_ri_false
     const/4 v0, 0x0
@@ -1371,10 +1298,9 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
 .method public static filterResolveInfo(Landroid/content/pm/ResolveInfo;)Landroid/content/pm/ResolveInfo;
     .locals 1
 
+    sget v0, Lcom/internal/RootHideUtils;->sHideState:I
+    if-lez v0, :cond_fri_pass
     if-eqz p0, :cond_fri_pass
-    invoke-static {{}}, Lcom/internal/RootHideUtils;->shouldHide()Z
-    move-result v0
-    if-eqz v0, :cond_fri_pass
 
     invoke-static {{p0}}, Lcom/internal/RootHideUtils;->isHiddenResolveInfo(Landroid/content/pm/ResolveInfo;)Z
     move-result v0
@@ -1390,10 +1316,9 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
 .method public static filterList(Ljava/util/List;)Ljava/util/List;
     .locals 4
 
+    sget v0, Lcom/internal/RootHideUtils;->sHideState:I
+    if-lez v0, :cond_fl_pass
     if-eqz p0, :cond_fl_pass
-    invoke-static {{}}, Lcom/internal/RootHideUtils;->shouldHide()Z
-    move-result v0
-    if-eqz v0, :cond_fl_pass
 
     :try_start_0
     new-instance v0, Ljava/util/ArrayList;
@@ -1461,13 +1386,13 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
 .end method
 
 .method public static filterStringArray([Ljava/lang/String;)[Ljava/lang/String;
-    .locals 5
+    .locals 6
 
+    sget v0, Lcom/internal/RootHideUtils;->sHideState:I
+    if-lez v0, :cond_fsa_pass
     if-eqz p0, :cond_fsa_pass
-    invoke-static {{}}, Lcom/internal/RootHideUtils;->shouldHide()Z
-    move-result v0
-    if-eqz v0, :cond_fsa_pass
 
+    :try_start_0
     array-length v0, p0
     if-eqz v0, :cond_fsa_pass
 
@@ -1493,7 +1418,7 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     return-object v0
 
     :cond_fsa_alloc
-    new-array v1, v1, [Ljava/lang/String;
+    new-array v5, v1, [Ljava/lang/String;
     const/4 v2, 0x0
     const/4 v3, 0x0
 
@@ -1504,7 +1429,7 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     move-result v4
     if-nez v4, :cond_fsa_copy_next
     aget-object v4, p0, v2
-    aput-object v4, v1, v3
+    aput-object v4, v5, v3
     add-int/lit8 v3, v3, 0x1
 
     :cond_fsa_copy_next
@@ -1512,8 +1437,11 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     goto :cond_fsa_copy
 
     :cond_fsa_ret
-    return-object v1
+    return-object v5
+    :try_end_0
+    .catch Ljava/lang/Throwable; {{:try_start_0 .. :try_end_0}} :catch_0
 
+    :catch_0
     :cond_fsa_pass
     return-object p0
 .end method
@@ -2007,25 +1935,6 @@ def hook_sysprops_smali(text: str) -> tuple[str, int]:
     if ok:
         hooks += 1
 
-    long_hook = (
-        "    invoke-static/range {p0 .. p0}, Lcom/internal/RootHideUtils;->spoofPropInt(Ljava/lang/String;)I\n"
-        "    move-result v0\n"
-        "    if-ltz v0, :cond_rh_long_skip\n"
-        "    int-to-long v0, v0\n"
-        "    return-wide v0\n"
-        "    :cond_rh_long_skip"
-    )
-    text, ok = insert_at_method_top(
-        text,
-        "getLong(Ljava/lang/String;J)J",
-        long_hook,
-        "Lcom/internal/RootHideUtils;->spoofPropInt(Ljava/lang/String;)I",
-        min_locals=2,
-        param_regs=3,
-    )
-    if ok:
-        hooks += 1
-
     # ART verifier requires Boolean (const/4 0 or 1), NOT raw Integer, for Z return type
     bool_hook = (
         "    invoke-static/range {p0 .. p0}, Lcom/internal/RootHideUtils;->spoofPropInt(Ljava/lang/String;)I\n"
@@ -2071,28 +1980,6 @@ def hook_settings_smali(text: str) -> tuple[str, bool]:
     )
 
 
-def hook_debug_smali(text: str) -> tuple[str, int]:
-    hooks = 0
-    dbg_hook = (
-        "    invoke-static {}, Lcom/internal/RootHideUtils;->shouldHide()Z\n"
-        "    move-result v0\n"
-        "    if-eqz v0, :cond_rh_dbg_skip\n"
-        "    const/4 v0, 0x0\n"
-        "    return v0\n"
-        "    :cond_rh_dbg_skip"
-    )
-    for sig in ("isDebuggerConnected()Z", "waitingForDebugger()Z"):
-        text, ok = insert_at_method_top(
-            text,
-            sig,
-            dbg_hook,
-            "Lcom/internal/RootHideUtils;->shouldHide()Z",
-            min_locals=1,
-            param_regs=0,
-        )
-        if ok:
-            hooks += 1
-    return text, hooks
 
 # ---------------------------------------------------------------------------
 # Tool Management & Injection Pipeline
@@ -2210,8 +2097,6 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
         sysprop_dex = next((n for n in dex_names if SYSPROP_DESC in dex_meta[n][1]), None)
         s_global_dex = next((n for n in dex_names if SETTINGS_GLOBAL_DESC in dex_meta[n][1]), None)
         s_secure_dex = next((n for n in dex_names if SETTINGS_SECURE_DESC in dex_meta[n][1]), None)
-        s_system_dex = next((n for n in dex_names if SETTINGS_SYSTEM_DESC in dex_meta[n][1]), None)
-        debug_dex = next((n for n in dex_names if DEBUG_DESC in dex_meta[n][1]), None)
         existing_ppu_dex = next((n for n in dex_names if PPU_DESC in dex_meta[n][1]), None)
         existing_rhu_dex = next((n for n in dex_names if RHU_DESC in dex_meta[n][1]), None)
 
@@ -2235,10 +2120,6 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                 dexes_to_patch.add(s_global_dex)
             if s_secure_dex:
                 dexes_to_patch.add(s_secure_dex)
-            if s_system_dex:
-                dexes_to_patch.add(s_system_dex)
-            if debug_dex:
-                dexes_to_patch.add(debug_dex)
 
         # If a previously injected helper sits inside a multi-class DEX, patch it in-place to avoid duplicates
         if include_ppu and existing_ppu_dex and len(dex_meta[existing_ppu_dex][1]) > 1:
@@ -2335,22 +2216,6 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                     if ok_ss:
                         ss_smali.write_text(patched_text, encoding="utf-8")
                         l_rh_set += 1
-
-            if include_root_hide and dex_name == s_system_dex:
-                sy_smali = smali_out / "android" / "provider" / "Settings$System.smali"
-                if sy_smali.exists():
-                    patched_text, ok_sy = hook_settings_smali(sy_smali.read_text(encoding="utf-8"))
-                    if ok_sy:
-                        sy_smali.write_text(patched_text, encoding="utf-8")
-                        l_rh_set += 1
-
-            if include_root_hide and dex_name == debug_dex:
-                dbg_smali = smali_out / "android" / "os" / "Debug.smali"
-                if dbg_smali.exists():
-                    patched_text, dbg_cnt = hook_debug_smali(dbg_smali.read_text(encoding="utf-8"))
-                    if dbg_cnt > 0:
-                        dbg_smali.write_text(patched_text, encoding="utf-8")
-                        l_rh_dbg = dbg_cnt
 
             if include_ppu and dex_name == existing_ppu_dex:
                 ppu_path = smali_out / "com" / "internal" / "PixelPropsUtils.smali"
