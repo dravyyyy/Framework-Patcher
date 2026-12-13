@@ -106,7 +106,7 @@ jobs:
       # =====================================================================
       # MODE A: CorePatch Studio Single-Target Engine (Parallel Chunk I/O)
       # =====================================================================
-      - name: "[Studio] Download & verify input archive (6x parallel chunks)"
+      - name: "[Studio] Download & verify input archive (8x parallel chunks)"
         if: steps.ctx.outputs.run_mode == 'studio'
         env:
           FW_URL: ${{ inputs.framework_url }}
@@ -204,7 +204,7 @@ jobs:
               if not parts:
                   raise SystemExit(f"ERROR: No staged chunk parts found for {asset_name!r}.")
               print(f"Fetching {len(parts)} staged chunk(s) for {asset_name} in parallel...")
-              with ThreadPoolExecutor(max_workers=min(6, len(parts))) as pool:
+              with ThreadPoolExecutor(max_workers=min(8, len(parts))) as pool:
                   blobs = list(pool.map(fetch_and_delete, parts))
               with open(out_path, "wb") as fout:
                   for chunk in blobs:
@@ -242,7 +242,8 @@ jobs:
         env:
           KIT: ${{ inputs.kit }}
           API_LEVEL: ${{ inputs.api_level }}
-          SMALI_XMX: 1024m
+          SMALI_XMX: 2048m
+          DEX_MAX_WORKERS: 4
         run: |
           set -e
           mkdir -p work/out .suslabs-cache
@@ -252,12 +253,10 @@ jobs:
             BUILD_TOOLS=$(ls -dv "$SDK_ROOT"/build-tools/* | tail -n 1)
             if [ ! -s .suslabs-cache/suslabs_classes.dex ]; then
               mkdir -p work/stub_classes work/classes work/dex
-              javac --release 11 -cp "$ANDROID_JAR" -d work/stub_classes \
-                suslabs-settings/stubs/androidx/fragment/app/FragmentActivity.java \
-                suslabs-settings/stubs/androidx/fragment/app/Fragment.java
-              javac --release 11 -cp "$ANDROID_JAR:work/stub_classes" -d work/classes \
-                suslabs-settings/src/com/android/settings/suslabs/SusLabsStore.java \
-                suslabs-settings/src/com/android/settings/suslabs/SusLabsFragment.java
+              find suslabs-settings/stubs -name "*.java" > work/stubs.list
+              find suslabs-settings/src/com/android/settings/suslabs -name "*.java" ! -name "SusLabsActivity.java" > work/srcs.list
+              javac --release 11 -cp "$ANDROID_JAR" -d work/stub_classes @work/stubs.list
+              javac --release 11 -cp "$ANDROID_JAR:work/stub_classes" -d work/classes @work/srcs.list
               "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --lib work/stub_classes --output work/dex \
                 work/classes/com/android/settings/suslabs/*.class
               cp work/dex/classes.dex .suslabs-cache/suslabs_classes.dex
@@ -296,7 +295,7 @@ jobs:
           fi
           ls -lh work/out/
 
-      - name: "[Studio] Upload staged output parts (6x parallel chunks)"
+      - name: "[Studio] Upload staged output parts (8x parallel chunks)"
         if: steps.ctx.outputs.run_mode == 'studio' && startsWith(inputs.framework_url, 'gh-release')
         env:
           FW_URL: ${{ inputs.framework_url }}
@@ -349,7 +348,7 @@ jobs:
               except Exception:
                   pass
           if stale_ids:
-              with ThreadPoolExecutor(max_workers=min(6, len(stale_ids))) as pool:
+              with ThreadPoolExecutor(max_workers=min(8, len(stale_ids))) as pool:
                   list(pool.map(del_id, stale_ids))
 
           data = out_file.read_bytes()
@@ -385,7 +384,7 @@ jobs:
                           time.sleep(1.5 * (attempt + 1))
               raise last_err
 
-          with ThreadPoolExecutor(max_workers=min(6, total_parts)) as pool:
+          with ThreadPoolExecutor(max_workers=min(8, total_parts)) as pool:
               list(pool.map(upload_part, range(total_parts)))
           print(f"Uploaded {total_parts} staged output part(s) for {out_asset} ({len(data)/(1024*1024):.2f} MB total).")
           PYEOF
@@ -410,7 +409,8 @@ jobs:
           MIUI_URL: ${{ inputs.miui_services_url }}
           FW_KIT: ${{ inputs.kit }}
           API_LVL: ${{ inputs.api_level }}
-          SMALI_XMX: 1024m
+          SMALI_XMX: 2048m
+          DEX_MAX_WORKERS: 4
         run: |
           set -e
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
@@ -420,10 +420,12 @@ jobs:
           mkdir -p .suslabs-cache work/classes work/dex work/mod/system/framework work/mod/system/system_ext/priv-app/Settings work/batch_out/rom_files work/batch_out/manual_mt_manager
 
           if [ ! -s .suslabs-cache/suslabs_classes.dex ]; then
-            javac --release 11 -cp "$ANDROID_JAR" -d work/classes \
-              suslabs-settings/src/com/android/settings/suslabs/SusLabsStore.java \
-              suslabs-settings/src/com/android/settings/suslabs/SusLabsActivity.java
-            "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --output work/dex \
+            mkdir -p work/stub_classes
+            find suslabs-settings/stubs -name "*.java" > work/stubs.list
+            find suslabs-settings/src/com/android/settings/suslabs -name "*.java" ! -name "SusLabsActivity.java" > work/srcs.list
+            javac --release 11 -cp "$ANDROID_JAR" -d work/stub_classes @work/stubs.list
+            javac --release 11 -cp "$ANDROID_JAR:work/stub_classes" -d work/classes @work/srcs.list
+            "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --lib work/stub_classes --output work/dex \
               work/classes/com/android/settings/suslabs/*.class
             cp work/dex/classes.dex .suslabs-cache/suslabs_classes.dex
           else
