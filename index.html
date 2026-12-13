@@ -7963,18 +7963,28 @@ LOG="$MODDIR/bootloop_guard.log"
   get_main_zygote() {
     PIDS=$(pidof zygote64 2>/dev/null)
     [ -z "$PIDS" ] && PIDS=$(pidof zygote 2>/dev/null)
+    LOWEST=""
     for P in $PIDS; do
-      PPID_VAL=$(awk '/^PPid:/{print $2; exit}' "/proc/$P/status" 2>/dev/null)
-      if [ "$PPID_VAL" = "1" ]; then
-        echo "$P"
-        return 0
+      if [ -r "/proc/$P/status" ]; then
+        while IFS= read -r LINE; do
+          case "$LINE" in
+            PPid:*)
+              PPID_VAL=${LINE#PPid:}
+              PPID_VAL=$(echo "$PPID_VAL" | tr -d ' \\t\\r')
+              if [ "$PPID_VAL" = "1" ]; then
+                echo "$P"
+                return 0
+              fi
+              break
+              ;;
+          esac
+        done < "/proc/$P/status"
+      fi
+      if [ -z "$LOWEST" ] || [ "$P" -lt "$LOWEST" ] 2>/dev/null; then
+        LOWEST="$P"
       fi
     done
-    # Fallback: pick first numeric PID if /proc/status unavailable
-    for P in $PIDS; do
-      echo "$P"
-      return 0
-    done
+    [ -n "$LOWEST" ] && echo "$LOWEST"
   }
 
   trigger_rescue() {

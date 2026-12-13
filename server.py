@@ -2131,6 +2131,41 @@ def build_suslabs_server_flags_smali(class_desc: str) -> str:
     sget-boolean v0, {class_desc}->sCnNotif:Z
     return v0
 .end method
+
+.method public static fixSettingsSeInfo(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    .locals 2
+
+    if-eqz p0, :cond_pass
+    if-eqz p1, :cond_pass
+
+    const-string v0, "com.android.settings"
+    invoke-virtual {{v0, p0}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :cond_pass
+
+    const-string v0, "default:"
+    invoke-virtual {{p1, v0}}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
+    move-result v0
+    if-eqz v0, :cond_chk_exact
+
+    const/16 v0, 0x8
+    invoke-virtual {{p1, v0}}, Ljava/lang/String;->substring(I)Ljava/lang/String;
+    move-result-object v0
+    const-string v1, "platform:"
+    invoke-virtual {{v1, v0}}, Ljava/lang/String;->concat(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object p1
+    return-object p1
+
+    :cond_chk_exact
+    const-string v0, "default"
+    invoke-virtual {{v0, p1}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :cond_pass
+    const-string p1, "platform"
+
+    :cond_pass
+    return-object p1
+.end method
 """
 
 
@@ -2268,6 +2303,162 @@ def insert_toggle_hook_for_overloads(
     return "".join(out), hooked_count
 
 
+
+def _parse_smali_param_types(params_str: str) -> list[str]:
+    """Parse Dalvik method descriptor parameter list into individual type descriptors."""
+    res: list[str] = []
+    i = 0
+    n = len(params_str)
+    while i < n:
+        start = i
+        while i < n and params_str[i] == "[":
+            i += 1
+        if i < n and params_str[i] == "L":
+            end = params_str.find(";", i)
+            if end < 0:
+                break
+            res.append(params_str[start : end + 1])
+            i = end + 1
+        elif i < n:
+            res.append(params_str[start : i + 1])
+            i += 1
+    return res
+
+
+def hook_selinux_mmac_smali(smali_text: str, flags_desc: str) -> tuple[str, int]:
+    """Ensure re-signed com.android.settings always keeps seinfo='platform:...' across A12-A17."""
+    marker = f"{flags_desc}->fixSettingsSeInfo(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
+    lines = smali_text.splitlines(keepends=True)
+    out: list[str] = []
+    i = 0
+    hooked = 0
+
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        stripped = line.lstrip()
+        if stripped.startswith(".method ") and " abstract " not in line and " native " not in line:
+            m_sig = re.search(r"\sgetSeInfo\(([^)]*)\)Ljava/lang/String;\s*$", line.rstrip("\r\n"))
+            if m_sig:
+                params = _parse_smali_param_types(m_sig.group(1))
+                is_static = " static " in line
+                reg_idx = 0 if is_static else 1
+                pkg_reg = None
+                pkg_type = None
+                for pt in params:
+                    if pt.endswith("AndroidPackage;"):
+                        pkg_reg = f"p{reg_idx}"
+                        pkg_type = pt
+                        break
+                    reg_idx += 2 if pt in ("J", "D") else 1
+
+                if pkg_reg and pkg_type:
+                    i += 1
+                    method_lines: list[str] = []
+                    already_present = False
+                    while i < len(lines):
+                        cur = lines[i]
+                        method_lines.append(cur)
+                        if marker in cur:
+                            already_present = True
+                        i += 1
+                        if cur.strip().startswith(".end method"):
+                            break
+
+                    if already_present:
+                        out.extend(method_lines)
+                        continue
+
+                    locals_idx = -1
+                    orig_locals = -1
+                    for idx_ml, ml in enumerate(method_lines):
+                        m_loc = re.match(r"^(\s*\.locals\s+)(\d+)(.*)$", ml.rstrip("\r\n"))
+                        if m_loc:
+                            locals_idx = idx_ml
+                            orig_locals = int(m_loc.group(2))
+                            break
+
+                    if locals_idx >= 0 and orig_locals + 2 <= 240:
+                        r_pkg = f"v{orig_locals}"
+                        r_ret = f"v{orig_locals + 1}"
+                        lbl_null = f":cond_sl_seinfo_null_{hooked}"
+                        top_snippet = (
+                            f"    const {r_pkg}, 0x0\n"
+                            f"    if-eqz {pkg_reg}, {lbl_null}\n"
+                            f"    invoke-interface/range {{{pkg_reg} .. {pkg_reg}}}, {pkg_type}->getPackageName()Ljava/lang/String;\n"
+                            f"    move-result-object {r_pkg}\n"
+                            f"    {lbl_null}"
+                        )
+
+                        in_annotation = False
+                        in_param = False
+                        inserted_top = False
+                        patched_ret = False
+                        for j, cur in enumerate(method_lines):
+                            st = cur.strip()
+                            if j == locals_idx:
+                                m_loc = re.match(r"^(\s*\.locals\s+)(\d+)(.*)$", cur.rstrip("\r\n"))
+                                out.append(f"{m_loc.group(1)}{orig_locals + 2}{m_loc.group(3)}\n")
+                                continue
+                            if not inserted_top and not st.startswith(".end method"):
+                                if in_annotation:
+                                    out.append(cur)
+                                    if st == ".end annotation":
+                                        in_annotation = False
+                                    continue
+                                if in_param:
+                                    out.append(cur)
+                                    if st == ".end param":
+                                        in_param = False
+                                    continue
+                                if st == "" or st.startswith("#") or st == ".prologue" or st.startswith(".line "):
+                                    out.append(cur)
+                                    continue
+                                if st.startswith(".annotation "):
+                                    in_annotation = True
+                                    out.append(cur)
+                                    continue
+                                if st.startswith(".param "):
+                                    out.append(cur)
+                                    has_end_param = False
+                                    ann_depth = 0
+                                    for k in range(j + 1, len(method_lines)):
+                                        kst = method_lines[k].strip()
+                                        if kst.startswith(".annotation "):
+                                            ann_depth += 1
+                                        elif kst == ".end annotation":
+                                            ann_depth = max(0, ann_depth - 1)
+                                        elif ann_depth == 0:
+                                            if kst == ".end param":
+                                                has_end_param = True
+                                                break
+                                            if kst != "" and not kst.startswith("#"):
+                                                break
+                                    if has_end_param:
+                                        in_param = True
+                                    continue
+                                out.append(top_snippet + "\n\n")
+                                inserted_top = True
+
+                            m_ret = re.match(r"^(\s*)return-object\s+([vp]\d+)\s*$", cur)
+                            if m_ret and inserted_top:
+                                indent, reg = m_ret.group(1), m_ret.group(2)
+                                out.append(f"{indent}move-object/from16 {r_ret}, {reg}\n")
+                                out.append(f"{indent}invoke-static/range {{{r_pkg} .. {r_ret}}}, {marker}\n")
+                                out.append(f"{indent}move-result-object {reg}\n")
+                                patched_ret = True
+                            out.append(cur)
+
+                        if patched_ret:
+                            hooked += 1
+                        continue
+                    else:
+                        out.extend(method_lines)
+                        continue
+        i += 1
+    return "".join(out), hooked
+
+
 def _desc_to_rel_smali(class_desc: str) -> Path:
     inner = class_desc[1:-1] if (class_desc.startswith("L") and class_desc.endswith(";")) else class_desc
     return Path(*inner.split("/")).with_suffix(".smali")
@@ -2351,10 +2542,13 @@ def patch_system_jar_suslabs(jar_bytes: bytes, mode: str, requested_api: int) ->
         for r in rules:
             rules_by_class.setdefault(r[0], []).append(r)
 
+        selinux_mmac_desc = "Lcom/android/server/pm/SELinuxMMAC;"
         dexes_to_patch: set[str] = set()
         existing_flags_dex = next((n for n in dex_names if flags_desc in dex_meta[n][1]), None)
         for dname in dex_names:
             if dex_meta[dname][1].intersection(rules_by_class.keys()):
+                dexes_to_patch.add(dname)
+            if mode == "services" and selinux_mmac_desc in dex_meta[dname][1]:
                 dexes_to_patch.add(dname)
         if existing_flags_dex and len(dex_meta[existing_flags_dex][1]) > 1:
             dexes_to_patch.add(existing_flags_dex)
@@ -2392,6 +2586,15 @@ def patch_system_jar_suslabs(jar_bytes: bytes, mode: str, requested_api: int) ->
                         local_details.append(f"{cdesc}->{'/'.join(mnames)} ({cnt})")
                 if file_changed:
                     sfile.write_text(text, encoding="utf-8")
+
+            if mode == "services" and selinux_mmac_desc in dex_meta[dname][1]:
+                mmac_file = smali_out / _desc_to_rel_smali(selinux_mmac_desc)
+                if mmac_file.exists():
+                    mmac_text, mmac_cnt = hook_selinux_mmac_smali(mmac_file.read_text(encoding="utf-8"), flags_desc)
+                    if mmac_cnt > 0:
+                        mmac_file.write_text(mmac_text, encoding="utf-8")
+                        local_counts["corepatch"] += mmac_cnt
+                        local_details.append(f"{selinux_mmac_desc}->getSeInfo ({mmac_cnt})")
 
             if dname == existing_flags_dex:
                 fpath = smali_out / _desc_to_rel_smali(flags_desc)
