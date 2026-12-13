@@ -40,6 +40,17 @@ elif [ -f "$MODPATH/system/priv-app/Settings/Settings.apk" ]; then
   fi
 fi
 
+for SDIR in /system/system_ext/priv-app/Settings /system/priv-app/Settings; do
+  if [ -f "$MODPATH$SDIR/Settings.apk" ] && [ -f "$MODPATH$SDIR/.replace" ]; then
+    STOCK_LIB="$SDIR/lib"
+    [ ! -d "$STOCK_LIB" ] && [ "$SDIR" = "/system/system_ext/priv-app/Settings" ] && STOCK_LIB="/system_ext/priv-app/Settings/lib"
+    if [ -d "$STOCK_LIB" ] && [ ! -d "$MODPATH$SDIR/lib" ]; then
+      cp -a "$STOCK_LIB" "$MODPATH$SDIR/lib" 2>/dev/null
+      ui_print "Preserved stock Settings native lib/ directory."
+    fi
+  fi
+done
+
 set_perm_recursive "$MODPATH/system" 0 0 0755 0644
 
 whiteout_file() {
