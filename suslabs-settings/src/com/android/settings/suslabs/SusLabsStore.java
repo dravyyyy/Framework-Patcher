@@ -132,13 +132,13 @@ public final class SusLabsStore {
             "device_config put activity_manager greezer_gms_limit false >/dev/null 2>&1; " +
             "dumpsys greezer IM GMS disable >/dev/null 2>&1; " +
             "for pkg in com.google.android.gms com.google.android.gsf com.android.vending; do " +
-            "  dumpsys deviceidle whitelist "+$pkg" >/dev/null 2>&1; " +
-            "  am set-standby-bucket "$pkg" active >/dev/null 2>&1; " +
-            "  cmd appops set "$pkg" 10008 allow >/dev/null 2>&1; " +
-            "  cmd appops set "$pkg" 10053 allow >/dev/null 2>&1; " +
-            "  cmd appops set "$pkg" RUN_IN_BACKGROUND allow >/dev/null 2>&1; " +
-            "  cmd appops set "$pkg" RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1; " +
-            "  dumpsys greezer LM add "$pkg" >/dev/null 2>&1; " +
+            "  dumpsys deviceidle whitelist \"+$pkg\" >/dev/null 2>&1; " +
+            "  am set-standby-bucket \"$pkg\" active >/dev/null 2>&1; " +
+            "  cmd appops set \"$pkg\" 10008 allow >/dev/null 2>&1; " +
+            "  cmd appops set \"$pkg\" 10053 allow >/dev/null 2>&1; " +
+            "  cmd appops set \"$pkg\" RUN_IN_BACKGROUND allow >/dev/null 2>&1; " +
+            "  cmd appops set \"$pkg\" RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1; " +
+            "  dumpsys greezer LM add \"$pkg\" >/dev/null 2>&1; " +
             "done; " +
             "am broadcast -a com.google.android.intent.action.GCM_RECONNECT -p com.google.android.gms >/dev/null 2>&1; " +
             "am broadcast -a com.google.android.intent.action.MCS_HEARTBEAT -p com.google.android.gms >/dev/null 2>&1";
