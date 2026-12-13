@@ -3740,7 +3740,7 @@
                 id: 'suslabs_settings',
                 title: 'Sus Labs',
                 badge: 'Universal',
-                sub: 'Universal toggle — auto-enables all Extras & integrates live switches into Settings.apk + system JARs',
+                sub: 'v2.3 Native Fragment — zero Manifest/ARSC edits, preserves platform cert in Settings.apk + live JAR toggles',
                 targets: ['Settings.apk', 'framework.jar', 'services.jar', 'miui-services.jar'],
                 group: 'extras',
                 default: false,
@@ -3759,7 +3759,7 @@
             {
                 id: 'root_hiding',
                 title: 'Root Hiding',
-                sub: 'Rebuilt v2.1: boot-safe fast-path, full PM + intent queries, props, ADB/Dev + resetprop',
+                sub: 'Ultimate v2.2: boot-safe fast-path, 70+ hidden apps (incl. Termux/MT/Shizuku), full PM, ADB/Dev + resetprop',
                 targets: ['framework.jar'],
                 group: 'extras',
                 default: false,
@@ -7925,6 +7925,15 @@ sync
     spoof_if_unsafe ro.secure 1
     spoof_if_unsafe ro.adb.secure 1
     spoof_if_unsafe sys.oem_unlock_allowed 0
+    spoof_if_unsafe ro.oem_unlock_supported 0
+    spoof_if_unsafe ro.boot.oem_unlock_support 0
+    spoof_if_unsafe ro.boot.veritymode.managed yes
+    spoof_if_unsafe ro.boot.vbmeta.invalidate_on_error yes
+    spoof_if_unsafe persist.service.adb.enable 0
+    spoof_if_unsafe persist.service.debuggable 0
+    for P_DEL in init.svc.magisk_pfs init.svc.magisk_service persist.magisk.hide; do
+      [ -n "$(getprop "$P_DEL" 2>/dev/null)" ] && "$RP_BIN" -n --delete "$P_DEL" >/dev/null 2>&1
+    done
     for P_TAG in ro.build.tags ro.system.build.tags ro.vendor.build.tags ro.product.build.tags ro.system_ext.build.tags ro.odm.build.tags; do
       CUR_T=$(getprop "$P_TAG" 2>/dev/null)
       case "$CUR_T" in

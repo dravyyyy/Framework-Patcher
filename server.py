@@ -618,6 +618,11 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
         "com.android.permissioncontroller",
         "com.google.android.permissioncontroller",
         "com.termux",
+        "com.termux.api",
+        "com.termux.boot",
+        "bin.mt.plus",
+        "bin.mt.plus.canary",
+        "moe.shizuku.privileged.api",
         "com.topjohnwu.magisk",
         "io.github.vvb2060.magisk",
         "io.github.huskydg.magisk",
@@ -696,6 +701,21 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
         "com.forpda.lp",
         "com.android.vending.billing.InAppBillingService.COIN",
         "com.android.vending.billing.InAppBillingService.LUCK",
+        "com.termux",
+        "com.termux.api",
+        "com.termux.boot",
+        "bin.mt.plus",
+        "bin.mt.plus.canary",
+        "moe.shizuku.privileged.api",
+        "rikka.shizuku",
+        "com.draco.ladb",
+        "com.cgutman.androidremotedebugger",
+        "com.catchingnow.icebox",
+        "com.oasisfeng.greenify",
+        "eu.darken.sdmse",
+        "com.jrummy.root.browserfree",
+        "com.speedsoftware.rootexplorer",
+        "com.rifsxd.ksunext.debug",
     ]
     root_pkg_keywords = [
         "kernelsu",
@@ -751,10 +771,15 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
         "ro.vendor.boot.warranty_bit",
         "ro.warranty_bit",
         "ro.oem_unlock_supported",
+        "ro.boot.oem_unlock_support",
         "sys.oem_unlock_allowed",
         "service.adb.root",
         "persist.sys.adb.enabled",
+        "persist.service.adb.enable",
+        "persist.service.debuggable",
         "sys.usb.ffs.ready",
+        "ro.kernel.qemu",
+        "ro.boot.qemu",
     ]
     one_str_props = [
         "ro.boot.flash.locked",
@@ -789,9 +814,12 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
         "mock_location",
         "usb_mass_storage_enabled",
         "adb_allowed_connection_time",
+        "install_non_market_apps",
+        "stay_on_while_plugged_in",
     ]
     one_settings = [
         "verifier_verify_adb_installs",
+        "package_verifier_enable",
     ]
 
     exempt_chain = _emit_string_eq_chain(exempt_pkgs, "cond_exempt_true", "p0", "v0")
@@ -1064,6 +1092,11 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     if-nez v0, :cond_prefix_ok
 
     const-string v0, "persist.sys."
+    invoke-virtual {{p0, v0}}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
+    move-result v0
+    if-nez v0, :cond_prefix_ok
+
+    const-string v0, "persist.service."
     invoke-virtual {{p0, v0}}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
     move-result v0
     if-nez v0, :cond_prefix_ok
@@ -3063,6 +3096,7 @@ ATTR_TARGET_CLASS = 0x0101002F
 ATTR_TITLE = 0x010101E1
 ATTR_KEY = 0x010101E8
 ATTR_SUMMARY = 0x010101E9
+ATTR_FRAGMENT = 0x010102E3
 
 STYLE_THEME_DEVICEDEFAULT_NOACTIONBAR = 0x01030129
 DRAWABLE_IC_MENU_PREFERENCES = 0x01080049
@@ -3415,10 +3449,37 @@ def patch_manifest_axml(manifest_bytes: bytes) -> tuple[bytes, bool]:
     return axml.to_bytes(), True
 
 
+def _extract_native_icon_res_id(axml: BinaryAxml) -> int:
+    """Reuse an existing native icon resource ID from settings_headers.xml if available."""
+    icon_name_idx = axml.res_map.index(ATTR_ICON) if ATTR_ICON in axml.res_map else -1
+    if icon_name_idx < 0:
+        return DRAWABLE_IC_MENU_PREFERENCES
+    for t, buf in axml.chunks:
+        if t != RES_XML_START_ELEMENT_TYPE:
+            continue
+        hsz = struct.unpack_from("<H", buf, 2)[0]
+        attr_start, attr_size, attr_cnt = struct.unpack_from("<HHH", buf, 24)
+        base = hsz + attr_start
+        for k in range(attr_cnt):
+            aoff = base + k * attr_size
+            if aoff + 20 > len(buf):
+                break
+            _, a_name, _ = struct.unpack_from("<III", buf, aoff)
+            if a_name == icon_name_idx and buf[aoff + 15] == TYPE_REFERENCE:
+                rid = struct.unpack_from("<I", buf, aoff + 16)[0]
+                if rid >= 0x01000000:
+                    return rid
+    return DRAWABLE_IC_MENU_PREFERENCES
+
+
 def patch_headers_axml(xml_bytes: bytes) -> tuple[bytes, bool]:
-    """Insert a Sus Labs entry directly into binary settings_headers.xml or top_level_settings.xml."""
+    """Insert a native Sus Labs Fragment entry into binary settings_headers.xml / top_level_settings.xml.
+    Uses android:fragment="com.android.settings.suslabs.SusLabsFragment" (MMETMA-style) so
+    AndroidManifest.xml and resources.arsc remain 100% untouched.
+    """
     axml = BinaryAxml(xml_bytes)
-    if "com.android.settings.suslabs.SusLabsActivity" in axml.strings:
+    frag_cls = "com.android.settings.suslabs.SusLabsFragment"
+    if frag_cls in axml.strings or "com.android.settings.suslabs.SusLabsActivity" in axml.strings:
         return xml_bytes, False
 
     root = axml.root_tag()
@@ -3434,34 +3495,25 @@ def patch_headers_axml(xml_bytes: bytes) -> tuple[bytes, bool]:
     if insert_idx < 0:
         return xml_bytes, False
 
+    icon_rid = _extract_native_icon_res_id(axml)
+
     # Pre-register all attribute names BEFORE building chunks
     axml.ensure_attr_name("icon", ATTR_ICON)
     axml.ensure_attr_name("title", ATTR_TITLE)
     axml.ensure_attr_name("summary", ATTR_SUMMARY)
-    axml.ensure_attr_name("targetPackage", ATTR_TARGET_PACKAGE)
-    axml.ensure_attr_name("action", ATTR_ACTION)
-    axml.ensure_attr_name("targetClass", ATTR_TARGET_CLASS)
+    axml.ensure_attr_name("fragment", ATTR_FRAGMENT)
     if root == "PreferenceScreen":
         axml.ensure_attr_name("key", ATTR_KEY)
     ns_idx = axml.get_android_ns_idx()
 
-    intent_chunks = [
-        axml.make_start_element("intent", [
-            (ns_idx, "targetPackage", ATTR_TARGET_PACKAGE, TYPE_STRING, "com.android.settings"),
-            (ns_idx, "action", ATTR_ACTION, TYPE_STRING, "com.android.settings.SUS_LABS"),
-            (ns_idx, "targetClass", ATTR_TARGET_CLASS, TYPE_STRING, "com.android.settings.suslabs.SusLabsActivity"),
-        ]),
-        axml.make_end_element("intent"),
-    ]
-
     if root == "preference-headers":
         new_chunks = [
             axml.make_start_element("header", [
-                (ns_idx, "icon", ATTR_ICON, TYPE_REFERENCE, DRAWABLE_IC_MENU_PREFERENCES),
+                (ns_idx, "icon", ATTR_ICON, TYPE_REFERENCE, icon_rid),
                 (ns_idx, "title", ATTR_TITLE, TYPE_STRING, "Sus Labs"),
                 (ns_idx, "summary", ATTR_SUMMARY, TYPE_STRING, "Spoofing, FLAG_SECURE, CorePatch & CN tweaks"),
+                (ns_idx, "fragment", ATTR_FRAGMENT, TYPE_STRING, frag_cls),
             ]),
-            *intent_chunks,
             axml.make_end_element("header"),
         ]
     else:
@@ -3477,12 +3529,12 @@ def patch_headers_axml(xml_bytes: bytes) -> tuple[bytes, bool]:
                 break
         new_chunks = [
             axml.make_start_element(pref_tag, [
-                (ns_idx, "icon", ATTR_ICON, TYPE_REFERENCE, DRAWABLE_IC_MENU_PREFERENCES),
+                (ns_idx, "icon", ATTR_ICON, TYPE_REFERENCE, icon_rid),
                 (ns_idx, "title", ATTR_TITLE, TYPE_STRING, "Sus Labs"),
                 (ns_idx, "key", ATTR_KEY, TYPE_STRING, "sus_labs_entry"),
                 (ns_idx, "summary", ATTR_SUMMARY, TYPE_STRING, "Spoofing, FLAG_SECURE, CorePatch & CN tweaks"),
+                (ns_idx, "fragment", ATTR_FRAGMENT, TYPE_STRING, frag_cls),
             ]),
-            *intent_chunks,
             axml.make_end_element(pref_tag),
         ]
 
@@ -3604,35 +3656,43 @@ def _find_advance_settings_entry(zin: zipfile.ZipFile) -> str:
 
 
 def patch_settings_apk_suslabs(apk_path: Path, dex_path: Path, out_apk_path: Path) -> dict:
-    """Integrate compiled SusLabs DEX directly into Settings.apk via pure-Python binary AXML patching.
-    Registers SusLabsActivity in AndroidManifest.xml and adds it to the Additional/Advance screen
-    (never on the main settings screen), without touching resources.arsc or MIUI 0x11xxxxxx IDs.
+    """Integrate SusLabsFragment directly into Settings.apk (MMETMA-style android:fragment hook):
+      - Zero AndroidManifest.xml modifications (prevents manifest parse/bootloop issues)
+      - Zero resources.arsc modifications (zero hardcoded 0x7fxxxxxx ID collisions)
+      - Preserves original META-INF v1 Xiaomi platform signature when present (so android.uid.system
+        and SELinux seinfo=platform stay 100% native under CorePatch/DSV with zero re-signing)
     """
     dex_bytes = dex_path.read_bytes()
     if len(dex_bytes) < 112 or dex_bytes[:4] != b"dex\n":
         raise RuntimeError(f"Invalid DEX file: {dex_path}")
 
     with zipfile.ZipFile(apk_path, "r") as zin:
-        if "AndroidManifest.xml" not in zin.namelist():
+        names = zin.namelist()
+        if "AndroidManifest.xml" not in names:
             raise RuntimeError("AndroidManifest.xml not found inside Settings.apk")
 
-        manifest_raw = zin.read("AndroidManifest.xml")
-        patched_manifest, manifest_changed = patch_manifest_axml(manifest_raw)
+        has_v1_sig = any(
+            n.startswith("META-INF/") and n.upper().endswith((".RSA", ".DSA", ".EC"))
+            for n in names
+        )
 
-        # Do NOT touch the main settings screen (_find_settings_headers_entry); target Advance / Additional screen only
-        advance_entry = _find_advance_settings_entry(zin)
-        headers_patched = False
-        patched_headers = b""
-        if advance_entry:
-            headers_raw = zin.read(advance_entry)
-            patched_headers, headers_patched = patch_headers_axml(headers_raw)
+        # Prefer settings_headers.xml (MMETMA-style main Settings list), fallback to additional_settings.xml
+        target_xml = _find_settings_headers_entry(zin) or _find_advance_settings_entry(zin)
+        if not target_xml:
+            raise RuntimeError("Could not locate settings_headers.xml or additional_settings.xml in Settings.apk")
 
-        existing_dexes = [n for n in zin.namelist() if re.match(r"^classes\d*\.dex$", n)]
+        headers_raw = zin.read(target_xml)
+        patched_headers, headers_patched = patch_headers_axml(headers_raw)
+
+        existing_dexes = [n for n in names if re.match(r"^classes\d*\.dex$", n)]
         already_has_suslabs = False
         target_dex_name = ""
         for dname in existing_dexes:
             _, classes = dex_info(zin.read(dname))
-            if "Lcom/android/settings/suslabs/SusLabsActivity;" in classes:
+            if (
+                "Lcom/android/settings/suslabs/SusLabsFragment;" in classes
+                or "Lcom/android/settings/suslabs/SusLabsActivity;" in classes
+            ):
                 already_has_suslabs = True
                 target_dex_name = dname
                 break
@@ -3647,15 +3707,15 @@ def patch_settings_apk_suslabs(apk_path: Path, dex_path: Path, out_apk_path: Pat
                 fn = info.filename
                 if info.is_dir():
                     continue
-                if fn.startswith("META-INF/") and (
+                # Keep original META-INF intact when v1 cert is present (original platform cert preserved via DSV);
+                # strip META-INF only when no v1 cert exists and fallback apksigner re-signing is needed.
+                if not has_v1_sig and fn.startswith("META-INF/") and (
                     fn == "META-INF/MANIFEST.MF"
                     or fn.endswith((".SF", ".RSA", ".DSA", ".EC"))
                 ):
                     continue
 
-                if fn == "AndroidManifest.xml":
-                    data = patched_manifest
-                elif advance_entry and fn == advance_entry and headers_patched:
+                if fn == target_xml and headers_patched:
                     data = patched_headers
                 elif already_has_suslabs and fn == target_dex_name:
                     data = dex_bytes
@@ -3674,14 +3734,17 @@ def patch_settings_apk_suslabs(apk_path: Path, dex_path: Path, out_apk_path: Pat
                 zout.writestr(zi, dex_bytes, compress_type=zipfile.ZIP_STORED)
 
     return {
-        "engine": "pure-python-axml",
-        "placement": "advance_only",
-        "manifest_patched": manifest_changed,
-        "headers_xml": advance_entry,
+        "engine": "pure-python-axml-fragment",
+        "placement": "settings_headers_fragment",
+        "manifest_patched": False,
+        "preserve_signature": has_v1_sig,
+        "headers_xml": target_xml,
         "headers_patched": headers_patched,
         "injected_dex": target_dex_name,
         "output_apk": str(out_apk_path),
-        "note": "Zipalign (-p -f 4) and sign with apksigner before flashing.",
+        "note": "Original platform META-INF preserved (zipalign only, no re-sign needed under CorePatch/DSV)."
+        if has_v1_sig
+        else "No v1 META-INF cert found; zipalign and sign with apksigner.",
     }
 
 
@@ -3844,14 +3907,19 @@ class CorePatchHandler(BaseHTTPRequestHandler):
                             raise RuntimeError("ANDROID_HOME is missing platforms/android.jar or build-tools/d8.")
                         android_jar = platforms[-1]
                         d8_bin = bt_dirs[-1] / "d8"
+                        stub_dir = td_p / "stub_classes"
                         cls_dir = td_p / "classes"
                         dex_dir = td_p / "dex"
+                        stub_dir.mkdir()
                         cls_dir.mkdir()
                         dex_dir.mkdir()
+                        stubs_root = BASE_DIR / "suslabs-settings" / "stubs" / "androidx" / "fragment" / "app"
                         src_dir = BASE_DIR / "suslabs-settings" / "src" / "com" / "android" / "settings" / "suslabs"
-                        run_cmd([javac_bin, "--release", "11", "-cp", str(android_jar), "-d", str(cls_dir),
-                                 str(src_dir / "SusLabsStore.java"), str(src_dir / "SusLabsActivity.java")])
-                        run_cmd([str(d8_bin), "--min-api", "31", "--lib", str(android_jar), "--output", str(dex_dir)]
+                        run_cmd([javac_bin, "--release", "11", "-cp", str(android_jar), "-d", str(stub_dir),
+                                 str(stubs_root / "FragmentActivity.java"), str(stubs_root / "Fragment.java")])
+                        run_cmd([javac_bin, "--release", "11", "-cp", f"{android_jar}{os.pathsep}{stub_dir}", "-d", str(cls_dir),
+                                 str(src_dir / "SusLabsStore.java"), str(src_dir / "SusLabsFragment.java")])
+                        run_cmd([str(d8_bin), "--min-api", "31", "--lib", str(android_jar), "--lib", str(stub_dir), "--output", str(dex_dir)]
                                 + [str(p) for p in cls_dir.rglob("*.class")])
                         dex_use = dex_dir / "classes.dex"
                     else:
@@ -3871,7 +3939,7 @@ class CorePatchHandler(BaseHTTPRequestHandler):
                         aligned_apk = td_p / "Settings_aligned.apk"
                         run_cmd([zipalign_bin, "-p", "-f", "4", str(work_apk), str(aligned_apk)])
                         work_apk = aligned_apk
-                    if apksigner_bin and keytool_bin:
+                    if not meta.get("preserve_signature") and apksigner_bin and keytool_bin:
                         ks_path = TOOLS_DIR / "suslabs_settings.jks"
                         if not ks_path.exists():
                             TOOLS_DIR.mkdir(parents=True, exist_ok=True)
