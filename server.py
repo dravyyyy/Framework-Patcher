@@ -50,8 +50,10 @@ PPU_DESC = "Lcom/internal/PixelPropsUtils;"
 RHU_DESC = "Lcom/internal/RootHideUtils;"
 
 VALID_KITS = (
+    "gphotos",
     "gphotos_120fps",
     "root_hide",
+    "gphotos+root_hide",
     "gphotos_120fps+root_hide",
 )
 
@@ -1701,9 +1703,9 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
     if kit not in VALID_KITS:
         raise RuntimeError(f"Unsupported kit: {kit}")
 
-    include_ppu = kit in ("gphotos_120fps", "gphotos_120fps+root_hide")
+    include_ppu = kit in ("gphotos", "gphotos_120fps", "gphotos+root_hide", "gphotos_120fps+root_hide")
     include_120fps = kit in ("gphotos_120fps", "gphotos_120fps+root_hide")
-    include_root_hide = kit in ("root_hide", "gphotos_120fps+root_hide")
+    include_root_hide = kit in ("root_hide", "gphotos+root_hide", "gphotos_120fps+root_hide")
 
     with tempfile.TemporaryDirectory(prefix="corepatch_fw_") as td:
         tmp_dir = Path(td)
