@@ -2,16 +2,18 @@ package com.android.settings.suslabs;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -26,13 +28,15 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Native MIUI / HyperOS Settings Fragment (loaded directly via settings_headers.xml android:fragment).
- * Zero AndroidManifest.xml edits, zero resources.arsc edits, auto-sets ActionBar title to "Sus Labs".
+ * Sus Labs v2.4 — Redesigned Native MIUI / HyperOS Settings Fragment.
+ * Clean card-based layout with Integrity / Spoof / System / Utilities sections,
+ * live property status pills, and zero XML/ARSC/Manifest dependencies.
  */
 public class SusLabsFragment extends Fragment {
 
     private ExecutorService executor;
     private final Map<String, Switch> switchMap = new LinkedHashMap<>();
+    private TextView integrityPill;
     private TextView statusFooter;
     private boolean suppressListeners = false;
 
@@ -40,9 +44,14 @@ public class SusLabsFragment extends Fragment {
     private int colSurface;
     private int colInset;
     private int colBorder;
+    private int colDivider;
     private int colTextMain;
     private int colTextSub;
     private int colTextMute;
+    private int colAccent;
+    private int colAccentSoft;
+    private int colBadgeText;
+    private int colRipple;
 
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -82,21 +91,31 @@ public class SusLabsFragment extends Fragment {
         int night = ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         boolean dark = (night == Configuration.UI_MODE_NIGHT_YES);
         if (dark) {
-            colBg       = Color.parseColor("#0A0A0D");
-            colSurface  = Color.parseColor("#141418");
-            colInset    = Color.parseColor("#1C1C22");
-            colBorder   = Color.parseColor("#2A2A32");
-            colTextMain = Color.parseColor("#FAFAFA");
-            colTextSub  = Color.parseColor("#B4B4BE");
-            colTextMute = Color.parseColor("#8A8A96");
+            colBg         = Color.parseColor("#000000");
+            colSurface    = Color.parseColor("#141417");
+            colInset      = Color.parseColor("#1D1D22");
+            colBorder     = Color.parseColor("#26262E");
+            colDivider    = Color.parseColor("#222229");
+            colTextMain   = Color.parseColor("#F5F5F7");
+            colTextSub    = Color.parseColor("#A1A1AA");
+            colTextMute   = Color.parseColor("#71717A");
+            colAccent     = Color.parseColor("#3B82F6");
+            colAccentSoft = Color.parseColor("#172554");
+            colBadgeText  = Color.parseColor("#93C5FD");
+            colRipple     = Color.parseColor("#24FFFFFF");
         } else {
-            colBg       = Color.parseColor("#F2F3F7");
-            colSurface  = Color.parseColor("#FFFFFF");
-            colInset    = Color.parseColor("#ECEEF3");
-            colBorder   = Color.parseColor("#D8DCE6");
-            colTextMain = Color.parseColor("#111115");
-            colTextSub  = Color.parseColor("#4A4A55");
-            colTextMute = Color.parseColor("#6E6E7A");
+            colBg         = Color.parseColor("#F3F4F8");
+            colSurface    = Color.parseColor("#FFFFFF");
+            colInset      = Color.parseColor("#EFF1F6");
+            colBorder     = Color.parseColor("#E2E5EE");
+            colDivider    = Color.parseColor("#EAECEF");
+            colTextMain   = Color.parseColor("#111114");
+            colTextSub    = Color.parseColor("#52525B");
+            colTextMute   = Color.parseColor("#71717A");
+            colAccent     = Color.parseColor("#2563EB");
+            colAccentSoft = Color.parseColor("#DBEAFE");
+            colBadgeText  = Color.parseColor("#1D4ED8");
+            colRipple     = Color.parseColor("#16000000");
         }
     }
 
@@ -108,8 +127,15 @@ public class SusLabsFragment extends Fragment {
         GradientDrawable gd = new GradientDrawable();
         gd.setColor(fillColor);
         gd.setCornerRadius(dp(ctx, radiusDp));
-        gd.setStroke(Math.max(1, dp(ctx, 1)), strokeColor);
+        if (strokeColor != 0) {
+            gd.setStroke(Math.max(1, dp(ctx, 1)), strokeColor);
+        }
         return gd;
+    }
+
+    private RippleDrawable rippleBox(Context ctx, int fillColor, int strokeColor, int radiusDp) {
+        GradientDrawable content = roundedBox(ctx, fillColor, strokeColor, radiusDp);
+        return new RippleDrawable(ColorStateList.valueOf(colRipple), content, content);
     }
 
     private View buildUi(Context ctx) {
@@ -117,136 +143,213 @@ public class SusLabsFragment extends Fragment {
         ScrollView scroll = new ScrollView(ctx);
         scroll.setBackgroundColor(colBg);
         scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
 
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(ctx, 16), dp(ctx, 14), dp(ctx, 16), dp(ctx, 28));
+        root.setPadding(dp(ctx, 16), dp(ctx, 12), dp(ctx, 16), dp(ctx, 32));
         scroll.addView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Header Card
+        // ── Hero Banner Card ──
         LinearLayout hero = new LinearLayout(ctx);
         hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setBackground(roundedBox(ctx, colSurface, colBorder, 16));
+        hero.setBackground(roundedBox(ctx, colSurface, colBorder, 20));
         hero.setPadding(dp(ctx, 18), dp(ctx, 16), dp(ctx, 18), dp(ctx, 16));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         heroLp.bottomMargin = dp(ctx, 14);
         root.addView(hero, heroLp);
 
-        TextView title = new TextView(ctx);
-        title.setText("Sus Labs");
-        title.setTextSize(21f);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        title.setTextColor(colTextMain);
-        hero.addView(title);
+        LinearLayout heroTop = new LinearLayout(ctx);
+        heroTop.setOrientation(LinearLayout.HORIZONTAL);
+        heroTop.setGravity(Gravity.CENTER_VERTICAL);
+        hero.addView(heroTop);
 
-        TextView subtitle = new TextView(ctx);
-        subtitle.setText("Live Framework, Spoofing & System Tweaks");
-        subtitle.setTextSize(12.5f);
-        subtitle.setTextColor(colTextSub);
-        subtitle.setPadding(0, dp(ctx, 3), 0, 0);
-        hero.addView(subtitle);
+        TextView heroTitle = new TextView(ctx);
+        heroTitle.setText("Sus Labs");
+        heroTitle.setTextSize(22f);
+        heroTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        heroTitle.setTextColor(colTextMain);
+        heroTop.addView(heroTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        // Section 1: Framework Spoofing
-        addSectionTitle(ctx, root, "FRAMEWORK SPOOFING");
-        LinearLayout cardSpoof = addCardContainer(ctx, root);
+        TextView verPill = new TextView(ctx);
+        verPill.setText("API " + Build.VERSION.SDK_INT + "  •  v2.4");
+        verPill.setTextSize(11f);
+        verPill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        verPill.setTextColor(colBadgeText);
+        verPill.setBackground(roundedBox(ctx, colAccentSoft, 0, 99));
+        verPill.setPadding(dp(ctx, 10), dp(ctx, 4), dp(ctx, 10), dp(ctx, 4));
+        heroTop.addView(verPill);
+
+        TextView heroSub = new TextView(ctx);
+        heroSub.setText(Build.MODEL + " (" + Build.DEVICE + ")  •  Native System Control");
+        heroSub.setTextSize(12.5f);
+        heroSub.setTextColor(colTextSub);
+        heroSub.setPadding(0, dp(ctx, 4), 0, dp(ctx, 10));
+        hero.addView(heroSub);
+
+        integrityPill = new TextView(ctx);
+        integrityPill.setText("Checking verified boot & props...");
+        integrityPill.setTextSize(11.5f);
+        integrityPill.setTypeface(Typeface.MONOSPACE);
+        integrityPill.setTextColor(colTextSub);
+        integrityPill.setBackground(roundedBox(ctx, colInset, colBorder, 10));
+        integrityPill.setPadding(dp(ctx, 11), dp(ctx, 7), dp(ctx, 11), dp(ctx, 7));
+        hero.addView(integrityPill);
+
+        // ── 1. INTEGRITY / ROOT HIDING ──
+        addSectionHeader(ctx, root, "INTEGRITY / ROOT HIDING", "Stealth & Boot Props");
+        LinearLayout cardIntegrity = addCard(ctx, root);
+        addToggleRow(ctx, cardIntegrity, SusLabsStore.KEY_ROOTHIDE,
+                "Integrity / Root Hiding",
+                "Mask root managers, Termux/MT, ADB/Dev flags & verified boot props",
+                true, true);
+        addDivider(ctx, cardIntegrity);
+        addActionRow(ctx, cardIntegrity,
+                "Integrity / Re-Apply Native Props",
+                "Run resetprop -n for green/locked verified boot state",
+                "Apply",
+                () -> runAsync(() -> {
+                    boolean ok = SusLabsStore.applyNativeResetprop();
+                    refreshIntegrityPill();
+                    postToast(ok ? "Native verified-boot props applied" : "su/resetprop unavailable");
+                }));
+        addDivider(ctx, cardIntegrity);
+        addActionRow(ctx, cardIntegrity,
+                "Integrity / Restart Play Services",
+                "Force-stop GMS, GSF & Play Store to refresh integrity verdicts",
+                "Restart",
+                () -> runAsync(() -> {
+                    Context c = getContext();
+                    boolean ok = c != null && SusLabsStore.forceStopPackages(c, SusLabsStore.GMS_PACKAGES);
+                    postToast(ok ? "Play Services & Store restarted" : "Restart failed");
+                }));
+
+        // ── 2. SPOOF / UNLOCK ──
+        addSectionHeader(ctx, root, "SPOOF / UNLOCK", "Device & App Spoofing");
+        LinearLayout cardSpoof = addCard(ctx, root);
         addToggleRow(ctx, cardSpoof, SusLabsStore.KEY_GPHOTOS,
-                "Google Photos Unlimited",
-                "Spoof Pixel XL (marlin) & Nexus Preload features for Photos",
+                "Spoof / Google Photos Unlimited",
+                "Spoof Pixel XL (marlin) & Nexus Preload for original-quality backup",
                 true, true);
         addDivider(ctx, cardSpoof);
         addToggleRow(ctx, cardSpoof, SusLabsStore.KEY_120FPS,
-                "120FPS Game Unlock",
-                "Spoof flagship device models for supported high-FPS games",
+                "Spoof / 120FPS Game Unlock",
+                "Spoof flagship device models for supported high-refresh-rate games",
                 true, true);
         addDivider(ctx, cardSpoof);
-        addToggleRow(ctx, cardSpoof, SusLabsStore.KEY_ROOTHIDE,
-                "Root Hiding (Smali v2.2)",
-                "Hide root packages, debug/ADB settings & verified-boot props",
-                true, true);
+        addActionRow(ctx, cardSpoof,
+                "Spoof / Restart Photos & Games",
+                "Force-stop Google Photos and spoofed games to apply changes",
+                "Restart",
+                () -> runAsync(() -> {
+                    Context c = getContext();
+                    if (c == null) return;
+                    SusLabsStore.forceStopPackage(c, SusLabsStore.PKG_PHOTOS);
+                    SusLabsStore.forceStopPackages(c, SusLabsStore.GAME_PACKAGES);
+                    postToast("Photos & supported games restarted");
+                }));
 
-        // Section 2: System Server
-        addSectionTitle(ctx, root, "SYSTEM SERVER");
-        LinearLayout cardSys = addCardContainer(ctx, root);
+        // ── 3. SYSTEM / COREPATCH ──
+        addSectionHeader(ctx, root, "SYSTEM / COREPATCH", "Live System Server Hooks");
+        LinearLayout cardSys = addCard(ctx, root);
         addToggleRow(ctx, cardSys, SusLabsStore.KEY_FLAG_SECURE,
-                "Disable FLAG_SECURE",
-                "Allow screenshots & screen recording in protected apps",
+                "System / Disable FLAG_SECURE",
+                "Allow screenshots & screen recording in banking and private tabs",
                 true, false);
         addDivider(ctx, cardSys);
         addToggleRow(ctx, cardSys, SusLabsStore.KEY_COREPATCH,
-                "CorePatch & DSV",
-                "Bypass signature checks, downgrades & system app verification",
+                "System / CorePatch & DSV",
+                "Bypass APK signature checks, downgrades & system app verification",
                 true, false);
         addDivider(ctx, cardSys);
         addToggleRow(ctx, cardSys, SusLabsStore.KEY_CN_NOTIF,
-                "CN Notification & Freezer Bypass",
-                "Allow FCM cold-start wakes and disable MIUI/HyperOS freezer",
+                "System / CN Notification Fix",
+                "Allow FCM cold-start wakes & bypass MIUI/HyperOS background freezer",
                 true, false);
 
-        // Section 3: Quick Actions
-        addSectionTitle(ctx, root, "QUICK ACTIONS");
-        LinearLayout cardAct = addCardContainer(ctx, root);
-        LinearLayout btnRow = new LinearLayout(ctx);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        btnRow.setPadding(dp(ctx, 12), dp(ctx, 12), dp(ctx, 12), dp(ctx, 12));
-        cardAct.addView(btnRow);
-
-        Button btnPhotos = makeActionButton(ctx, "Restart Photos");
-        btnPhotos.setOnClickListener(v -> runAsync(() -> {
-            Context c = getContext();
-            boolean ok = c != null && SusLabsStore.forceStopPackage(c, SusLabsStore.PKG_PHOTOS);
-            postToast(ok ? "Google Photos restarted" : "Restart Photos manually to apply");
-        }));
-        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp1.rightMargin = dp(ctx, 8);
-        btnRow.addView(btnPhotos, lp1);
-
-        Button btnKeepAlive = makeActionButton(ctx, "Apply CN Keep-Alive");
-        btnKeepAlive.setOnClickListener(v -> runAsync(() -> {
-            Context c = getContext();
-            boolean ok = c != null && SusLabsStore.applyCnKeepAlive(c);
-            postToast(ok ? "CN Keep-Alive & FCM whitelist applied" : "Updated MILLET whitelist");
-        }));
-        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        btnRow.addView(btnKeepAlive, lp2);
+        // ── 4. UTILITIES / TOOLS ──
+        addSectionHeader(ctx, root, "UTILITIES / TOOLS", "Quick System Actions");
+        LinearLayout cardTools = addCard(ctx, root);
+        addActionRow(ctx, cardTools,
+                "Tools / Apply CN Keep-Alive",
+                "Whitelist GMS/FCM in MILLET, Greezer & AppOps",
+                "Run",
+                () -> runAsync(() -> {
+                    Context c = getContext();
+                    boolean ok = c != null && SusLabsStore.applyCnKeepAlive(c);
+                    postToast(ok ? "CN Keep-Alive & FCM whitelist applied" : "Updated MILLET whitelist");
+                }));
+        addDivider(ctx, cardTools);
+        addActionRow(ctx, cardTools,
+                "Tools / Restart SystemUI",
+                "Reload status bar & lockscreen without a full reboot",
+                "Reload",
+                () -> runAsync(() -> {
+                    boolean ok = SusLabsStore.restartSystemUi();
+                    if (!ok) postToast("su required to restart SystemUI");
+                }));
+        addDivider(ctx, cardTools);
+        addActionRow(ctx, cardTools,
+                "Tools / Reset All Toggles",
+                "Restore all Sus Labs switches to default ON state",
+                "Reset",
+                () -> runAsync(() -> {
+                    Context c = getContext();
+                    boolean ok = c != null && SusLabsStore.resetAllDefaults(c);
+                    refreshAllStates();
+                    postToast(ok ? "All toggles restored to ON" : "Reset failed");
+                }));
 
         statusFooter = new TextView(ctx);
-        statusFooter.setText("Storage: Settings.Global (native system UID)");
+        statusFooter.setText("Storage: Settings.Global  •  Changes apply live");
         statusFooter.setTextSize(11.5f);
         statusFooter.setTextColor(colTextMute);
         statusFooter.setGravity(Gravity.CENTER_HORIZONTAL);
-        statusFooter.setPadding(0, dp(ctx, 14), 0, 0);
+        statusFooter.setPadding(0, dp(ctx, 16), 0, 0);
         root.addView(statusFooter);
 
         return scroll;
     }
 
-    private void addSectionTitle(Context ctx, LinearLayout parent, String label) {
-        TextView tv = new TextView(ctx);
-        tv.setText(label);
-        tv.setTextSize(11f);
-        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tv.setLetterSpacing(0.08f);
-        tv.setTextColor(colTextMute);
-        tv.setPadding(dp(ctx, 6), dp(ctx, 10), dp(ctx, 6), dp(ctx, 6));
-        parent.addView(tv);
+    private void addSectionHeader(Context ctx, LinearLayout parent, String title, String hint) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(ctx, 6), dp(ctx, 12), dp(ctx, 6), dp(ctx, 6));
+
+        TextView tvTitle = new TextView(ctx);
+        tvTitle.setText(title);
+        tvTitle.setTextSize(11.5f);
+        tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvTitle.setLetterSpacing(0.06f);
+        tvTitle.setTextColor(colAccent);
+        row.addView(tvTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tvHint = new TextView(ctx);
+        tvHint.setText(hint);
+        tvHint.setTextSize(11f);
+        tvHint.setTextColor(colTextMute);
+        row.addView(tvHint);
+
+        parent.addView(row);
     }
 
-    private LinearLayout addCardContainer(Context ctx, LinearLayout parent) {
+    private LinearLayout addCard(Context ctx, LinearLayout parent) {
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(roundedBox(ctx, colSurface, colBorder, 14));
+        card.setBackground(roundedBox(ctx, colSurface, colBorder, 18));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(ctx, 6);
+        lp.bottomMargin = dp(ctx, 4);
         parent.addView(card, lp);
         return card;
     }
 
     private void addDivider(Context ctx, LinearLayout card) {
         View div = new View(ctx);
-        div.setBackgroundColor(colBorder);
+        div.setBackgroundColor(colDivider);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
         lp.leftMargin = dp(ctx, 16);
         lp.rightMargin = dp(ctx, 16);
@@ -258,7 +361,8 @@ public class SusLabsFragment extends Fragment {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(ctx, 16), dp(ctx, 13), dp(ctx, 14), dp(ctx, 13));
+        row.setBackground(rippleBox(ctx, Color.TRANSPARENT, 0, 14));
+        row.setPadding(dp(ctx, 16), dp(ctx, 14), dp(ctx, 14), dp(ctx, 14));
 
         LinearLayout textCol = new LinearLayout(ctx);
         textCol.setOrientation(LinearLayout.VERTICAL);
@@ -299,7 +403,7 @@ public class SusLabsFragment extends Fragment {
                     }
                 }
                 postStatus(ok
-                        ? (title + ": " + (isChecked ? "ON" : "OFF"))
+                        ? (title + " -> " + (isChecked ? "ON" : "OFF"))
                         : ("Write failed for " + key));
             });
         });
@@ -308,15 +412,54 @@ public class SusLabsFragment extends Fragment {
         card.addView(row);
     }
 
-    private Button makeActionButton(Context ctx, String label) {
-        Button b = new Button(ctx);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextSize(12.5f);
-        b.setTextColor(colTextMain);
-        b.setBackground(roundedBox(ctx, colInset, colBorder, 10));
-        b.setPadding(dp(ctx, 10), dp(ctx, 9), dp(ctx, 10), dp(ctx, 9));
-        return b;
+    private void addActionRow(Context ctx, LinearLayout card, String title, String summary,
+                              String pillText, final Runnable onClick) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(rippleBox(ctx, Color.TRANSPARENT, 0, 14));
+        row.setPadding(dp(ctx, 16), dp(ctx, 13), dp(ctx, 14), dp(ctx, 13));
+
+        LinearLayout textCol = new LinearLayout(ctx);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tLp.rightMargin = dp(ctx, 12);
+        row.addView(textCol, tLp);
+
+        TextView tvTitle = new TextView(ctx);
+        tvTitle.setText(title);
+        tvTitle.setTextSize(14f);
+        tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvTitle.setTextColor(colTextMain);
+        textCol.addView(tvTitle);
+
+        TextView tvSub = new TextView(ctx);
+        tvSub.setText(summary);
+        tvSub.setTextSize(12f);
+        tvSub.setTextColor(colTextSub);
+        tvSub.setPadding(0, dp(ctx, 2), 0, 0);
+        textCol.addView(tvSub);
+
+        TextView pill = new TextView(ctx);
+        pill.setText(pillText);
+        pill.setTextSize(12f);
+        pill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        pill.setTextColor(colBadgeText);
+        pill.setBackground(roundedBox(ctx, colAccentSoft, 0, 99));
+        pill.setPadding(dp(ctx, 12), dp(ctx, 6), dp(ctx, 12), dp(ctx, 6));
+        row.addView(pill);
+
+        row.setOnClickListener(v -> onClick.run());
+        card.addView(row);
+    }
+
+    private void refreshIntegrityPill() {
+        final String summary = SusLabsStore.getIntegritySummary();
+        Activity act = getActivity();
+        if (act == null) return;
+        act.runOnUiThread(() -> {
+            if (integrityPill != null) integrityPill.setText(summary);
+        });
     }
 
     private void refreshAllStates() {
@@ -327,6 +470,7 @@ public class SusLabsFragment extends Fragment {
             for (String key : SusLabsStore.ALL_KEYS) {
                 vals.put(key, SusLabsStore.getFlag(c, key, true));
             }
+            final String summary = SusLabsStore.getIntegritySummary();
             Activity act = getActivity();
             if (act == null) return;
             act.runOnUiThread(() -> {
@@ -336,6 +480,7 @@ public class SusLabsFragment extends Fragment {
                     if (sw != null) sw.setChecked(Boolean.TRUE.equals(e.getValue()));
                 }
                 suppressListeners = false;
+                if (integrityPill != null) integrityPill.setText(summary);
             });
         });
     }
