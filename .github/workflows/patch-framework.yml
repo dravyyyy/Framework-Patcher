@@ -1,16 +1,17 @@
-name: CorePatch Studio Smali & Settings.apk Engine
+name: CorePatch Studio — Unified Patcher & Sus Labs Builder
 
 on:
   workflow_dispatch:
     inputs:
       framework_url:
-        description: 'Direct URL, gh-release://<asset>, or gh-release-parts://<asset>'
-        required: true
+        description: 'framework.jar URL (or Studio gh-release*:// staged asset; optional in multi-file mode)'
+        required: false
+        default: ''
         type: string
       kit:
         description: 'Smali / Sus Labs Kit'
-        required: true
-        default: 'gphotos_120fps'
+        required: false
+        default: 'gphotos_120fps+root_hide'
         type: choice
         options:
           - gphotos
@@ -22,15 +23,30 @@ on:
           - suslabs_services
           - suslabs_miui_services
       api_level:
-        description: 'Target Android API Level'
-        required: true
+        description: 'Target Android API (31=A12/MIUI13, 33=A13, 34=A14, 35=A15, 36=A16, 37=A17/HyperOS4)'
+        required: false
         default: '37'
+        type: string
+      settings_apk_url:
+        description: '[Batch ROM Mode] Direct HTTPS URL to Settings.apk (optional)'
+        required: false
+        default: ''
+        type: string
+      services_url:
+        description: '[Batch ROM Mode] Direct HTTPS URL to services.jar (optional)'
+        required: false
+        default: ''
+        type: string
+      miui_services_url:
+        description: '[Batch ROM Mode] Direct HTTPS URL to miui-services.jar (optional)'
+        required: false
+        default: ''
         type: string
 
 jobs:
-  inject:
+  patch:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: write
       actions: read
@@ -50,7 +66,43 @@ jobs:
           path: tools
           key: smali-3.0.10-apktool-2.10.0
 
-      - name: Download & verify input archive (JAR / APK)
+      - name: Resolve execution mode & Android version label
+        id: ctx
+        env:
+          FW_URL: ${{ inputs.framework_url }}
+          SETTINGS_URL: ${{ inputs.settings_apk_url }}
+          SVC_URL: ${{ inputs.services_url }}
+          MIUI_URL: ${{ inputs.miui_services_url }}
+          KIT: ${{ inputs.kit }}
+          API_LEVEL: ${{ inputs.api_level }}
+        run: |
+          python3 - << 'PYEOF'
+          import os, re
+          fw = (os.environ.get("FW_URL") or "").strip()
+          st = (os.environ.get("SETTINGS_URL") or "").strip()
+          sv = (os.environ.get("SVC_URL") or "").strip()
+          mi = (os.environ.get("MIUI_URL") or "").strip()
+          kit = (os.environ.get("KIT") or "gphotos_120fps+root_hide").strip()
+          api = (os.environ.get("API_LEVEL") or "37").strip()
+
+          # Single-target Studio mode when only framework_url is supplied (staged or direct)
+          run_mode = "studio" if (fw and not st and not sv and not mi) else "batch"
+          ver_map = {"37": "17", "36": "16", "35": "15", "34": "14", "33": "13", "31": "12"}
+          android_ver = ver_map.get(api, api)
+          kit_slug = re.sub(r"[^a-zA-Z0-9._-]", "_", kit)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fout:
+              fout.write(f"run_mode={run_mode}\n")
+              fout.write(f"android_ver={android_ver}\n")
+              fout.write(f"kit_slug={kit_slug}\n")
+          print(f"Resolved mode={run_mode}, kit={kit}, api={api} (Android {android_ver})")
+          PYEOF
+
+      # =====================================================================
+      # MODE A: CorePatch Studio Single-Target Engine (Chunked Staging + Live)
+      # =====================================================================
+      - name: "[Studio] Download & verify input archive (JAR / APK)"
+        if: steps.ctx.outputs.run_mode == 'studio'
         env:
           FW_URL: ${{ inputs.framework_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -175,8 +227,9 @@ jobs:
           PYEOF
           ls -lh work/input_archive.bin
 
-      - name: Patch Archive (Framework / Services / MIUI-Services / Settings.apk)
-        id: patch
+      - name: "[Studio] Patch single target (Framework / Services / MIUI-Services / Settings.apk)"
+        id: studio_patch
+        if: steps.ctx.outputs.run_mode == 'studio'
         env:
           KIT: ${{ inputs.kit }}
           API_LEVEL: ${{ inputs.api_level }}
@@ -221,11 +274,11 @@ jobs:
           fi
           ls -lh work/out/
 
-      - name: Upload Staged Output Parts (3.5MB Each for Vercel-Safe Fetch)
-        if: startsWith(inputs.framework_url, 'gh-release')
+      - name: "[Studio] Upload staged output parts (3.5MB chunks for Vercel)"
+        if: steps.ctx.outputs.run_mode == 'studio' && startsWith(inputs.framework_url, 'gh-release')
         env:
           FW_URL: ${{ inputs.framework_url }}
-          OUT_FILE: ${{ steps.patch.outputs.out_file }}
+          OUT_FILE: ${{ steps.studio_patch.outputs.out_file }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
         run: |
@@ -308,20 +361,122 @@ jobs:
           print(f"Uploaded {total_parts} staged output part(s) for {out_asset} ({len(data)/(1024*1024):.2f} MB total).")
           PYEOF
 
-      - name: Resolve Android Version Label
-        id: ver
-        env:
-          API_LEVEL: ${{ inputs.api_level }}
-          KIT: ${{ inputs.kit }}
-        run: |
-          ANDROID_VER=$(python3 -c 'import os; m={"37":"17","36":"16","35":"15","34":"14","33":"13","31":"12"}; print(m.get(os.environ.get("API_LEVEL","37").strip(), os.environ.get("API_LEVEL","37").strip()))')
-          KIT_SLUG=$(python3 -c 'import os, re; print(re.sub(r"[^a-zA-Z0-9._-]", "_", os.environ.get("KIT","gphotos_120fps").strip()))')
-          echo "android_ver=$ANDROID_VER" >> "$GITHUB_OUTPUT"
-          echo "kit_slug=$KIT_SLUG" >> "$GITHUB_OUTPUT"
-
-      - name: Upload Patched Output Artifact
+      - name: "[Studio] Upload patched output artifact"
+        if: steps.ctx.outputs.run_mode == 'studio'
         uses: actions/upload-artifact@v4
         with:
-          name: patched-${{ steps.ver.outputs.kit_slug }}-Android${{ steps.ver.outputs.android_ver }}
-          path: ${{ steps.patch.outputs.out_file }}
+          name: patched-${{ steps.ctx.outputs.kit_slug }}-Android${{ steps.ctx.outputs.android_ver }}
+          path: ${{ steps.studio_patch.outputs.out_file }}
           retention-days: 7
+
+      # =====================================================================
+      # MODE B: Manual Batch ROM & Sus Labs Module Builder
+      # =====================================================================
+      - name: "[Batch] Compile Sus Labs DEX & patch all provided ROM files"
+        if: steps.ctx.outputs.run_mode == 'batch'
+        env:
+          SETTINGS_URL: ${{ inputs.settings_apk_url }}
+          FW_URL: ${{ inputs.framework_url }}
+          SVC_URL: ${{ inputs.services_url }}
+          MIUI_URL: ${{ inputs.miui_services_url }}
+          FW_KIT: ${{ inputs.kit }}
+          API_LVL: ${{ inputs.api_level }}
+          SMALI_XMX: 1536m
+        run: |
+          set -e
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          ANDROID_JAR=$(ls -v "$SDK_ROOT"/platforms/android-*/android.jar | tail -n 1)
+          BUILD_TOOLS=$(ls -dv "$SDK_ROOT"/build-tools/* | tail -n 1)
+
+          mkdir -p work/classes work/dex work/mod/system/framework work/mod/system/system_ext/priv-app/Settings work/batch_out/rom_files work/batch_out/manual_mt_manager
+
+          javac --release 11 -cp "$ANDROID_JAR" -d work/classes \
+            suslabs-settings/src/com/android/settings/suslabs/SusLabsStore.java \
+            suslabs-settings/src/com/android/settings/suslabs/SusLabsActivity.java
+          "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --output work/dex \
+            work/classes/com/android/settings/suslabs/*.class
+          cp work/dex/classes.dex work/batch_out/manual_mt_manager/suslabs_classes.dex
+
+          normalize_url() {
+            U="$1"
+            U="${U/pixeldrain.com\/u\//pixeldrain.com\/api\/file\/}"
+            if [[ "$U" == *"github.com/"*"/blob/"* ]]; then
+              U="${U/github.com\//raw.githubusercontent.com\/}"
+              U="${U/\/blob\//\/}"
+            fi
+            echo "$U"
+          }
+
+          case "$FW_KIT" in
+            gphotos|gphotos_120fps|root_hide|gphotos+root_hide|gphotos_120fps+root_hide)
+              EFFECTIVE_FW_KIT="$FW_KIT" ;;
+            *)
+              EFFECTIVE_FW_KIT="gphotos_120fps+root_hide" ;;
+          esac
+
+          if [ -n "$FW_URL" ]; then
+            curl -fL --retry 3 "$(normalize_url "$FW_URL")" -o work/framework.jar
+            python3 server.py --inject work/framework.jar work/batch_out/rom_files/framework.jar --kit "$EFFECTIVE_FW_KIT" --api "$API_LVL"
+            cp work/batch_out/rom_files/framework.jar work/mod/system/framework/framework.jar
+          fi
+
+          if [ -n "$SVC_URL" ]; then
+            curl -fL --retry 3 "$(normalize_url "$SVC_URL")" -o work/services.jar
+            python3 server.py --patch-services work/services.jar work/batch_out/rom_files/services.jar --api "$API_LVL"
+            cp work/batch_out/rom_files/services.jar work/mod/system/framework/services.jar
+          fi
+
+          if [ -n "$MIUI_URL" ]; then
+            curl -fL --retry 3 "$(normalize_url "$MIUI_URL")" -o work/miui-services.jar
+            python3 server.py --patch-miui-services work/miui-services.jar work/batch_out/rom_files/miui-services.jar --api "$API_LVL"
+            cp work/batch_out/rom_files/miui-services.jar work/mod/system/framework/miui-services.jar
+          fi
+
+          if [ -n "$SETTINGS_URL" ]; then
+            curl -fL --retry 3 "$(normalize_url "$SETTINGS_URL")" -o work/Settings.apk
+            if python3 server.py --patch-settings work/Settings.apk work/Settings_unsigned.apk --dex work/batch_out/manual_mt_manager/suslabs_classes.dex; then
+              "$BUILD_TOOLS/zipalign" -p -f 4 work/Settings_unsigned.apk work/Settings_aligned.apk
+              keytool -genkeypair -v \
+                -keystore "$RUNNER_TEMP/suslabs_settings.jks" \
+                -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 10000 \
+                -storepass suslabs123 -keypass suslabs123 -alias suslabs \
+                -dname "CN=Sus Labs, OU=ROM, O=susdraven, C=IN"
+              "$BUILD_TOOLS/apksigner" sign \
+                --ks "$RUNNER_TEMP/suslabs_settings.jks" \
+                --ks-pass pass:suslabs123 --key-pass pass:suslabs123 --ks-key-alias suslabs \
+                --out work/batch_out/rom_files/Settings.apk work/Settings_aligned.apk
+              "$BUILD_TOOLS/apksigner" verify work/batch_out/rom_files/Settings.apk
+              cp work/batch_out/rom_files/Settings.apk work/mod/system/system_ext/priv-app/Settings/Settings.apk
+              touch work/mod/system/system_ext/priv-app/Settings/.replace
+            else
+              echo "::warning::apktool could not rebuild this Settings.apk automatically. Use manual_mt_manager/suslabs_classes.dex in MT Manager."
+              rmdir work/mod/system/system_ext/priv-app/Settings work/mod/system/system_ext/priv-app work/mod/system/system_ext 2>/dev/null || true
+            fi
+          else
+            rmdir work/mod/system/system_ext/priv-app/Settings work/mod/system/system_ext/priv-app work/mod/system/system_ext 2>/dev/null || true
+          fi
+
+          if [ -n "$(ls -A work/batch_out/rom_files 2>/dev/null)" ]; then
+            cat > work/mod/module.prop <<EOF
+          id=dsv_corepatch_module
+          name=Sus Labs Integrated (Settings + Framework)
+          version=v1.0
+          versionCode=10
+          author=susdraven
+          description=Sus Labs integrated natively into Settings.apk + toggle-aware framework/services/miui-services (API ${API_LVL}). Zero extra APK.
+          EOF
+            cp suslabs-settings/module-template/customize.sh work/mod/customize.sh
+            cp suslabs-settings/module-template/post-fs-data.sh work/mod/post-fs-data.sh
+            cp suslabs-settings/module-template/service.sh work/mod/service.sh
+            (cd work/mod && zip -r0 ../../work/batch_out/SusLabs_Integrated_API${API_LVL}_susdraven.zip .)
+          fi
+
+          ls -lh work/batch_out/ work/batch_out/rom_files/ work/batch_out/manual_mt_manager/
+
+      - name: "[Batch] Upload Sus Labs Integrated ROM artifact"
+        if: steps.ctx.outputs.run_mode == 'batch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SusLabs-Integrated-Android${{ steps.ctx.outputs.android_ver }}
+          path: work/batch_out/
+          retention-days: 30
