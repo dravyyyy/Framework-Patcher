@@ -1,4 +1,4 @@
-name: Patch framework.jar (Smali Injector)
+name: CorePatch Studio Smali & Settings.apk Engine
 
 on:
   workflow_dispatch:
@@ -8,9 +8,9 @@ on:
         required: true
         type: string
       kit:
-        description: 'Extras Smali Kit'
+        description: 'Smali / Sus Labs Kit'
         required: true
-        default: 'gphotos'
+        default: 'gphotos_120fps'
         type: choice
         options:
           - gphotos
@@ -18,6 +18,9 @@ on:
           - root_hide
           - gphotos+root_hide
           - gphotos_120fps+root_hide
+          - suslabs_settings
+          - suslabs_services
+          - suslabs_miui_services
       api_level:
         description: 'Target Android API Level'
         required: true
@@ -35,19 +38,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java 21
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: '17'
 
-      - name: Cache baksmali & smali 3.0.10
+      - name: Cache baksmali, smali & apktool
         uses: actions/cache@v4
         with:
           path: tools
-          key: smali-tools-3.0.10
+          key: smali-3.0.10-apktool-2.10.0
 
-      - name: Download & verify input framework.jar
+      - name: Download & verify input archive (JAR / APK)
         env:
           FW_URL: ${{ inputs.framework_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -59,7 +62,7 @@ jobs:
           from pathlib import Path
 
           raw = os.environ["FW_URL"].strip()
-          out_path = Path("work/input_framework.jar")
+          out_path = Path("work/input_archive.bin")
           repo = os.environ["REPO"]
           token = os.environ["GH_TOKEN"]
           api_hdr = {
@@ -167,23 +170,62 @@ jobs:
 
           b = out_path.read_bytes()
           if len(b) < 100 or b[:4] != bytes([0x50, 0x4B, 0x03, 0x04]):
-              raise SystemExit(f"ERROR: Downloaded file is not a valid ZIP/JAR archive (size={len(b)} bytes).")
-          print(f"Verified valid JAR archive ({len(b)/(1024*1024):.2f} MB).")
+              raise SystemExit(f"ERROR: Downloaded file is not a valid ZIP/JAR/APK archive (size={len(b)} bytes).")
+          print(f"Verified valid ZIP/JAR/APK archive ({len(b)/(1024*1024):.2f} MB).")
           PYEOF
-          ls -lh work/input_framework.jar
+          ls -lh work/input_archive.bin
 
-      - name: Inject Smali Kit & 4-Byte ZipAlign
+      - name: Patch Archive (Framework / Services / MIUI-Services / Settings.apk)
+        id: patch
         env:
           KIT: ${{ inputs.kit }}
           API_LEVEL: ${{ inputs.api_level }}
           SMALI_XMX: 1536m
         run: |
-          python3 server.py --inject work/input_framework.jar work/framework.jar --kit "$KIT" --api "$API_LEVEL"
+          set -e
+          mkdir -p work/out
+          if [ "$KIT" = "suslabs_settings" ]; then
+            SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+            ANDROID_JAR=$(ls -v "$SDK_ROOT"/platforms/android-*/android.jar | tail -n 1)
+            BUILD_TOOLS=$(ls -dv "$SDK_ROOT"/build-tools/* | tail -n 1)
+            mkdir -p work/classes work/dex
+            javac --release 11 -cp "$ANDROID_JAR" -d work/classes \
+              suslabs-settings/src/com/android/settings/suslabs/SusLabsStore.java \
+              suslabs-settings/src/com/android/settings/suslabs/SusLabsActivity.java
+            "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --output work/dex \
+              work/classes/com/android/settings/suslabs/*.class
+
+            cp work/input_archive.bin work/Settings.apk
+            python3 server.py --patch-settings work/Settings.apk work/Settings_unsigned.apk --dex work/dex/classes.dex
+            "$BUILD_TOOLS/zipalign" -p -f 4 work/Settings_unsigned.apk work/Settings_aligned.apk
+            keytool -genkeypair -v \
+              -keystore "$RUNNER_TEMP/suslabs_settings.jks" \
+              -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass suslabs123 -keypass suslabs123 -alias suslabs \
+              -dname "CN=Sus Labs, OU=ROM, O=susdraven, C=IN"
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks "$RUNNER_TEMP/suslabs_settings.jks" \
+              --ks-pass pass:suslabs123 --key-pass pass:suslabs123 --ks-key-alias suslabs \
+              --out work/out/Settings.apk work/Settings_aligned.apk
+            "$BUILD_TOOLS/apksigner" verify work/out/Settings.apk
+            echo "out_file=work/out/Settings.apk" >> "$GITHUB_OUTPUT"
+          elif [ "$KIT" = "suslabs_services" ]; then
+            python3 server.py --patch-services work/input_archive.bin work/out/services.jar --api "$API_LEVEL"
+            echo "out_file=work/out/services.jar" >> "$GITHUB_OUTPUT"
+          elif [ "$KIT" = "suslabs_miui_services" ]; then
+            python3 server.py --patch-miui-services work/input_archive.bin work/out/miui-services.jar --api "$API_LEVEL"
+            echo "out_file=work/out/miui-services.jar" >> "$GITHUB_OUTPUT"
+          else
+            python3 server.py --inject work/input_archive.bin work/out/framework.jar --kit "$KIT" --api "$API_LEVEL"
+            echo "out_file=work/out/framework.jar" >> "$GITHUB_OUTPUT"
+          fi
+          ls -lh work/out/
 
       - name: Upload Staged Output Parts (3.5MB Each for Vercel-Safe Fetch)
         if: startsWith(inputs.framework_url, 'gh-release')
         env:
           FW_URL: ${{ inputs.framework_url }}
+          OUT_FILE: ${{ steps.patch.outputs.out_file }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
         run: |
@@ -195,6 +237,7 @@ jobs:
           prefix = "gh-release-parts://" if raw.startswith("gh-release-parts://") else "gh-release://"
           in_asset = re.sub(r"[^a-zA-Z0-9._-]", "", raw[len(prefix):])
           out_asset = "out_" + (in_asset[3:] if in_asset.startswith("in_") else in_asset)
+          out_file = Path(os.environ["OUT_FILE"])
           repo = os.environ["REPO"]
           token = os.environ["GH_TOKEN"]
           api_hdr = {
@@ -229,7 +272,7 @@ jobs:
                   except Exception:
                       pass
 
-          data = Path("work/framework.jar").read_bytes()
+          data = out_file.read_bytes()
           chunk_sz = 3670016  # 3.5 MiB
           total_parts = (len(data) + chunk_sz - 1) // chunk_sz
           for idx in range(total_parts):
@@ -272,13 +315,13 @@ jobs:
           KIT: ${{ inputs.kit }}
         run: |
           ANDROID_VER=$(python3 -c 'import os; m={"37":"17","36":"16","35":"15","34":"14","33":"13","31":"12"}; print(m.get(os.environ.get("API_LEVEL","37").strip(), os.environ.get("API_LEVEL","37").strip()))')
-          KIT_SLUG=$(python3 -c 'import os, re; print(re.sub(r"[^a-zA-Z0-9._-]", "_", os.environ.get("KIT","gphotos").strip()))')
+          KIT_SLUG=$(python3 -c 'import os, re; print(re.sub(r"[^a-zA-Z0-9._-]", "_", os.environ.get("KIT","gphotos_120fps").strip()))')
           echo "android_ver=$ANDROID_VER" >> "$GITHUB_OUTPUT"
           echo "kit_slug=$KIT_SLUG" >> "$GITHUB_OUTPUT"
 
-      - name: Upload Patched framework.jar Artifact
+      - name: Upload Patched Output Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: patched-framework-${{ steps.ver.outputs.kit_slug }}-Android${{ steps.ver.outputs.android_ver }}
-          path: work/framework.jar
+          name: patched-${{ steps.ver.outputs.kit_slug }}-Android${{ steps.ver.outputs.android_ver }}
+          path: ${{ steps.patch.outputs.out_file }}
           retention-days: 7
