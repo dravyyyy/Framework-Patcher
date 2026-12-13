@@ -3736,7 +3736,18 @@
                 patchType: 'surgical_compare_sigs'
             },
 
-            // --- Direct Framework Smali Injectors (Android 12–17 Safe via Smali Engine) ---
+            // --- Direct Framework Smali Injectors & Universal Sus Labs (Android 12–17 Safe) ---
+            {
+                id: 'suslabs_settings',
+                title: 'Sus Labs',
+                badge: 'Universal',
+                sub: 'Universal toggle — auto-enables all Extras & integrates live switches into Settings.apk + system JARs',
+                targets: ['Settings.apk', 'framework.jar', 'services.jar', 'miui-services.jar'],
+                group: 'extras',
+                default: false,
+                isUniversal: true,
+                patchType: 'suslabs_integrated_kit'
+            },
             {
                 id: 'gphotos_120fps_smali',
                 title: 'Pixel Props + 120FPS',
@@ -3754,15 +3765,6 @@
                 group: 'extras',
                 default: false,
                 patchType: 'root_hiding_smali_kit'
-            },
-            {
-                id: 'suslabs_settings',
-                title: 'Sus Labs (Settings.apk)',
-                sub: 'Integrates live toggles natively inside Settings.apk + system JARs',
-                targets: ['Settings.apk', 'services.jar', 'miui-services.jar'],
-                group: 'extras',
-                default: false,
-                patchType: 'suslabs_integrated_kit'
             }
         ];
 
@@ -3855,6 +3857,7 @@
         CORE_PATCH_GROUPS.forEach(g => { coreGroupState[g.id] = !!g.defaultChecked; });
 
         const extraPatchState = {};
+        const susLabsAutoEnabledIds = new Set();
         PATCH_CATALOG.filter(p => p.group === 'extras').forEach(p => { extraPatchState[p.id] = !!p.default; });
 
         function isCoreGroupEnabled(groupId) {
@@ -4545,9 +4548,13 @@
             if (!el) return;
             const kit = resolveSelectedSmaliKit('');
             const wantSl = isExtraPatchEnabled('suslabs_settings');
+            if (wantSl && kit === 'gphotos_120fps+root_hide') {
+                el.innerHTML = 'Selected: <strong>Sus Labs Universal (All Extras + Settings.apk)</strong>';
+                return;
+            }
             const parts = [];
-            if (kit) parts.push(formatSmaliKitLabel(kit));
             if (wantSl) parts.push('Sus Labs (Settings.apk)');
+            if (kit) parts.push(formatSmaliKitLabel(kit));
             if (parts.length === 0) {
                 el.textContent = 'Auto-runs with Build when an Extra is enabled';
             } else {
@@ -4588,8 +4595,37 @@
             setCategoryCollapsed(el, willCollapse, true);
         }
 
+        function setSusLabsUniversal(enabled, silent = false) {
+            const apiNum = getSelectedApiNum();
+            const otherExtras = PATCH_CATALOG.filter(p => p.group === 'extras' && p.id !== 'suslabs_settings' && isPatchApplicable(p, apiNum));
+            extraPatchState['suslabs_settings'] = !!enabled;
+            if (enabled) {
+                otherExtras.forEach(p => {
+                    if (!isExtraPatchEnabled(p.id)) {
+                        susLabsAutoEnabledIds.add(p.id);
+                    }
+                    extraPatchState[p.id] = true;
+                });
+                if (!silent) showToast('Sus Labs Universal ON — all Extras enabled', 'ok');
+            } else {
+                otherExtras.forEach(p => {
+                    if (susLabsAutoEnabledIds.has(p.id)) {
+                        extraPatchState[p.id] = false;
+                    }
+                });
+                susLabsAutoEnabledIds.clear();
+            }
+            updatePatchCountBadge();
+        }
+
         function toggleExtraPatch(patchId) {
-            extraPatchState[patchId] = !isExtraPatchEnabled(patchId);
+            if (patchId === 'suslabs_settings') {
+                setSusLabsUniversal(!isExtraPatchEnabled('suslabs_settings'));
+                return;
+            }
+            const nextState = !isExtraPatchEnabled(patchId);
+            extraPatchState[patchId] = nextState;
+            susLabsAutoEnabledIds.delete(patchId);
             updatePatchCountBadge();
         }
 
@@ -4599,6 +4635,7 @@
             const items = PATCH_CATALOG.filter(p => p.group === catId && isPatchApplicable(p, apiNum));
             if (catId === 'extras') {
                 const anyChecked = items.some(p => isExtraPatchEnabled(p.id));
+                susLabsAutoEnabledIds.clear();
                 items.forEach(p => {
                     extraPatchState[p.id] = !anyChecked;
                 });
@@ -4647,7 +4684,7 @@
                                                 <span class="extras-tile-icon" aria-hidden="true">${extrasIconMap[p.id] || ICONS.sliders}</span>
                                                 <span class="extras-tile-body">
                                                     <span class="extras-tile-top">
-                                                        <span class="extras-tile-title">${escapeHtml(p.title)}</span>
+                                                        <span class="extras-tile-title">${escapeHtml(p.title)}${p.badge ? `<span class="extras-eyebrow">${escapeHtml(p.badge)}</span>` : ''}</span>
                                                         <span class="extras-switch" aria-hidden="true"><span class="extras-switch-thumb"></span></span>
                                                     </span>
                                                     <span class="extras-tile-sub">${escapeHtml(p.sub)}</span>
@@ -6000,8 +6037,7 @@
 
             upsertLoadedFile(name, arrayBuffer, kind);
             if (kind === 'apk' && name.toLowerCase().includes('settings') && !isExtraPatchEnabled('suslabs_settings')) {
-                extraPatchState['suslabs_settings'] = true;
-                updatePatchCountBadge();
+                setSusLabsUniversal(true, true);
             }
             return true;
         }
