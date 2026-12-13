@@ -150,7 +150,7 @@ public class SusLabsActivity extends Activity {
         titleCol.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("Settings Integrated \u2022 Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");
+        sub.setText("Additional Settings Integrated \u2022 Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");
         sub.setTextColor(colTextMute);
         sub.setTextSize(12f);
         titleCol.addView(sub);
