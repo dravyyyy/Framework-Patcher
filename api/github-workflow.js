@@ -149,7 +149,7 @@ async function pruneStaleStagingAssets(cfg, assets) {
   const cutoff = Date.now() - STALE_ASSET_MS;
   const stale = assets.filter(a => {
     if (!a || !a.id || typeof a.name !== 'string') return false;
-    if (!/^(in|out)_fw_/.test(a.name)) return false;
+    if (!/^(in|out)_(fw|settings|svc|miui)_/.test(a.name)) return false;
     const ts = new Date(a.updated_at || a.created_at || 0).getTime();
     return ts > 0 && ts < cutoff;
   });
@@ -504,8 +504,8 @@ module.exports = async (req, res) => {
       const frameworkUrl = useStaged
         ? (stagedChunked ? `gh-release-parts://${stagedAsset}` : `gh-release://${stagedAsset}`)
         : normalizeUrl(body.framework_url);
-      const validKits = new Set(['gphotos', 'gphotos_120fps', 'root_hide', 'gphotos+root_hide', 'gphotos_120fps+root_hide']);
-      const kit = validKits.has(String(body.kit || '').trim()) ? String(body.kit).trim() : 'gphotos';
+      const validKits = new Set(['gphotos', 'gphotos_120fps', 'root_hide', 'gphotos+root_hide', 'gphotos_120fps+root_hide', 'suslabs_settings', 'suslabs_services', 'suslabs_miui_services']);
+      const kit = validKits.has(String(body.kit || '').trim()) ? String(body.kit).trim() : 'gphotos_120fps';
       const apiLevel = String(body.api_level || '37').replace(/[^0-9]/g, '') || '37';
 
       if (!frameworkUrl || (!useStaged && !/^https?:\/\//i.test(frameworkUrl))) {
