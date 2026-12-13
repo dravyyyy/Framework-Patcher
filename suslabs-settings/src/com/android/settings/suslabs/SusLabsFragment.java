@@ -28,17 +28,32 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Sus Labs v2.4 — Redesigned Native MIUI / HyperOS Settings Fragment.
- * Clean card-based layout with Integrity / Spoof / System / Utilities sections,
- * live property status pills, and zero XML/ARSC/Manifest dependencies.
+ * Sus Labs v2.6 — Full Native MIUI / HyperOS Settings Suite.
+ * Sections: Integrity | Spoof | Performance | Display | Network & Privacy | System | Utilities & Power.
+ * Zero XML/ARSC/Manifest dependencies.
  */
 public class SusLabsFragment extends Fragment {
 
     private ExecutorService executor;
     private final Map<String, Switch> switchMap = new LinkedHashMap<>();
+
+    private Switch swPerfMode;
+    private Switch swFastAnim;
+    private Switch swPhantomOff;
+    private Switch swMiuiOptOff;
+    private Switch swWindowBlur;
+    private Switch swFpsOverlay;
+    private Switch swDisableHwOverlays;
+    private Switch swAdGuardDns;
+    private Switch swMiuiAdsOff;
+
+    private TextView refreshRatePill;
     private TextView integrityPill;
     private TextView statusFooter;
     private boolean suppressListeners = false;
+    private int currentHz = 0;
+    private String pendingRebootMode = null;
+    private long pendingRebootTs = 0L;
 
     private int colBg;
     private int colSurface;
@@ -174,7 +189,7 @@ public class SusLabsFragment extends Fragment {
         heroTop.addView(heroTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView verPill = new TextView(ctx);
-        verPill.setText("API " + Build.VERSION.SDK_INT + "  •  v2.4");
+        verPill.setText("API " + Build.VERSION.SDK_INT + "  •  v2.6");
         verPill.setTextSize(11f);
         verPill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         verPill.setTextColor(colBadgeText);
@@ -190,16 +205,20 @@ public class SusLabsFragment extends Fragment {
         hero.addView(heroSub);
 
         integrityPill = new TextView(ctx);
-        integrityPill.setText("Checking verified boot & props...");
-        integrityPill.setTextSize(11.5f);
+        integrityPill.setText("Checking verified boot & SELinux...");
+        integrityPill.setTextSize(11f);
         integrityPill.setTypeface(Typeface.MONOSPACE);
         integrityPill.setTextColor(colTextSub);
         integrityPill.setBackground(roundedBox(ctx, colInset, colBorder, 10));
         integrityPill.setPadding(dp(ctx, 11), dp(ctx, 7), dp(ctx, 11), dp(ctx, 7));
+        integrityPill.setOnClickListener(v -> runAsync(() -> {
+            refreshIntegrityPill();
+            postToast("Status refreshed");
+        }));
         hero.addView(integrityPill);
 
-        // ── 1. INTEGRITY / ROOT HIDING ──
-        addSectionHeader(ctx, root, "INTEGRITY / ROOT HIDING", "Stealth & Boot Props");
+        // ── 1. INTEGRITY ──
+        addSectionHeader(ctx, root, "INTEGRITY", "Root Hide & Attestation");
         LinearLayout cardIntegrity = addCard(ctx, root);
         addToggleRow(ctx, cardIntegrity, SusLabsStore.KEY_ROOTHIDE,
                 "Integrity / Root Hiding",
@@ -217,17 +236,22 @@ public class SusLabsFragment extends Fragment {
                 }));
         addDivider(ctx, cardIntegrity);
         addActionRow(ctx, cardIntegrity,
-                "Integrity / Restart Play Services",
-                "Force-stop GMS, GSF & Play Store to refresh integrity verdicts",
-                "Restart",
+                "Integrity / Check Keybox & Tricky Store",
+                "Verify /data/adb/tricky_store keybox.xml and target count",
+                "Check",
+                () -> runAsync(() -> postToast(SusLabsStore.checkTrickyStoreStatus())));
+        addDivider(ctx, cardIntegrity);
+        addActionRow(ctx, cardIntegrity,
+                "Integrity / Refresh Play Integrity Cache",
+                "Clear Play Store & GMS DroidGuard cache (keeps logins) & restart",
+                "Refresh",
                 () -> runAsync(() -> {
-                    Context c = getContext();
-                    boolean ok = c != null && SusLabsStore.forceStopPackages(c, SusLabsStore.GMS_PACKAGES);
-                    postToast(ok ? "Play Services & Store restarted" : "Restart failed");
+                    boolean ok = SusLabsStore.clearPlayIntegrityCaches();
+                    postToast(ok ? "Play Integrity caches cleared & GMS restarted" : "su required");
                 }));
 
-        // ── 2. SPOOF / UNLOCK ──
-        addSectionHeader(ctx, root, "SPOOF / UNLOCK", "Device & App Spoofing");
+        // ── 2. SPOOF ──
+        addSectionHeader(ctx, root, "SPOOF", "Photos & Gaming Unlocks");
         LinearLayout cardSpoof = addCard(ctx, root);
         addToggleRow(ctx, cardSpoof, SusLabsStore.KEY_GPHOTOS,
                 "Spoof / Google Photos Unlimited",
@@ -251,7 +275,157 @@ public class SusLabsFragment extends Fragment {
                     postToast("Photos & supported games restarted");
                 }));
 
-        // ── 3. SYSTEM / COREPATCH ──
+        // ── 3. PERFORMANCE ──
+        addSectionHeader(ctx, root, "PERFORMANCE", "Speed, RAM & Background Procs");
+        LinearLayout cardPerf = addCard(ctx, root);
+        swPerfMode = addCustomToggleRow(ctx, cardPerf,
+                "Performance / High Performance Mode",
+                "Enable MIUI performance scheduling & reduce CPU throttling",
+                false,
+                (isChecked) -> runAsync(() -> {
+                    Context c = getContext();
+                    boolean ok = c != null && SusLabsStore.setPerformanceMode(c, isChecked);
+                    postStatus(ok ? ("Performance Mode -> " + (isChecked ? "ON" : "OFF")) : "Write failed");
+                }));
+        addDivider(ctx, cardPerf);
+        swFastAnim = addCustomToggleRow(ctx, cardPerf,
+                "Performance / Snappy 0.5x Animations",
+                "Set window, transition & animator scales to 0.5x for faster UI",
+                false,
+                (isChecked) -> runAsync(() -> {
+                    Context c = getContext();
+                    boolean ok = c != null && SusLabsStore.setFastAnimations(c, isChecked);
+                    postStatus(ok ? ("Animations -> " + (isChecked ? "0.5x" : "1.0x")) : "Animation scale write failed");
+                }));
+        addDivider(ctx, cardPerf);
+        swPhantomOff = addCustomToggleRow(ctx, cardPerf,
+                "Performance / Disable Phantom Process Killer",
+                "Prevents Android from killing Termux, GameHub & child processes",
+                false,
+                (isChecked) -> runAsync(() -> {
+                    Context c = getContext();
+                    boolean ok = c != null && SusLabsStore.setPhantomKillerDisabled(c, isChecked);
+                    postStatus(ok ? ("Phantom Process Killer -> " + (isChecked ? "OFF" : "ON")) : "Write failed");
+                }));
+        addDivider(ctx, cardPerf);
+        swMiuiOptOff = addCustomToggleRow(ctx, cardPerf,
+                "Performance / Disable MIUI Optimization",
+                "Helps install split APKs & reduces aggressive background killing",
+                false,
+                (isChecked) -> runAsync(() -> {
+                    Context c = getContext();
+                    boolean ok = c != null && SusLabsStore.setMiuiOptDisabled(c, isChecked);
+                    postStatus(ok ? ("MIUI Optimization -> " + (isChecked ? "OFF" : "ON")) : "Write failed");
+                }));
+        addDivider(ctx, cardPerf);
+        addActionRow(ctx, cardPerf,
+                "Performance / Drop RAM Page Caches",
+                "Flush kernel pagecache & reclaim free memory immediately",
+                "Flush",
+                () -> runAsync(() -> {
+                    boolean ok = SusLabsStore.dropRamCaches();
+                    postToast(ok ? "Kernel RAM caches dropped" : "su required");
+                }));
+        addDivider(ctx, cardPerf);
+        addActionRow(ctx, cardPerf,
+                "Performance / Run Background ART DexOpt",
+                "Trigger bg-dexopt-job to optimize installed app bytecode",
+                "Optimize",
+                () -> runAsync(() -> {
+                    boolean ok = SusLabsStore.triggerBgDexopt();
+                    postToast(ok ? "Background ART optimization started" : "su required");
+                }));
+
+        // ── 4. DISPLAY ──
+        addSectionHeader(ctx, root, "DISPLAY", "Refresh Rate, HWC & Blur");
+        LinearLayout cardDisplay = addCard(ctx, root);
+        refreshRatePill = addActionRow(ctx, cardDisplay,
+                "Display / Lock Refresh Rate",
+                "Cycle refresh rate lock (Auto / 120Hz / 144Hz / 60Hz)",
+                "Auto",
+                () -> runAsync(() -> {
+                    Context c = getContext();
+                    if (c == null) return;
+                    int nextHz = (currentHz == 0) ? 120 : (currentHz == 120 ? 144 : (currentHz == 144 ? 60 : 0));
+                    boolean ok = SusLabsStore.setRefreshRateHz(c, nextHz);
+                    if (ok) {
+                        currentHz = nextHz;
+                        final String lbl = (nextHz == 0) ? "Auto" : (nextHz + "Hz");
+                        Activity act = getActivity();
+                        if (act != null) {
+                            act.runOnUiThread(() -> {
+                                if (refreshRatePill != null) refreshRatePill.setText(lbl);
+                            });
+                        }
+                        postToast("Refresh rate set to " + lbl);
+                    } else {
+                        postToast("Failed to update refresh rate");
+                    }
+                }));
+        addDivider(ctx, cardDisplay);
+        swWindowBlur = addCustomToggleRow(ctx, cardDisplay,
+                "Display / Window Glass Blurs",
+                "Enable or disable system window-level cross-blur effects",
+                true,
+                (isChecked) -> runAsync(() -> {
+                    Context c = getContext();
+                    boolean ok = c != null && SusLabsStore.setWindowBlurEnabled(c, isChecked);
+                    postStatus(ok ? ("Window Blurs -> " + (isChecked ? "ON" : "OFF")) : "Write failed");
+                }));
+        addDivider(ctx, cardDisplay);
+        swFpsOverlay = addCustomToggleRow(ctx, cardDisplay,
+                "Display / Live Refresh Rate Overlay",
+                "Show real-time SurfaceFlinger Hz counter on screen",
+                false,
+                (isChecked) -> runAsync(() -> {
+                    boolean ok = SusLabsStore.setShowRefreshRateOverlay(isChecked);
+                    postStatus(ok ? ("Refresh Rate Overlay -> " + (isChecked ? "ON" : "OFF")) : "su required");
+                }));
+        addDivider(ctx, cardDisplay);
+        swDisableHwOverlays = addCustomToggleRow(ctx, cardDisplay,
+                "Display / Force GPU Compositing",
+                "Disable HWC overlays via SurfaceFlinger (resets on reboot)",
+                false,
+                (isChecked) -> runAsync(() -> {
+                    boolean ok = SusLabsStore.setDisableHwOverlays(isChecked);
+                    postStatus(ok ? ("GPU Compositing -> " + (isChecked ? "ON" : "OFF")) : "su required");
+                }));
+
+        // ── 5. NETWORK & PRIVACY ──
+        addSectionHeader(ctx, root, "NETWORK & PRIVACY", "Ad-Block, 5G & Telemetry");
+        LinearLayout cardNet = addCard(ctx, root);
+        swAdGuardDns = addCustomToggleRow(ctx, cardNet,
+                "Network / Private DNS (AdGuard)",
+                "Route DNS via dns.adguard-dns.com for system-wide ad blocking",
+                false,
+                (isChecked) -> runAsync(() -> {
+                    Context c = getContext();
+                    boolean ok = c != null && SusLabsStore.setAdGuardDns(c, isChecked);
+                    postStatus(ok ? ("AdGuard Private DNS -> " + (isChecked ? "ON" : "Auto")) : "DNS write failed");
+                }));
+        addDivider(ctx, cardNet);
+        swMiuiAdsOff = addCustomToggleRow(ctx, cardNet,
+                "Privacy / Disable MIUI System Ads & Logs",
+                "Turn off personalized ad flags and diagnostic log uploads",
+                false,
+                (isChecked) -> runAsync(() -> {
+                    Context c = getContext();
+                    boolean ok = c != null && SusLabsStore.setMiuiAdsDisabled(c, isChecked);
+                    postStatus(ok ? ("MIUI System Ads -> " + (isChecked ? "BLOCKED" : "DEFAULT")) : "Write failed");
+                }));
+        addDivider(ctx, cardNet);
+        addActionRow(ctx, cardNet,
+                "Network / Hidden 5G & Radio Info",
+                "Open *#*#4636#*#* phone testing & NR-only 5G lock menu",
+                "Open",
+                () -> {
+                    Context c = getContext();
+                    if (c == null || !SusLabsStore.openRadioInfo(c)) {
+                        postToast("RadioInfo activity not found on this ROM");
+                    }
+                });
+
+        // ── 6. SYSTEM / COREPATCH ──
         addSectionHeader(ctx, root, "SYSTEM / COREPATCH", "Live System Server Hooks");
         LinearLayout cardSys = addCard(ctx, root);
         addToggleRow(ctx, cardSys, SusLabsStore.KEY_FLAG_SECURE,
@@ -268,18 +442,27 @@ public class SusLabsFragment extends Fragment {
                 "System / CN Notification Fix",
                 "Allow FCM cold-start wakes & bypass MIUI/HyperOS background freezer",
                 true, false);
-
-        // ── 4. UTILITIES / TOOLS ──
-        addSectionHeader(ctx, root, "UTILITIES / TOOLS", "Quick System Actions");
-        LinearLayout cardTools = addCard(ctx, root);
-        addActionRow(ctx, cardTools,
-                "Tools / Apply CN Keep-Alive",
+        addDivider(ctx, cardSys);
+        addActionRow(ctx, cardSys,
+                "System / Apply CN Keep-Alive",
                 "Whitelist GMS/FCM in MILLET, Greezer & AppOps",
                 "Run",
                 () -> runAsync(() -> {
                     Context c = getContext();
                     boolean ok = c != null && SusLabsStore.applyCnKeepAlive(c);
                     postToast(ok ? "CN Keep-Alive & FCM whitelist applied" : "Updated MILLET whitelist");
+                }));
+
+        // ── 7. UTILITIES & POWER ──
+        addSectionHeader(ctx, root, "UTILITIES & POWER", "Maintenance & Reboot");
+        LinearLayout cardTools = addCard(ctx, root);
+        addActionRow(ctx, cardTools,
+                "Tools / Trim App Caches",
+                "Reclaim cached app storage cleanly via pm trim-caches",
+                "Clean",
+                () -> runAsync(() -> {
+                    boolean ok = SusLabsStore.trimCaches();
+                    postToast(ok ? "App caches trimmed" : "su required to trim caches");
                 }));
         addDivider(ctx, cardTools);
         addActionRow(ctx, cardTools,
@@ -292,8 +475,20 @@ public class SusLabsFragment extends Fragment {
                 }));
         addDivider(ctx, cardTools);
         addActionRow(ctx, cardTools,
-                "Tools / Reset All Toggles",
-                "Restore all Sus Labs switches to default ON state",
+                "Power / Reboot to Recovery",
+                "Tap twice within 4s to reboot into Recovery",
+                "Recovery",
+                () -> confirmAndReboot("recovery", "Recovery"));
+        addDivider(ctx, cardTools);
+        addActionRow(ctx, cardTools,
+                "Power / Reboot to Fastboot",
+                "Tap twice within 4s to reboot into Fastboot / Bootloader",
+                "Fastboot",
+                () -> confirmAndReboot("bootloader", "Fastboot"));
+        addDivider(ctx, cardTools);
+        addActionRow(ctx, cardTools,
+                "Tools / Reset All Sus Labs Toggles",
+                "Restore all core Sus Labs switches to default ON state",
                 "Reset",
                 () -> runAsync(() -> {
                     Context c = getContext();
@@ -303,7 +498,7 @@ public class SusLabsFragment extends Fragment {
                 }));
 
         statusFooter = new TextView(ctx);
-        statusFooter.setText("Storage: Settings.Global  •  Changes apply live");
+        statusFooter.setText("Sus Labs v2.6  •  Settings.Global + Native System Control");
         statusFooter.setTextSize(11.5f);
         statusFooter.setTextColor(colTextMute);
         statusFooter.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -313,17 +508,33 @@ public class SusLabsFragment extends Fragment {
         return scroll;
     }
 
+    private void confirmAndReboot(final String mode, final String label) {
+        long now = System.currentTimeMillis();
+        if (mode.equals(pendingRebootMode) && (now - pendingRebootTs) < 4000L) {
+            pendingRebootMode = null;
+            runAsync(() -> {
+                if (!SusLabsStore.rebootDevice(mode)) {
+                    postToast("su required to reboot to " + label);
+                }
+            });
+        } else {
+            pendingRebootMode = mode;
+            pendingRebootTs = now;
+            postToast("Tap again to reboot to " + label);
+        }
+    }
+
     private void addSectionHeader(Context ctx, LinearLayout parent, String title, String hint) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(ctx, 6), dp(ctx, 12), dp(ctx, 6), dp(ctx, 6));
+        row.setPadding(dp(ctx, 6), dp(ctx, 14), dp(ctx, 6), dp(ctx, 6));
 
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText(title);
         tvTitle.setTextSize(11.5f);
         tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvTitle.setLetterSpacing(0.06f);
+        tvTitle.setLetterSpacing(0.07f);
         tvTitle.setTextColor(colAccent);
         row.addView(tvTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -356,8 +567,12 @@ public class SusLabsFragment extends Fragment {
         card.addView(div, lp);
     }
 
-    private void addToggleRow(Context ctx, LinearLayout card, final String key, String title, String summary,
-                              boolean defaultVal, final boolean forceStopTarget) {
+    private interface ToggleCallback {
+        void onChanged(boolean isChecked);
+    }
+
+    private Switch addCustomToggleRow(Context ctx, LinearLayout card, String title, String summary,
+                                      boolean defaultVal, final ToggleCallback cb) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -391,29 +606,35 @@ public class SusLabsFragment extends Fragment {
         row.setOnClickListener(v -> sw.toggle());
         sw.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (suppressListeners) return;
-            runAsync(() -> {
-                Context c = getContext();
-                if (c == null) return;
-                boolean ok = SusLabsStore.setFlag(c, key, isChecked);
-                if (ok && forceStopTarget) {
-                    if (SusLabsStore.KEY_GPHOTOS.equals(key)) {
-                        SusLabsStore.forceStopPackage(c, SusLabsStore.PKG_PHOTOS);
-                    } else if (SusLabsStore.KEY_120FPS.equals(key)) {
-                        SusLabsStore.forceStopPackages(c, SusLabsStore.GAME_PACKAGES);
-                    }
-                }
-                postStatus(ok
-                        ? (title + " -> " + (isChecked ? "ON" : "OFF"))
-                        : ("Write failed for " + key));
-            });
+            cb.onChanged(isChecked);
         });
 
-        switchMap.put(key, sw);
         card.addView(row);
+        return sw;
     }
 
-    private void addActionRow(Context ctx, LinearLayout card, String title, String summary,
-                              String pillText, final Runnable onClick) {
+    private void addToggleRow(Context ctx, LinearLayout card, final String key, String title, String summary,
+                              boolean defaultVal, final boolean forceStopTarget) {
+        Switch sw = addCustomToggleRow(ctx, card, title, summary, defaultVal, (isChecked) -> runAsync(() -> {
+            Context c = getContext();
+            if (c == null) return;
+            boolean ok = SusLabsStore.setFlag(c, key, isChecked);
+            if (ok && forceStopTarget) {
+                if (SusLabsStore.KEY_GPHOTOS.equals(key)) {
+                    SusLabsStore.forceStopPackage(c, SusLabsStore.PKG_PHOTOS);
+                } else if (SusLabsStore.KEY_120FPS.equals(key)) {
+                    SusLabsStore.forceStopPackages(c, SusLabsStore.GAME_PACKAGES);
+                }
+            }
+            postStatus(ok
+                    ? (title + " -> " + (isChecked ? "ON" : "OFF"))
+                    : ("Write failed for " + key));
+        }));
+        switchMap.put(key, sw);
+    }
+
+    private TextView addActionRow(Context ctx, LinearLayout card, String title, String summary,
+                                  String pillText, final Runnable onClick) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -451,6 +672,7 @@ public class SusLabsFragment extends Fragment {
 
         row.setOnClickListener(v -> onClick.run());
         card.addView(row);
+        return pill;
     }
 
     private void refreshIntegrityPill() {
@@ -470,7 +692,16 @@ public class SusLabsFragment extends Fragment {
             for (String key : SusLabsStore.ALL_KEYS) {
                 vals.put(key, SusLabsStore.getFlag(c, key, true));
             }
+            final int hz = SusLabsStore.getRefreshRateHz(c);
+            final boolean perfMode = SusLabsStore.isPerformanceModeOn(c);
+            final boolean fastAnim = SusLabsStore.isFastAnimationsEnabled(c);
+            final boolean phantomOff = SusLabsStore.isPhantomKillerDisabled(c);
+            final boolean miuiOptOff = SusLabsStore.isMiuiOptDisabled(c);
+            final boolean blurOn = SusLabsStore.isWindowBlurEnabled(c);
+            final boolean adGuard = SusLabsStore.isAdGuardDnsEnabled(c);
+            final boolean adsOff = SusLabsStore.isMiuiAdsDisabled(c);
             final String summary = SusLabsStore.getIntegritySummary();
+
             Activity act = getActivity();
             if (act == null) return;
             act.runOnUiThread(() -> {
@@ -479,6 +710,17 @@ public class SusLabsFragment extends Fragment {
                     Switch sw = switchMap.get(e.getKey());
                     if (sw != null) sw.setChecked(Boolean.TRUE.equals(e.getValue()));
                 }
+                currentHz = hz;
+                if (refreshRatePill != null) {
+                    refreshRatePill.setText(hz == 0 ? "Auto" : (hz + "Hz"));
+                }
+                if (swPerfMode != null) swPerfMode.setChecked(perfMode);
+                if (swFastAnim != null) swFastAnim.setChecked(fastAnim);
+                if (swPhantomOff != null) swPhantomOff.setChecked(phantomOff);
+                if (swMiuiOptOff != null) swMiuiOptOff.setChecked(miuiOptOff);
+                if (swWindowBlur != null) swWindowBlur.setChecked(blurOn);
+                if (swAdGuardDns != null) swAdGuardDns.setChecked(adGuard);
+                if (swMiuiAdsOff != null) swMiuiAdsOff.setChecked(adsOff);
                 suppressListeners = false;
                 if (integrityPill != null) integrityPill.setText(summary);
             });
