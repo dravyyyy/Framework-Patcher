@@ -39,7 +39,8 @@ SMALI_URL = f"https://github.com/baksmali/smali/releases/download/{SMALI_VERSION
 HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "8080"))
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "250")) * 1024 * 1024
-SMALI_XMX = os.environ.get("SMALI_XMX", "1024m").strip() or "1024m"
+SMALI_XMX = os.environ.get("SMALI_XMX", "1536m").strip() or "1536m"
+DEX_MAX_WORKERS = max(1, min(4, int(os.environ.get("DEX_MAX_WORKERS", str(os.cpu_count() or 4)))))
 _TOOLS_LOCK = threading.Lock()
 
 INST_DESC = "Landroid/app/Instrumentation;"
@@ -2047,8 +2048,8 @@ def run_cmd(cmd: list[str]) -> str:
     return combined
 
 
-def assemble_smali_dir(smali_dir: Path, out_dex: Path, api_level: int) -> None:
-    """Assemble a smali directory to a single DEX file with verbose diagnostics."""
+def assemble_smali_dir(smali_dir: Path, out_dex: Path, api_level: int, jobs: int = 0) -> None:
+    """Assemble a smali directory to a single DEX file with tuned JVM & thread flags."""
     if out_dex.exists():
         out_dex.unlink()
 
@@ -2056,15 +2057,19 @@ def assemble_smali_dir(smali_dir: Path, out_dex: Path, api_level: int) -> None:
     if not smali_files:
         raise RuntimeError(f"No .smali files found in {smali_dir.name} (baksmali produced empty output).")
 
-    # Place options (--api, -o) BEFORE positional input directory for strict jcommander CLI parsing
+    j_threads = jobs if jobs > 0 else max(1, os.cpu_count() or 4)
     cmd = [
         "java",
+        "-Xms256m",
+        f"-Xmx{SMALI_XMX}",
+        "-XX:+UseParallelGC",
         "-XX:+TieredCompilation",
         "-XX:TieredStopAtLevel=1",
-        f"-Xmx{SMALI_XMX}",
         "-jar",
         str(SMALI_JAR),
         "a",
+        "-j",
+        str(j_threads),
         "--api",
         str(api_level),
         "-o",
@@ -2178,7 +2183,8 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
             dex_ver = dex_meta[dex_name][0]
             dex_api = max(DEX_VERSION_TO_API.get(dex_ver, compile_api), compile_api)
 
-            run_cmd(["java", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", f"-Xmx{SMALI_XMX}", "-jar", str(BAKSMALI_JAR), "d", "--api", str(dex_api), "-o", str(smali_out), str(dex_in)])
+            j_per_worker = max(1, (os.cpu_count() or 4) // max(1, min(DEX_MAX_WORKERS, len(dexes_to_patch))))
+            run_cmd(["java", "-Xms256m", f"-Xmx{SMALI_XMX}", "-XX:+UseParallelGC", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", "-jar", str(BAKSMALI_JAR), "d", "-j", str(j_per_worker), "--api", str(dex_api), "-o", str(smali_out), str(dex_in)])
 
             l_inst = 0
             l_rh_inst = 0
@@ -2263,12 +2269,12 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                 l_rhu_ip = True
 
             dex_rebuilt = tmp_dir / f"rebuilt_{dex_name}"
-            assemble_smali_dir(smali_out, dex_rebuilt, dex_api)
+            assemble_smali_dir(smali_out, dex_rebuilt, dex_api, jobs=j_per_worker)
             return dex_name, dex_rebuilt.read_bytes(), l_inst, l_rh_inst, l_feat, l_rh_pkg, l_rh_prop, l_rh_set, l_rh_dbg, l_ppu_ip, l_rhu_ip
 
         sorted_fw_dexes = sorted(dexes_to_patch, key=dex_sort_key)
         if len(sorted_fw_dexes) > 1:
-            with ThreadPoolExecutor(max_workers=min(2, len(sorted_fw_dexes))) as pool:
+            with ThreadPoolExecutor(max_workers=min(DEX_MAX_WORKERS, len(sorted_fw_dexes))) as pool:
                 fw_results = list(pool.map(_patch_one_fw_dex, sorted_fw_dexes))
         else:
             fw_results = [_patch_one_fw_dex(d) for d in sorted_fw_dexes]
@@ -2958,7 +2964,8 @@ def patch_system_jar_suslabs(jar_bytes: bytes, mode: str, requested_api: int) ->
             dex_in.write_bytes(entry_map[dname])
             smali_out = tmp_dir / f"smali_{dname}"
             d_api = max(DEX_VERSION_TO_API.get(dex_meta[dname][0], compile_api), compile_api)
-            run_cmd(["java", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", f"-Xmx{SMALI_XMX}", "-jar", str(BAKSMALI_JAR), "d", "--api", str(d_api), "-o", str(smali_out), str(dex_in)])
+            j_per_worker = max(1, (os.cpu_count() or 4) // max(1, min(DEX_MAX_WORKERS, len(dexes_to_patch))))
+            run_cmd(["java", "-Xms256m", f"-Xmx{SMALI_XMX}", "-XX:+UseParallelGC", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", "-jar", str(BAKSMALI_JAR), "d", "-j", str(j_per_worker), "--api", str(d_api), "-o", str(smali_out), str(dex_in)])
 
             local_counts = {"flag_secure": 0, "corepatch": 0, "cn_notif": 0}
             local_details: list[str] = []
@@ -2999,12 +3006,12 @@ def patch_system_jar_suslabs(jar_bytes: bytes, mode: str, requested_api: int) ->
                 local_flags_inplace = True
 
             dex_rebuilt = tmp_dir / f"rebuilt_{dname}"
-            assemble_smali_dir(smali_out, dex_rebuilt, d_api)
+            assemble_smali_dir(smali_out, dex_rebuilt, d_api, jobs=j_per_worker)
             return dname, dex_rebuilt.read_bytes(), local_counts, local_details, local_flags_inplace
 
         sorted_sys_dexes = sorted(dexes_to_patch, key=dex_sort_key)
         if len(sorted_sys_dexes) > 1:
-            with ThreadPoolExecutor(max_workers=min(2, len(sorted_sys_dexes))) as pool:
+            with ThreadPoolExecutor(max_workers=min(DEX_MAX_WORKERS, len(sorted_sys_dexes))) as pool:
                 sys_results = list(pool.map(_patch_one_sys_dex, sorted_sys_dexes))
         else:
             sys_results = [_patch_one_sys_dex(d) for d in sorted_sys_dexes]
@@ -3913,12 +3920,12 @@ class CorePatchHandler(BaseHTTPRequestHandler):
                         stub_dir.mkdir()
                         cls_dir.mkdir()
                         dex_dir.mkdir()
-                        stubs_root = BASE_DIR / "suslabs-settings" / "stubs" / "androidx" / "fragment" / "app"
+                        stubs_root = BASE_DIR / "suslabs-settings" / "stubs"
                         src_dir = BASE_DIR / "suslabs-settings" / "src" / "com" / "android" / "settings" / "suslabs"
-                        run_cmd([javac_bin, "--release", "11", "-cp", str(android_jar), "-d", str(stub_dir),
-                                 str(stubs_root / "FragmentActivity.java"), str(stubs_root / "Fragment.java")])
-                        run_cmd([javac_bin, "--release", "11", "-cp", f"{android_jar}{os.pathsep}{stub_dir}", "-d", str(cls_dir),
-                                 str(src_dir / "SusLabsStore.java"), str(src_dir / "SusLabsFragment.java")])
+                        stub_srcs = [str(p) for p in sorted(stubs_root.rglob("*.java"))]
+                        app_srcs = [str(p) for p in sorted(src_dir.glob("*.java")) if p.name != "SusLabsActivity.java"]
+                        run_cmd([javac_bin, "--release", "11", "-cp", str(android_jar), "-d", str(stub_dir)] + stub_srcs)
+                        run_cmd([javac_bin, "--release", "11", "-cp", f"{android_jar}{os.pathsep}{stub_dir}", "-d", str(cls_dir)] + app_srcs)
                         run_cmd([str(d8_bin), "--min-api", "31", "--lib", str(android_jar), "--lib", str(stub_dir), "--output", str(dex_dir)]
                                 + [str(p) for p in cls_dir.rglob("*.class")])
                         dex_use = dex_dir / "classes.dex"
