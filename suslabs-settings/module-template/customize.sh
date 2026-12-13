@@ -15,8 +15,19 @@ elif [ -f "$MODPATH/system/framework/miui-services.jar" ] && [ ! -f "/system/fra
   ui_print "Adjusted miui-services.jar -> /system/system_ext/framework/"
 fi
 
-# 2. Auto-align Settings.apk path (/system/priv-app/Settings vs /system/system_ext/priv-app/Settings)
-if [ -f "$MODPATH/system/priv-app/Settings/Settings.apk" ]; then
+# 2. Auto-align Settings.apk path (default /system/system_ext/priv-app/Settings for A12-A17)
+if [ -f "$MODPATH/system/system_ext/priv-app/Settings/Settings.apk" ]; then
+  if [ -f "/system/priv-app/Settings/Settings.apk" ] && [ ! -f "/system/system_ext/priv-app/Settings/Settings.apk" ] && [ ! -f "/system_ext/priv-app/Settings/Settings.apk" ]; then
+    mkdir -p "$MODPATH/system/priv-app/Settings"
+    mv -f "$MODPATH/system/system_ext/priv-app/Settings/Settings.apk" "$MODPATH/system/priv-app/Settings/Settings.apk"
+    touch "$MODPATH/system/priv-app/Settings/.replace"
+    rm -rf "$MODPATH/system/system_ext/priv-app/Settings" 2>/dev/null
+    ui_print "Adjusted Settings.apk -> /system/priv-app/Settings/"
+  else
+    touch "$MODPATH/system/system_ext/priv-app/Settings/.replace"
+    ui_print "Staged Settings.apk -> /system/system_ext/priv-app/Settings/"
+  fi
+elif [ -f "$MODPATH/system/priv-app/Settings/Settings.apk" ]; then
   if [ -f "/system/system_ext/priv-app/Settings/Settings.apk" ] || [ -f "/system_ext/priv-app/Settings/Settings.apk" ]; then
     mkdir -p "$MODPATH/system/system_ext/priv-app/Settings"
     mv -f "$MODPATH/system/priv-app/Settings/Settings.apk" "$MODPATH/system/system_ext/priv-app/Settings/Settings.apk"
@@ -33,8 +44,14 @@ set_perm_recursive "$MODPATH/system" 0 0 0755 0644
 
 whiteout_file() {
   SRC="$1"
-  DST="$MODPATH$1"
   [ -e "$SRC" ] || [ -L "$SRC" ] || return 0
+  case "$SRC" in
+    /system/*) DST="$MODPATH$SRC" ;;
+    /system_ext/*|/product/*) DST="$MODPATH/system$SRC" ;;
+    *) return 0 ;;
+  esac
+  APP_DIR=$(dirname "$(dirname "$(dirname "$DST")")")
+  [ -f "$APP_DIR/.replace" ] && return 0
   mkdir -p "$(dirname "$DST")"
   rm -f "$DST" 2>/dev/null
   if ! mknod "$DST" c 0 0 2>/dev/null; then
@@ -44,10 +61,32 @@ whiteout_file() {
 }
 
 if [ -f "$MODPATH/system/framework/framework.jar" ]; then
-  for F in /system/framework/boot-framework.vdex /system/framework/arm64/boot-framework.art /system/framework/arm64/boot-framework.oat /system/framework/arm64/boot-framework.vdex /system/framework/arm/boot-framework.art /system/framework/arm/boot-framework.oat /system/framework/arm/boot-framework.vdex; do
+  for F in \
+    /system/framework/boot-framework.vdex \
+    /system/framework/arm64/boot-framework.vdex \
+    /system/framework/arm/boot-framework.vdex \
+    /system/framework/arm64/boot-*.art \
+    /system/framework/arm64/boot-*.oat \
+    /system/framework/arm/boot-*.art \
+    /system/framework/arm/boot-*.oat; do
     whiteout_file "$F"
   done
-  ui_print "Disabled stale boot-framework.* ART image files."
+  ODEX_CNT=0
+  for F in \
+    /system/framework/oat/*/*.odex /system/framework/oat/*/*.art \
+    /system/priv-app/*/oat/*/*.odex /system/priv-app/*/oat/*/*.art \
+    /system/app/*/oat/*/*.odex /system/app/*/oat/*/*.art \
+    /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art \
+    /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \
+    /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \
+    /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \
+    /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art; do
+    if [ -e "$F" ] || [ -L "$F" ]; then
+      whiteout_file "$F"
+      ODEX_CNT=$((ODEX_CNT + 1))
+    fi
+  done
+  ui_print "Disabled stale boot-*.art/.oat & $ODEX_CNT prebuilt .odex/.art files (kept .vdex)."
 fi
 
 if [ -f "$MODPATH/system/framework/services.jar" ]; then
