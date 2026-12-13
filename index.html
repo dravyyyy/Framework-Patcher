@@ -7969,7 +7969,7 @@ LOG="$MODDIR/bootloop_guard.log"
         while IFS= read -r LINE; do
           case "$LINE" in
             PPid:*)
-              PPID_VAL=${LINE#PPid:}
+              PPID_VAL=\${LINE#PPid:}
               PPID_VAL=$(echo "$PPID_VAL" | tr -d ' \\t\\r')
               if [ "$PPID_VAL" = "1" ]; then
                 echo "$P"
@@ -8118,6 +8118,18 @@ elif [ -f "$MODPATH/system/system_ext/priv-app/Settings/Settings.apk" ] && [ -f 
   ui_print "Adjusted Settings.apk -> /system/priv-app/Settings/"
 fi
 
+# Preserve stock Settings native lib/ directory whenever .replace is used
+for SDIR in /system/system_ext/priv-app/Settings /system/priv-app/Settings; do
+  if [ -f "$MODPATH$SDIR/Settings.apk" ] && [ -f "$MODPATH$SDIR/.replace" ]; then
+    STOCK_LIB="$SDIR/lib"
+    [ ! -d "$STOCK_LIB" ] && [ "$SDIR" = "/system/system_ext/priv-app/Settings" ] && STOCK_LIB="/system_ext/priv-app/Settings/lib"
+    if [ -d "$STOCK_LIB" ] && [ ! -d "$MODPATH$SDIR/lib" ]; then
+      cp -a "$STOCK_LIB" "$MODPATH$SDIR/lib" 2>/dev/null
+      ui_print "Preserved stock Settings native lib/ directory."
+    fi
+  fi
+done
+
 set_perm_recursive $MODPATH/system 0 0 0755 0644
 
 # On odexed ROMs (e.g. MIUI 13 / A12), prebuilt system .odex/.art files (such as
@@ -8147,13 +8159,13 @@ whiteout_file() {
 if [ -f "$MODPATH/system/framework/framework.jar" ]; then
   # 1. Disable boot-framework.* (including vdex, since patched framework.jar has full DEX)
   #    and disable chained boot-*.art / boot-*.oat extensions in /system/framework
-  for F in \
-    /system/framework/boot-framework.vdex \
-    /system/framework/arm64/boot-framework.vdex \
-    /system/framework/arm/boot-framework.vdex \
-    /system/framework/arm64/boot-*.art \
-    /system/framework/arm64/boot-*.oat \
-    /system/framework/arm/boot-*.art \
+  for F in \\
+    /system/framework/boot-framework.vdex \\
+    /system/framework/arm64/boot-framework.vdex \\
+    /system/framework/arm/boot-framework.vdex \\
+    /system/framework/arm64/boot-*.art \\
+    /system/framework/arm64/boot-*.oat \\
+    /system/framework/arm/boot-*.art \\
     /system/framework/arm/boot-*.oat; do
     whiteout_file "$F"
   done
@@ -8161,14 +8173,14 @@ if [ -f "$MODPATH/system/framework/framework.jar" ]; then
   # 2. Disable stale prebuilt .odex / .art for system apps & jars (fixes SettingsProvider.odex SIGSEGV)
   #    while keeping untouched .vdex files intact for dex-stripped system APKs.
   ODEX_CNT=0
-  for F in \
-    /system/framework/oat/*/*.odex /system/framework/oat/*/*.art \
-    /system/priv-app/*/oat/*/*.odex /system/priv-app/*/oat/*/*.art \
-    /system/app/*/oat/*/*.odex /system/app/*/oat/*/*.art \
-    /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art \
-    /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \
-    /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \
-    /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \
+  for F in \\
+    /system/framework/oat/*/*.odex /system/framework/oat/*/*.art \\
+    /system/priv-app/*/oat/*/*.odex /system/priv-app/*/oat/*/*.art \\
+    /system/app/*/oat/*/*.odex /system/app/*/oat/*/*.art \\
+    /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art \\
+    /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \\
+    /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \\
+    /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \\
     /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art; do
     if [ -e "$F" ] || [ -L "$F" ]; then
       whiteout_file "$F"
