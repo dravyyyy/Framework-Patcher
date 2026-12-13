@@ -60,11 +60,17 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Cache baksmali, smali & apktool
+      - name: Cache baksmali & smali 3.0.10
         uses: actions/cache@v4
         with:
           path: tools
-          key: smali-3.0.10-apktool-2.10.0
+          key: smali-3.0.10
+
+      - name: Cache compiled Sus Labs DEX
+        uses: actions/cache@v4
+        with:
+          path: .suslabs-cache
+          key: suslabs-dex-${{ hashFiles('suslabs-settings/src/**') }}
 
       - name: Resolve execution mode & Android version label
         id: ctx
@@ -85,7 +91,6 @@ jobs:
           kit = (os.environ.get("KIT") or "gphotos_120fps+root_hide").strip()
           api = (os.environ.get("API_LEVEL") or "37").strip()
 
-          # Single-target Studio mode when only framework_url is supplied (staged or direct)
           run_mode = "studio" if (fw and not st and not sv and not mi) else "batch"
           ver_map = {"37": "17", "36": "16", "35": "15", "34": "14", "33": "13", "31": "12"}
           android_ver = ver_map.get(api, api)
@@ -99,9 +104,9 @@ jobs:
           PYEOF
 
       # =====================================================================
-      # MODE A: CorePatch Studio Single-Target Engine (Chunked Staging + Live)
+      # MODE A: CorePatch Studio Single-Target Engine (Parallel Chunk I/O)
       # =====================================================================
-      - name: "[Studio] Download & verify input archive (JAR / APK)"
+      - name: "[Studio] Download & verify input archive (6x parallel chunks)"
         if: steps.ctx.outputs.run_mode == 'studio'
         env:
           FW_URL: ${{ inputs.framework_url }}
@@ -111,6 +116,7 @@ jobs:
           mkdir -p work
           python3 - << 'PYEOF'
           import json, os, re, subprocess, time, urllib.error, urllib.request
+          from concurrent.futures import ThreadPoolExecutor
           from pathlib import Path
 
           raw = os.environ["FW_URL"].strip()
@@ -134,8 +140,6 @@ jobs:
               def redirect_request(self, req, fp, code, msg, headers, newurl):
                   return None
 
-          no_redir_opener = urllib.request.build_opener(NoRedirect())
-
           def list_all_assets(rel_id):
               assets = []
               for page in range(1, 11):
@@ -151,12 +155,13 @@ jobs:
               return assets
 
           def download_asset(asset_id):
+              opener = urllib.request.build_opener(NoRedirect())
               url = f"https://api.github.com/repos/{repo}/releases/assets/{asset_id}"
               last_err = None
               for attempt in range(3):
                   req = urllib.request.Request(url, headers=dl_hdr)
                   try:
-                      with no_redir_opener.open(req, timeout=180) as resp:
+                      with opener.open(req, timeout=180) as resp:
                           return resp.read()
                   except urllib.error.HTTPError as e:
                       if e.code in (301, 302, 303, 307, 308):
@@ -170,7 +175,7 @@ jobs:
                   except Exception as e:
                       last_err = e
                   if attempt < 2:
-                      time.sleep(2 * (attempt + 1))
+                      time.sleep(1.5 * (attempt + 1))
               raise last_err
 
           def delete_asset(asset_id):
@@ -179,6 +184,12 @@ jobs:
                   urllib.request.urlopen(urllib.request.Request(url, headers=api_hdr, method="DELETE"), timeout=20)
               except Exception:
                   pass
+
+          def fetch_and_delete(part):
+              aid = part["id"]
+              blob = download_asset(aid)
+              delete_asset(aid)
+              return blob
 
           if raw.startswith("gh-release-parts://"):
               asset_name = re.sub(r"[^a-zA-Z0-9._-]", "", raw[len("gh-release-parts://"):])
@@ -192,12 +203,12 @@ jobs:
               )
               if not parts:
                   raise SystemExit(f"ERROR: No staged chunk parts found for {asset_name!r}.")
-              print(f"Assembling {len(parts)} staged chunk(s) for {asset_name}...")
+              print(f"Fetching {len(parts)} staged chunk(s) for {asset_name} in parallel...")
+              with ThreadPoolExecutor(max_workers=min(6, len(parts))) as pool:
+                  blobs = list(pool.map(fetch_and_delete, parts))
               with open(out_path, "wb") as fout:
-                  for p in parts:
-                      aid = p["id"]
-                      fout.write(download_asset(aid))
-                      delete_asset(aid)
+                  for chunk in blobs:
+                      fout.write(chunk)
           elif raw.startswith("gh-release://"):
               asset_name = re.sub(r"[^a-zA-Z0-9._-]", "", raw[len("gh-release://"):])
               req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/smali-staging-v1", headers=api_hdr)
@@ -207,9 +218,7 @@ jobs:
               asset = next((a for a in all_assets if a.get("name") == asset_name), None)
               if not asset:
                   raise SystemExit(f"ERROR: Staged release asset {asset_name!r} not found.")
-              aid = asset["id"]
-              out_path.write_bytes(download_asset(aid))
-              delete_asset(aid)
+              out_path.write_bytes(fetch_and_delete(asset))
               print(f"Downloaded staged GitHub release asset: {asset_name}")
           else:
               u = raw
@@ -227,31 +236,35 @@ jobs:
           PYEOF
           ls -lh work/input_archive.bin
 
-      - name: "[Studio] Patch single target (Framework / Services / MIUI-Services / Settings.apk)"
+      - name: "[Studio] Patch single target (Pure-Python AXML / Parallel Smali)"
         id: studio_patch
         if: steps.ctx.outputs.run_mode == 'studio'
         env:
           KIT: ${{ inputs.kit }}
           API_LEVEL: ${{ inputs.api_level }}
-          SMALI_XMX: 1536m
+          SMALI_XMX: 1024m
         run: |
           set -e
-          mkdir -p work/out
+          mkdir -p work/out .suslabs-cache
           if [ "$KIT" = "suslabs_settings" ]; then
             SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
             ANDROID_JAR=$(ls -v "$SDK_ROOT"/platforms/android-*/android.jar | tail -n 1)
             BUILD_TOOLS=$(ls -dv "$SDK_ROOT"/build-tools/* | tail -n 1)
-            mkdir -p work/classes work/dex
-            javac --release 11 -cp "$ANDROID_JAR" -d work/classes \
-              suslabs-settings/src/com/android/settings/suslabs/SusLabsStore.java \
-              suslabs-settings/src/com/android/settings/suslabs/SusLabsActivity.java
-            "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --output work/dex \
-              work/classes/com/android/settings/suslabs/*.class
+            if [ ! -s .suslabs-cache/suslabs_classes.dex ]; then
+              mkdir -p work/classes work/dex
+              javac --release 11 -cp "$ANDROID_JAR" -d work/classes \
+                suslabs-settings/src/com/android/settings/suslabs/SusLabsStore.java \
+                suslabs-settings/src/com/android/settings/suslabs/SusLabsActivity.java
+              "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --output work/dex \
+                work/classes/com/android/settings/suslabs/*.class
+              cp work/dex/classes.dex .suslabs-cache/suslabs_classes.dex
+            else
+              echo "Reusing cached suslabs_classes.dex"
+            fi
 
-            cp work/input_archive.bin work/Settings.apk
-            python3 server.py --patch-settings work/Settings.apk work/Settings_unsigned.apk --dex work/dex/classes.dex
+            python3 server.py --patch-settings work/input_archive.bin work/Settings_unsigned.apk --dex .suslabs-cache/suslabs_classes.dex
             "$BUILD_TOOLS/zipalign" -p -f 4 work/Settings_unsigned.apk work/Settings_aligned.apk
-            keytool -genkeypair -v \
+            keytool -genkeypair \
               -keystore "$RUNNER_TEMP/suslabs_settings.jks" \
               -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass suslabs123 -keypass suslabs123 -alias suslabs \
@@ -274,7 +287,7 @@ jobs:
           fi
           ls -lh work/out/
 
-      - name: "[Studio] Upload staged output parts (3.5MB chunks for Vercel)"
+      - name: "[Studio] Upload staged output parts (6x parallel chunks)"
         if: steps.ctx.outputs.run_mode == 'studio' && startsWith(inputs.framework_url, 'gh-release')
         env:
           FW_URL: ${{ inputs.framework_url }}
@@ -284,6 +297,7 @@ jobs:
         run: |
           python3 - << 'PYEOF'
           import json, os, re, time, urllib.request
+          from concurrent.futures import ThreadPoolExecutor
           from pathlib import Path
 
           raw = os.environ["FW_URL"].strip()
@@ -315,20 +329,25 @@ jobs:
               if len(batch) < 100:
                   break
 
-          for a in all_assets:
-              an = a.get("name") or ""
-              if an == out_asset or an.startswith(out_asset + ".part"):
-                  aid = a["id"]
-                  durl = f"https://api.github.com/repos/{repo}/releases/assets/{aid}"
-                  try:
-                      urllib.request.urlopen(urllib.request.Request(durl, headers=api_hdr, method="DELETE"), timeout=20)
-                  except Exception:
-                      pass
+          stale_ids = [
+              a["id"] for a in all_assets
+              if (a.get("name") or "") == out_asset or (a.get("name") or "").startswith(out_asset + ".part")
+          ]
+          def del_id(aid):
+              durl = f"https://api.github.com/repos/{repo}/releases/assets/{aid}"
+              try:
+                  urllib.request.urlopen(urllib.request.Request(durl, headers=api_hdr, method="DELETE"), timeout=20)
+              except Exception:
+                  pass
+          if stale_ids:
+              with ThreadPoolExecutor(max_workers=min(6, len(stale_ids))) as pool:
+                  list(pool.map(del_id, stale_ids))
 
           data = out_file.read_bytes()
           chunk_sz = 3670016  # 3.5 MiB
           total_parts = (len(data) + chunk_sz - 1) // chunk_sz
-          for idx in range(total_parts):
+
+          def upload_part(idx):
               part_bytes = data[idx * chunk_sz : (idx + 1) * chunk_sz]
               part_name = f"{out_asset}.part{idx:04d}"
               up_url = f"https://uploads.github.com/repos/{repo}/releases/{rel_id}/assets?name={part_name}"
@@ -350,19 +369,20 @@ jobs:
                       )
                       with urllib.request.urlopen(up_req, timeout=180) as uresp:
                           uresp.read()
-                      last_err = None
-                      break
+                      return idx
                   except Exception as e:
                       last_err = e
                       if attempt < 2:
-                          time.sleep(2 * (attempt + 1))
-              if last_err is not None:
-                  raise last_err
+                          time.sleep(1.5 * (attempt + 1))
+              raise last_err
+
+          with ThreadPoolExecutor(max_workers=min(6, total_parts)) as pool:
+              list(pool.map(upload_part, range(total_parts)))
           print(f"Uploaded {total_parts} staged output part(s) for {out_asset} ({len(data)/(1024*1024):.2f} MB total).")
           PYEOF
 
-      - name: "[Studio] Upload patched output artifact"
-        if: steps.ctx.outputs.run_mode == 'studio'
+      - name: "[Studio] Upload patched output artifact (direct URL runs only)"
+        if: steps.ctx.outputs.run_mode == 'studio' && !startsWith(inputs.framework_url, 'gh-release')
         uses: actions/upload-artifact@v4
         with:
           name: patched-${{ steps.ctx.outputs.kit_slug }}-Android${{ steps.ctx.outputs.android_ver }}
@@ -381,21 +401,26 @@ jobs:
           MIUI_URL: ${{ inputs.miui_services_url }}
           FW_KIT: ${{ inputs.kit }}
           API_LVL: ${{ inputs.api_level }}
-          SMALI_XMX: 1536m
+          SMALI_XMX: 1024m
         run: |
           set -e
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           ANDROID_JAR=$(ls -v "$SDK_ROOT"/platforms/android-*/android.jar | tail -n 1)
           BUILD_TOOLS=$(ls -dv "$SDK_ROOT"/build-tools/* | tail -n 1)
 
-          mkdir -p work/classes work/dex work/mod/system/framework work/mod/system/system_ext/priv-app/Settings work/batch_out/rom_files work/batch_out/manual_mt_manager
+          mkdir -p .suslabs-cache work/classes work/dex work/mod/system/framework work/mod/system/system_ext/priv-app/Settings work/batch_out/rom_files work/batch_out/manual_mt_manager
 
-          javac --release 11 -cp "$ANDROID_JAR" -d work/classes \
-            suslabs-settings/src/com/android/settings/suslabs/SusLabsStore.java \
-            suslabs-settings/src/com/android/settings/suslabs/SusLabsActivity.java
-          "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --output work/dex \
-            work/classes/com/android/settings/suslabs/*.class
-          cp work/dex/classes.dex work/batch_out/manual_mt_manager/suslabs_classes.dex
+          if [ ! -s .suslabs-cache/suslabs_classes.dex ]; then
+            javac --release 11 -cp "$ANDROID_JAR" -d work/classes \
+              suslabs-settings/src/com/android/settings/suslabs/SusLabsStore.java \
+              suslabs-settings/src/com/android/settings/suslabs/SusLabsActivity.java
+            "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --output work/dex \
+              work/classes/com/android/settings/suslabs/*.class
+            cp work/dex/classes.dex .suslabs-cache/suslabs_classes.dex
+          else
+            echo "Reusing cached suslabs_classes.dex"
+          fi
+          cp .suslabs-cache/suslabs_classes.dex work/batch_out/manual_mt_manager/suslabs_classes.dex
 
           normalize_url() {
             U="$1"
@@ -434,24 +459,20 @@ jobs:
 
           if [ -n "$SETTINGS_URL" ]; then
             curl -fL --retry 3 "$(normalize_url "$SETTINGS_URL")" -o work/Settings.apk
-            if python3 server.py --patch-settings work/Settings.apk work/Settings_unsigned.apk --dex work/batch_out/manual_mt_manager/suslabs_classes.dex; then
-              "$BUILD_TOOLS/zipalign" -p -f 4 work/Settings_unsigned.apk work/Settings_aligned.apk
-              keytool -genkeypair -v \
-                -keystore "$RUNNER_TEMP/suslabs_settings.jks" \
-                -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 10000 \
-                -storepass suslabs123 -keypass suslabs123 -alias suslabs \
-                -dname "CN=Sus Labs, OU=ROM, O=susdraven, C=IN"
-              "$BUILD_TOOLS/apksigner" sign \
-                --ks "$RUNNER_TEMP/suslabs_settings.jks" \
-                --ks-pass pass:suslabs123 --key-pass pass:suslabs123 --ks-key-alias suslabs \
-                --out work/batch_out/rom_files/Settings.apk work/Settings_aligned.apk
-              "$BUILD_TOOLS/apksigner" verify work/batch_out/rom_files/Settings.apk
-              cp work/batch_out/rom_files/Settings.apk work/mod/system/system_ext/priv-app/Settings/Settings.apk
-              touch work/mod/system/system_ext/priv-app/Settings/.replace
-            else
-              echo "::warning::apktool could not rebuild this Settings.apk automatically. Use manual_mt_manager/suslabs_classes.dex in MT Manager."
-              rmdir work/mod/system/system_ext/priv-app/Settings work/mod/system/system_ext/priv-app work/mod/system/system_ext 2>/dev/null || true
-            fi
+            python3 server.py --patch-settings work/Settings.apk work/Settings_unsigned.apk --dex .suslabs-cache/suslabs_classes.dex
+            "$BUILD_TOOLS/zipalign" -p -f 4 work/Settings_unsigned.apk work/Settings_aligned.apk
+            keytool -genkeypair \
+              -keystore "$RUNNER_TEMP/suslabs_settings.jks" \
+              -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass suslabs123 -keypass suslabs123 -alias suslabs \
+              -dname "CN=Sus Labs, OU=ROM, O=susdraven, C=IN"
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks "$RUNNER_TEMP/suslabs_settings.jks" \
+              --ks-pass pass:suslabs123 --key-pass pass:suslabs123 --ks-key-alias suslabs \
+              --out work/batch_out/rom_files/Settings.apk work/Settings_aligned.apk
+            "$BUILD_TOOLS/apksigner" verify work/batch_out/rom_files/Settings.apk
+            cp work/batch_out/rom_files/Settings.apk work/mod/system/system_ext/priv-app/Settings/Settings.apk
+            touch work/mod/system/system_ext/priv-app/Settings/.replace
           else
             rmdir work/mod/system/system_ext/priv-app/Settings work/mod/system/system_ext/priv-app work/mod/system/system_ext 2>/dev/null || true
           fi
