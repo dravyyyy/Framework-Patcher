@@ -7220,18 +7220,35 @@
 
         async function uploadJarInChunks(jarBytes, assetName, onProgress) {
             const total = Math.max(1, Math.ceil(jarBytes.byteLength / STAGE_CHUNK_BYTES));
-            const partNames = [];
+            const partNames = new Array(total);
+            let doneCount = 0;
             let releaseId = 0;
-            for (let idx = 0; idx < total; idx++) {
-                const start = idx * STAGE_CHUNK_BYTES;
-                const end = Math.min(jarBytes.byteLength, start + STAGE_CHUNK_BYTES);
-                const slice = jarBytes.subarray(start, end);
-                const res = await postSingleChunk(assetName, idx, total, slice, releaseId);
-                if (res && res.release_id) releaseId = res.release_id;
-                partNames.push(res.part_name || `${assetName}.part${String(idx).padStart(4, '0')}`);
-                if (onProgress) {
-                    onProgress(Math.round(((idx + 1) / total) * 100), idx + 1, total);
-                }
+
+            // Upload chunk 0 first to ensure staging release exists, prune stale assets once, and obtain releaseId
+            const slice0 = jarBytes.subarray(0, Math.min(jarBytes.byteLength, STAGE_CHUNK_BYTES));
+            const res0 = await postSingleChunk(assetName, 0, total, slice0, 0);
+            if (res0 && res0.release_id) releaseId = res0.release_id;
+            partNames[0] = (res0 && res0.part_name) || `${assetName}.part0000`;
+            doneCount = 1;
+            if (onProgress) onProgress(Math.round((doneCount / total) * 100), doneCount, total);
+
+            if (total > 1) {
+                let nextIdx = 1;
+                const concurrency = Math.min(4, total - 1);
+                const worker = async () => {
+                    while (true) {
+                        const idx = nextIdx++;
+                        if (idx >= total) break;
+                        const start = idx * STAGE_CHUNK_BYTES;
+                        const end = Math.min(jarBytes.byteLength, start + STAGE_CHUNK_BYTES);
+                        const slice = jarBytes.subarray(start, end);
+                        const res = await postSingleChunk(assetName, idx, total, slice, releaseId);
+                        partNames[idx] = (res && res.part_name) || `${assetName}.part${String(idx).padStart(4, '0')}`;
+                        doneCount++;
+                        if (onProgress) onProgress(Math.round((doneCount / total) * 100), doneCount, total);
+                    }
+                };
+                await Promise.all(Array.from({ length: concurrency }, () => worker()));
             }
             return partNames;
         }
@@ -7283,16 +7300,25 @@
 
             const partIds = Array.isArray(meta.part_ids) ? meta.part_ids : [];
             if (meta.chunked && Array.isArray(meta.part_names) && meta.part_names.length > 0) {
-                const parts = [];
-                let totalLen = 0;
-                for (let i = 0; i < meta.part_names.length; i++) {
-                    const pBytes = await fetchSinglePartBytes(meta.part_names[i], partIds[i] || 0);
-                    parts.push(pBytes);
-                    totalLen += pBytes.byteLength;
-                    if (onProgress) {
-                        onProgress(Math.round(((i + 1) / meta.part_names.length) * 100), i + 1, meta.part_names.length);
+                const count = meta.part_names.length;
+                const parts = new Array(count);
+                let doneCount = 0;
+                let nextIdx = 0;
+                const concurrency = Math.min(4, count);
+                const worker = async () => {
+                    while (true) {
+                        const i = nextIdx++;
+                        if (i >= count) break;
+                        parts[i] = await fetchSinglePartBytes(meta.part_names[i], partIds[i] || 0);
+                        doneCount++;
+                        if (onProgress) {
+                            onProgress(Math.round((doneCount / count) * 100), doneCount, count);
+                        }
                     }
-                }
+                };
+                await Promise.all(Array.from({ length: concurrency }, () => worker()));
+                let totalLen = 0;
+                for (let i = 0; i < count; i++) totalLen += parts[i].byteLength;
                 const combined = new Uint8Array(totalLen);
                 let pos = 0;
                 for (const p of parts) {
@@ -7353,7 +7379,7 @@
                 let artifact = null;
                 let runUrl = actionsUrl;
                 for (let poll = 0; poll < 95; poll++) {
-                    await new Promise(r => setTimeout(r, poll === 0 ? 3500 : 4000));
+                    await new Promise(r => setTimeout(r, poll === 0 ? 2000 : 2500));
                     const elapsed = Math.max(1, Math.round((Date.now() - startMs) / 1000));
                     const pollFrac = Math.min(0.45, (elapsed / 120) * 0.45);
                     try {

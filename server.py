@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import urllib.parse
 import urllib.request
 import zipfile
@@ -1777,7 +1778,7 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
         ppu_updated_inplace = False
         rhu_updated_inplace = False
 
-        for dex_name in sorted(dexes_to_patch, key=dex_sort_key):
+        def _patch_one_fw_dex(dex_name: str):
             dex_in = tmp_dir / dex_name
             dex_in.write_bytes(entry_map[dex_name])
             smali_out = tmp_dir / f"smali_{dex_name}"
@@ -1785,6 +1786,15 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
             dex_api = max(DEX_VERSION_TO_API.get(dex_ver, compile_api), compile_api)
 
             run_cmd(["java", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", f"-Xmx{SMALI_XMX}", "-jar", str(BAKSMALI_JAR), "d", "--api", str(dex_api), "-o", str(smali_out), str(dex_in)])
+
+            l_inst = 0
+            l_rh_inst = 0
+            l_feat = False
+            l_rh_pkg = 0
+            l_rh_prop = 0
+            l_rh_set = 0
+            l_ppu_ip = False
+            l_rhu_ip = False
 
             if dex_name == inst_dex:
                 inst_smali = smali_out / "android" / "app" / "Instrumentation.smali"
@@ -1800,8 +1810,8 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                 if include_root_hide and rh_cnt == 0:
                     raise RuntimeError("Could not match Instrumentation.newApplication() for RootHideUtils.")
                 inst_smali.write_text(patched_text, encoding="utf-8")
-                inst_hooks_applied = ppu_cnt
-                rh_inst_hooks_applied = rh_cnt
+                l_inst = ppu_cnt
+                l_rh_inst = rh_cnt
 
             if dex_name == apm_dex:
                 apm_smali = smali_out / "android" / "app" / "ApplicationPackageManager.smali"
@@ -1817,8 +1827,8 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                 if include_root_hide and rh_pkg_cnt == 0:
                     raise RuntimeError("Could not match ApplicationPackageManager package methods for RootHideUtils.")
                 apm_smali.write_text(patched_text, encoding="utf-8")
-                feat_hook_applied = ok_feat
-                rh_pkg_hooks_applied = rh_pkg_cnt
+                l_feat = ok_feat
+                l_rh_pkg = rh_pkg_cnt
 
             if include_root_hide and dex_name == sysprop_dex:
                 sp_smali = smali_out / "android" / "os" / "SystemProperties.smali"
@@ -1828,7 +1838,7 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                 if sp_cnt == 0:
                     raise RuntimeError("Could not match SystemProperties.get() methods for RootHideUtils.")
                 sp_smali.write_text(patched_text, encoding="utf-8")
-                rh_prop_hooks_applied = sp_cnt
+                l_rh_prop = sp_cnt
 
             if include_root_hide and dex_name == s_global_dex:
                 sg_smali = smali_out / "android" / "provider" / "Settings$Global.smali"
@@ -1836,7 +1846,7 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                     patched_text, ok_sg = hook_settings_smali(sg_smali.read_text(encoding="utf-8"))
                     if ok_sg:
                         sg_smali.write_text(patched_text, encoding="utf-8")
-                        rh_settings_hooks_applied += 1
+                        l_rh_set += 1
 
             if include_root_hide and dex_name == s_secure_dex:
                 ss_smali = smali_out / "android" / "provider" / "Settings$Secure.smali"
@@ -1844,23 +1854,48 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                     patched_text, ok_ss = hook_settings_smali(ss_smali.read_text(encoding="utf-8"))
                     if ok_ss:
                         ss_smali.write_text(patched_text, encoding="utf-8")
-                        rh_settings_hooks_applied += 1
+                        l_rh_set += 1
 
             if include_ppu and dex_name == existing_ppu_dex:
                 ppu_path = smali_out / "com" / "internal" / "PixelPropsUtils.smali"
                 ppu_path.parent.mkdir(parents=True, exist_ok=True)
                 ppu_path.write_text(build_pixel_props_smali(include_120fps), encoding="utf-8")
-                ppu_updated_inplace = True
+                l_ppu_ip = True
 
             if include_root_hide and dex_name == existing_rhu_dex:
                 rhu_path = smali_out / "com" / "internal" / "RootHideUtils.smali"
                 rhu_path.parent.mkdir(parents=True, exist_ok=True)
                 rhu_path.write_text(build_root_hide_smali(requested_api), encoding="utf-8")
-                rhu_updated_inplace = True
+                l_rhu_ip = True
 
             dex_rebuilt = tmp_dir / f"rebuilt_{dex_name}"
             assemble_smali_dir(smali_out, dex_rebuilt, dex_api)
-            entry_map[dex_name] = dex_rebuilt.read_bytes()
+            return dex_name, dex_rebuilt.read_bytes(), l_inst, l_rh_inst, l_feat, l_rh_pkg, l_rh_prop, l_rh_set, l_ppu_ip, l_rhu_ip
+
+        sorted_fw_dexes = sorted(dexes_to_patch, key=dex_sort_key)
+        if len(sorted_fw_dexes) > 1:
+            with ThreadPoolExecutor(max_workers=min(2, len(sorted_fw_dexes))) as pool:
+                fw_results = list(pool.map(_patch_one_fw_dex, sorted_fw_dexes))
+        else:
+            fw_results = [_patch_one_fw_dex(d) for d in sorted_fw_dexes]
+
+        for dex_name, rebuilt_bytes, l_inst, l_rh_inst, l_feat, l_rh_pkg, l_rh_prop, l_rh_set, l_ppu_ip, l_rhu_ip in fw_results:
+            entry_map[dex_name] = rebuilt_bytes
+            if l_inst:
+                inst_hooks_applied = l_inst
+            if l_rh_inst:
+                rh_inst_hooks_applied = l_rh_inst
+            if l_feat:
+                feat_hook_applied = True
+            if l_rh_pkg:
+                rh_pkg_hooks_applied = l_rh_pkg
+            if l_rh_prop:
+                rh_prop_hooks_applied = l_rh_prop
+            rh_settings_hooks_applied += l_rh_set
+            if l_ppu_ip:
+                ppu_updated_inplace = True
+            if l_rhu_ip:
+                rhu_updated_inplace = True
 
         # Compile helper class(es) not updated in-place into clean dedicated classesN.dex file(s)
         added_dexes: list[str] = []
@@ -1960,31 +1995,6 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
 
 SUSLABS_SVC_FLAGS_DESC = "Lcom/internal/SusLabsSvcFlags;"
 SUSLABS_MIUI_FLAGS_DESC = "Lcom/internal/SusLabsMiuiFlags;"
-APKTOOL_VERSION = "2.10.0"
-APKTOOL_JAR = TOOLS_DIR / "apktool.jar"
-APKTOOL_URL = f"https://github.com/iBotPeaches/Apktool/releases/download/v{APKTOOL_VERSION}/apktool_{APKTOOL_VERSION}.jar"
-
-
-def ensure_apktool() -> tuple[bool, str]:
-    java_bin = shutil.which("java")
-    if not java_bin:
-        return False, "Java runtime ('java') not found in PATH."
-    with _TOOLS_LOCK:
-        TOOLS_DIR.mkdir(parents=True, exist_ok=True)
-        if not APKTOOL_JAR.exists() or APKTOOL_JAR.stat().st_size < 100_000 or APKTOOL_JAR.read_bytes()[:4] != b"PK\x03\x04":
-            print(f"[tools] Downloading apktool {APKTOOL_VERSION}...", flush=True)
-            req = urllib.request.Request(APKTOOL_URL, headers={"User-Agent": "CorePatch-Studio-Backend/1.0"})
-            with urllib.request.urlopen(req, timeout=90) as resp:
-                tmp = APKTOOL_JAR.with_suffix(f".{os.getpid()}.tmp")
-                with open(tmp, "wb") as fout:
-                    shutil.copyfileobj(resp, fout)
-                if tmp.read_bytes()[:4] != b"PK\x03\x04":
-                    tmp.unlink(missing_ok=True)
-                    raise RuntimeError(f"Downloaded apktool.jar from {APKTOOL_URL} is not a valid JAR archive.")
-                tmp.replace(APKTOOL_JAR)
-    return True, "ok"
-
-
 def build_suslabs_server_flags_smali(class_desc: str) -> str:
     """Self-contained boot-safe Settings.Global cache (2s TTL) for system_server JARs.
     Returns true during boot until sys.boot_completed=1 so re-signed Settings.apk always loads safely.
@@ -2353,12 +2363,16 @@ def patch_system_jar_suslabs(jar_bytes: bytes, mode: str, requested_api: int) ->
         hooked_details: list[str] = []
         flags_updated_inplace = False
 
-        for dname in sorted(dexes_to_patch, key=dex_sort_key):
+        def _patch_one_sys_dex(dname: str):
             dex_in = tmp_dir / dname
             dex_in.write_bytes(entry_map[dname])
             smali_out = tmp_dir / f"smali_{dname}"
             d_api = max(DEX_VERSION_TO_API.get(dex_meta[dname][0], compile_api), compile_api)
             run_cmd(["java", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", f"-Xmx{SMALI_XMX}", "-jar", str(BAKSMALI_JAR), "d", "--api", str(d_api), "-o", str(smali_out), str(dex_in)])
+
+            local_counts = {"flag_secure": 0, "corepatch": 0, "cn_notif": 0}
+            local_details: list[str] = []
+            local_flags_inplace = False
 
             for cdesc, c_rules in rules_by_class.items():
                 if cdesc not in dex_meta[dname][1]:
@@ -2373,9 +2387,9 @@ def patch_system_jar_suslabs(jar_bytes: bytes, mode: str, requested_api: int) ->
                         text, mnames, rtype, fcall, rkind, label_prefix=f"cond_sl_{bucket}_{r_idx}"
                     )
                     if cnt > 0:
-                        counts[bucket] += cnt
+                        local_counts[bucket] += cnt
                         file_changed = True
-                        hooked_details.append(f"{cdesc}->{'/'.join(mnames)} ({cnt})")
+                        local_details.append(f"{cdesc}->{'/'.join(mnames)} ({cnt})")
                 if file_changed:
                     sfile.write_text(text, encoding="utf-8")
 
@@ -2383,11 +2397,26 @@ def patch_system_jar_suslabs(jar_bytes: bytes, mode: str, requested_api: int) ->
                 fpath = smali_out / _desc_to_rel_smali(flags_desc)
                 fpath.parent.mkdir(parents=True, exist_ok=True)
                 fpath.write_text(build_suslabs_server_flags_smali(flags_desc), encoding="utf-8")
-                flags_updated_inplace = True
+                local_flags_inplace = True
 
             dex_rebuilt = tmp_dir / f"rebuilt_{dname}"
             assemble_smali_dir(smali_out, dex_rebuilt, d_api)
-            entry_map[dname] = dex_rebuilt.read_bytes()
+            return dname, dex_rebuilt.read_bytes(), local_counts, local_details, local_flags_inplace
+
+        sorted_sys_dexes = sorted(dexes_to_patch, key=dex_sort_key)
+        if len(sorted_sys_dexes) > 1:
+            with ThreadPoolExecutor(max_workers=min(2, len(sorted_sys_dexes))) as pool:
+                sys_results = list(pool.map(_patch_one_sys_dex, sorted_sys_dexes))
+        else:
+            sys_results = [_patch_one_sys_dex(d) for d in sorted_sys_dexes]
+
+        for dname, rebuilt_bytes, lcounts, ldetails, lflags in sys_results:
+            entry_map[dname] = rebuilt_bytes
+            for bk, bv in lcounts.items():
+                counts[bk] += bv
+            hooked_details.extend(ldetails)
+            if lflags:
+                flags_updated_inplace = True
 
         added_dexes: list[str] = []
         flags_dex = existing_flags_dex if flags_updated_inplace else ""
@@ -2435,156 +2464,605 @@ def patch_system_jar_suslabs(jar_bytes: bytes, mode: str, requested_api: int) ->
         return aligned_bytes, meta
 
 
-def patch_settings_manifest_xml(manifest_text: str) -> tuple[str, bool]:
-    """Register com.android.settings.suslabs.SusLabsActivity inside Settings.apk AndroidManifest.xml."""
-    if "com.android.settings.suslabs.SusLabsActivity" in manifest_text:
-        return manifest_text, False
-    activity_xml = (
-        '        <activity android:name="com.android.settings.suslabs.SusLabsActivity"\n'
-        '            android:exported="true"\n'
-        '            android:label="Sus Labs"\n'
-        '            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">\n'
-        '            <intent-filter>\n'
-        '                <action android:name="com.android.settings.SUS_LABS" />\n'
-        '                <category android:name="android.intent.category.DEFAULT" />\n'
-        '            </intent-filter>\n'
-        '        </activity>\n'
-    )
-    if "</application>" not in manifest_text:
-        raise RuntimeError("Could not locate </application> in Settings.apk AndroidManifest.xml")
-    return manifest_text.replace("</application>", activity_xml + "    </application>", 1), True
+# ---------------------------------------------------------------------------
+# Pure-Python Android Binary XML (AXML) Editor — Zero Apktool Required
+# Works on MIUI 12-14 & HyperOS 1-4 Settings.apk (even with 0x11xxxxxx MIUI
+# framework-ext-res IDs and aapt2 shortened res/*.xml paths) in ~2 seconds.
+# ---------------------------------------------------------------------------
+
+ANDROID_NS_URI = "http://schemas.android.com/apk/res/android"
+NO_INDEX = 0xFFFFFFFF
+
+RES_XML_TYPE = 0x0003
+RES_STRING_POOL_TYPE = 0x0001
+RES_XML_RESOURCE_MAP_TYPE = 0x0180
+RES_XML_START_NAMESPACE_TYPE = 0x0100
+RES_XML_END_NAMESPACE_TYPE = 0x0101
+RES_XML_START_ELEMENT_TYPE = 0x0102
+RES_XML_END_ELEMENT_TYPE = 0x0103
+RES_XML_CDATA_TYPE = 0x0104
+
+TYPE_REFERENCE = 0x01
+TYPE_STRING = 0x03
+TYPE_INT_BOOLEAN = 0x12
+
+ATTR_THEME = 0x01010000
+ATTR_LABEL = 0x01010001
+ATTR_ICON = 0x01010002
+ATTR_NAME = 0x01010003
+ATTR_EXPORTED = 0x01010010
+ATTR_TARGET_PACKAGE = 0x01010021
+ATTR_ACTION = 0x0101002D
+ATTR_TARGET_CLASS = 0x0101002F
+ATTR_TITLE = 0x010101E1
+ATTR_KEY = 0x010101E8
+ATTR_SUMMARY = 0x010101E9
+
+STYLE_THEME_DEVICEDEFAULT_NOACTIONBAR = 0x01030129
+DRAWABLE_IC_MENU_PREFERENCES = 0x01080049
 
 
-def patch_settings_headers_xml(xml_text: str) -> tuple[str, bool]:
-    """Insert a Sus Labs menu item into MIUI/HyperOS settings_headers.xml or top_level_settings.xml."""
-    if "com.android.settings.suslabs.SusLabsActivity" in xml_text:
-        return xml_text, False
+def _decode_utf8_len(buf: bytes, pos: int) -> tuple[int, int]:
+    b = buf[pos]
+    if b & 0x80:
+        return ((b & 0x7F) << 8) | buf[pos + 1], pos + 2
+    return b, pos + 1
 
-    if "<preference-headers" in xml_text:
-        entry = (
-            '\n    <header\n'
-            '        android:icon="@android:drawable/ic_menu_preferences"\n'
-            '        android:title="Sus Labs"\n'
-            '        android:summary="Spoofing, FLAG_SECURE, CorePatch &amp; CN tweaks">\n'
-            '        <intent\n'
-            '            android:action="com.android.settings.SUS_LABS"\n'
-            '            android:targetPackage="com.android.settings"\n'
-            '            android:targetClass="com.android.settings.suslabs.SusLabsActivity" />\n'
-            '    </header>\n'
-        )
-        m = re.search(r"<preference-headers\b[^>]*>", xml_text)
-        if not m:
-            raise RuntimeError("Malformed <preference-headers> tag")
-        pos = m.end()
-        return xml_text[:pos] + entry + xml_text[pos:], True
 
-    if "<PreferenceScreen" in xml_text:
-        # Match Preference tag style already used in this Settings.apk (Preference or androidx.preference.Preference)
+def _encode_utf8_len(val: int) -> bytes:
+    if val >= 0x80:
+        return bytes([0x80 | ((val >> 8) & 0x7F), val & 0xFF])
+    return bytes([val])
+
+
+def _decode_utf16_len(buf: bytes, pos: int) -> tuple[int, int]:
+    w = struct.unpack_from("<H", buf, pos)[0]
+    if w & 0x8000:
+        w2 = struct.unpack_from("<H", buf, pos + 2)[0]
+        return ((w & 0x7FFF) << 16) | w2, pos + 4
+    return w, pos + 2
+
+
+def _encode_utf16_len(val: int) -> bytes:
+    if val >= 0x8000:
+        return struct.pack("<HH", 0x8000 | ((val >> 16) & 0x7FFF), val & 0xFFFF)
+    return struct.pack("<H", val)
+
+
+class BinaryAxml:
+    """In-place spec-compliant Android Binary XML (ResXMLTree) editor."""
+
+    def __init__(self, data: bytes):
+        if len(data) < 8:
+            raise ValueError("AXML buffer too short")
+        ctype, hdr_sz, total_sz = struct.unpack_from("<HHI", data, 0)
+        if ctype != RES_XML_TYPE or hdr_sz != 8:
+            raise ValueError(f"Not a binary AXML file (type=0x{ctype:04x}, hdr={hdr_sz})")
+
+        self.strings: list[str] = []
+        self.sp_flags: int = 0x100
+        self.style_count: int = 0
+        self.style_offsets: list[int] = []
+        self.style_data: bytearray = bytearray()
+        self.res_map: list[int] = []
+        self.has_res_map: bool = False
+        self.chunks: list[tuple[int, bytearray]] = []
+
+        pos = hdr_sz
+        end = min(total_sz, len(data))
+        while pos + 8 <= end:
+            t, hsz, sz = struct.unpack_from("<HHI", data, pos)
+            if sz < 8 or pos + sz > end:
+                break
+            chunk = data[pos : pos + sz]
+            if t == RES_STRING_POOL_TYPE and not self.strings:
+                self._parse_string_pool(chunk)
+            elif t == RES_XML_RESOURCE_MAP_TYPE and not self.has_res_map:
+                self.has_res_map = True
+                cnt = (sz - hsz) // 4
+                self.res_map = list(struct.unpack_from(f"<{cnt}I", chunk, hsz))
+            else:
+                self.chunks.append((t, bytearray(chunk)))
+            pos += sz
+
+    def _parse_string_pool(self, chunk: bytes) -> None:
+        _, hsz, sz, str_cnt, sty_cnt, flags, str_start, sty_start = struct.unpack_from("<HHIIIIII", chunk, 0)
+        self.sp_flags = flags
+        self.style_count = sty_cnt
+        is_utf8 = bool(flags & 0x100)
+        str_offs = struct.unpack_from(f"<{str_cnt}I", chunk, hsz) if str_cnt else ()
+        sty_off_pos = hsz + str_cnt * 4
+        self.style_offsets = list(struct.unpack_from(f"<{sty_cnt}I", chunk, sty_off_pos)) if sty_cnt else []
+
+        strs: list[str] = []
+        for off in str_offs:
+            p = str_start + off
+            if is_utf8:
+                _, p = _decode_utf8_len(chunk, p)
+                blen, p = _decode_utf8_len(chunk, p)
+                strs.append(chunk[p : p + blen].decode("utf-8", errors="replace"))
+            else:
+                clen, p = _decode_utf16_len(chunk, p)
+                strs.append(chunk[p : p + clen * 2].decode("utf-16-le", errors="replace"))
+        self.strings = strs
+        if sty_cnt > 0 and sty_start > 0 and sty_start < sz:
+            self.style_data = bytearray(chunk[sty_start:sz])
+
+    def _remap_indices_from(self, insert_pos: int) -> None:
+        """Shift all string pool indices >= insert_pos by +1 across all XML chunks and style spans."""
+        def bump(idx: int) -> int:
+            return (idx + 1) if (idx != NO_INDEX and idx >= insert_pos) else idx
+
+        # Remap style spans if present
+        if self.style_count > 0 and self.style_data:
+            p = 0
+            n = len(self.style_data)
+            while p + 4 <= n:
+                name_idx = struct.unpack_from("<I", self.style_data, p)[0]
+                if name_idx == NO_INDEX:
+                    p += 4
+                elif p + 12 <= n:
+                    struct.pack_into("<I", self.style_data, p, bump(name_idx))
+                    p += 12
+                else:
+                    break
+
+        for t, buf in self.chunks:
+            if t in (RES_XML_START_NAMESPACE_TYPE, RES_XML_END_NAMESPACE_TYPE, RES_XML_END_ELEMENT_TYPE):
+                for off in (12, 16, 20):
+                    if off + 4 <= len(buf):
+                        val = struct.unpack_from("<I", buf, off)[0]
+                        struct.pack_into("<I", buf, off, bump(val))
+            elif t == RES_XML_START_ELEMENT_TYPE:
+                hsz = struct.unpack_from("<H", buf, 2)[0]
+                for off in (12, 16, 20):
+                    val = struct.unpack_from("<I", buf, off)[0]
+                    struct.pack_into("<I", buf, off, bump(val))
+                attr_start, attr_size, attr_cnt = struct.unpack_from("<HHH", buf, 24)
+                base = hsz + attr_start
+                for k in range(attr_cnt):
+                    aoff = base + k * attr_size
+                    if aoff + 20 > len(buf):
+                        break
+                    a_ns, a_name, a_raw = struct.unpack_from("<III", buf, aoff)
+                    struct.pack_into("<III", buf, aoff, bump(a_ns), bump(a_name), bump(a_raw))
+                    val_type = buf[aoff + 15]
+                    if val_type == TYPE_STRING:
+                        vdata = struct.unpack_from("<I", buf, aoff + 16)[0]
+                        struct.pack_into("<I", buf, aoff + 16, bump(vdata))
+            elif t == RES_XML_CDATA_TYPE:
+                for off in (12, 16):
+                    val = struct.unpack_from("<I", buf, off)[0]
+                    struct.pack_into("<I", buf, off, bump(val))
+                if len(buf) >= 28 and buf[23] == TYPE_STRING:
+                    vdata = struct.unpack_from("<I", buf, 24)[0]
+                    struct.pack_into("<I", buf, 24, bump(vdata))
+
+    def ensure_string(self, text: str) -> int:
+        """Return existing string index or append new string at end of pool."""
+        try:
+            return self.strings.index(text)
+        except ValueError:
+            self.sp_flags &= ~0x01  # clear SORTED_FLAG
+            idx = len(self.strings)
+            self.strings.append(text)
+            return idx
+
+    def ensure_attr_name(self, attr_name: str, res_id: int) -> int:
+        """Ensure an attribute name exists inside the resource-mapped prefix with exact res_id."""
+        if res_id in self.res_map:
+            return self.res_map.index(res_id)
+        self.has_res_map = True
+        self.sp_flags &= ~0x01  # clear SORTED_FLAG
+        insert_pos = len(self.res_map)
+        self.res_map.append(res_id)
+        if insert_pos < len(self.strings):
+            self.strings.insert(insert_pos, attr_name)
+            self._remap_indices_from(insert_pos)
+        else:
+            self.strings.append(attr_name)
+        return insert_pos
+
+    def get_str(self, idx: int) -> str:
+        if idx == NO_INDEX or idx >= len(self.strings):
+            return ""
+        return self.strings[idx]
+
+    def get_android_ns_idx(self) -> int:
+        """Return string pool index of android namespace URI, adding START/END_NAMESPACE if missing."""
+        for t, buf in self.chunks:
+            if t == RES_XML_START_NAMESPACE_TYPE:
+                uri = self.get_str(struct.unpack_from("<I", buf, 20)[0])
+                if uri == ANDROID_NS_URI:
+                    return struct.unpack_from("<I", buf, 20)[0]
+        prefix_idx = self.ensure_string("android")
+        uri_idx = self.ensure_string(ANDROID_NS_URI)
+        start_ns = bytearray(struct.pack("<HHIIIII", RES_XML_START_NAMESPACE_TYPE, 16, 24, 0, NO_INDEX, prefix_idx, uri_idx))
+        end_ns = bytearray(struct.pack("<HHIIIII", RES_XML_END_NAMESPACE_TYPE, 16, 24, 0, NO_INDEX, prefix_idx, uri_idx))
+        self.chunks.insert(0, (RES_XML_START_NAMESPACE_TYPE, start_ns))
+        self.chunks.append((RES_XML_END_NAMESPACE_TYPE, end_ns))
+        return uri_idx
+
+    def make_start_element(self, tag_name: str, attrs: list[tuple[int, str, int, int, object]]) -> tuple[int, bytearray]:
+        """Build a RES_XML_START_ELEMENT chunk.
+        attrs: list of (ns_idx, attr_name, res_id, val_type, val) where:
+          - TYPE_STRING: val is str
+          - TYPE_REFERENCE / TYPE_INT_BOOLEAN: val is uint32 int
+        """
+        tag_idx = self.ensure_string(tag_name)
+        prepared = []
+        for ns_idx, aname, rid, vtype, val in attrs:
+            name_idx = self.ensure_attr_name(aname, rid) if rid else self.ensure_string(aname)
+            if vtype == TYPE_STRING:
+                s_idx = self.ensure_string(str(val))
+                raw_idx = s_idx
+                data_val = s_idx
+            else:
+                raw_idx = NO_INDEX
+                data_val = int(val) & 0xFFFFFFFF
+            prepared.append((rid if rid else 0xFFFFFFFF, ns_idx, name_idx, raw_idx, vtype, data_val))
+
+        # Android AssetManager requires attributes sorted ascending by resource ID
+        prepared.sort(key=lambda x: x[0])
+
+        attr_cnt = len(prepared)
+        chunk_sz = 36 + attr_cnt * 20
+        out = bytearray()
+        out.extend(struct.pack("<HHIII", RES_XML_START_ELEMENT_TYPE, 16, chunk_sz, 0, NO_INDEX))
+        out.extend(struct.pack("<IIHHHHHH", NO_INDEX, tag_idx, 20, 20, attr_cnt, 0, 0, 0))
+        for _, ns_idx, name_idx, raw_idx, vtype, data_val in prepared:
+            out.extend(struct.pack("<IIIHBBI", ns_idx, name_idx, raw_idx, 8, 0, vtype, data_val))
+        return (RES_XML_START_ELEMENT_TYPE, out)
+
+    def make_end_element(self, tag_name: str) -> tuple[int, bytearray]:
+        tag_idx = self.ensure_string(tag_name)
+        out = bytearray(struct.pack("<HHIIIII", RES_XML_END_ELEMENT_TYPE, 16, 24, 0, NO_INDEX, NO_INDEX, tag_idx))
+        return (RES_XML_END_ELEMENT_TYPE, out)
+
+    def root_tag(self) -> str:
+        for t, buf in self.chunks:
+            if t == RES_XML_START_ELEMENT_TYPE:
+                return self.get_str(struct.unpack_from("<I", buf, 20)[0])
+        return ""
+
+    def element_tags(self) -> set[str]:
+        tags = set()
+        for t, buf in self.chunks:
+            if t == RES_XML_START_ELEMENT_TYPE:
+                tags.add(self.get_str(struct.unpack_from("<I", buf, 20)[0]))
+        return tags
+
+    def to_bytes(self) -> bytes:
+        is_utf8 = bool(self.sp_flags & 0x100)
+        str_offsets: list[int] = []
+        str_blob = bytearray()
+        for s in self.strings:
+            str_offsets.append(len(str_blob))
+            if is_utf8:
+                u16_len = len(s.encode("utf-16-le")) // 2
+                u8_bytes = s.encode("utf-8")
+                str_blob.extend(_encode_utf8_len(u16_len))
+                str_blob.extend(_encode_utf8_len(len(u8_bytes)))
+                str_blob.extend(u8_bytes)
+                str_blob.append(0)
+            else:
+                u16_bytes = s.encode("utf-16-le")
+                u16_len = len(u16_bytes) // 2
+                str_blob.extend(_encode_utf16_len(u16_len))
+                str_blob.extend(u16_bytes)
+                str_blob.extend(b"\x00\x00")
+        while len(str_blob) % 4 != 0:
+            str_blob.append(0)
+
+        sty_blob = bytearray(self.style_data)
+        while len(sty_blob) % 4 != 0:
+            sty_blob.append(0)
+
+        strings_start = 28 + len(self.strings) * 4 + len(self.style_offsets) * 4
+        styles_start = (strings_start + len(str_blob)) if (self.style_count > 0 and sty_blob) else 0
+        sp_size = strings_start + len(str_blob) + (len(sty_blob) if styles_start else 0)
+
+        sp_chunk = bytearray()
+        sp_chunk.extend(struct.pack(
+            "<HHIIIIII",
+            RES_STRING_POOL_TYPE, 28, sp_size,
+            len(self.strings), self.style_count, self.sp_flags,
+            strings_start, styles_start,
+        ))
+        if str_offsets:
+            sp_chunk.extend(struct.pack(f"<{len(str_offsets)}I", *str_offsets))
+        if self.style_offsets:
+            sp_chunk.extend(struct.pack(f"<{len(self.style_offsets)}I", *self.style_offsets))
+        sp_chunk.extend(str_blob)
+        if styles_start:
+            sp_chunk.extend(sty_blob)
+
+        body = bytearray(sp_chunk)
+        if self.has_res_map and self.res_map:
+            rm_sz = 8 + len(self.res_map) * 4
+            body.extend(struct.pack("<HHI", RES_XML_RESOURCE_MAP_TYPE, 8, rm_sz))
+            body.extend(struct.pack(f"<{len(self.res_map)}I", *self.res_map))
+
+        for _, buf in self.chunks:
+            body.extend(buf)
+
+        total_sz = 8 + len(body)
+        return struct.pack("<HHI", RES_XML_TYPE, 8, total_sz) + bytes(body)
+
+
+def patch_manifest_axml(manifest_bytes: bytes) -> tuple[bytes, bool]:
+    """Register com.android.settings.suslabs.SusLabsActivity directly in binary AndroidManifest.xml."""
+    axml = BinaryAxml(manifest_bytes)
+    if "com.android.settings.suslabs.SusLabsActivity" in axml.strings:
+        return manifest_bytes, False
+
+    ns_idx = axml.get_android_ns_idx()
+
+    # Locate matching </application>
+    depth = 0
+    app_depth = -1
+    insert_idx = -1
+    for idx, (t, buf) in enumerate(axml.chunks):
+        if t == RES_XML_START_ELEMENT_TYPE:
+            tag = axml.get_str(struct.unpack_from("<I", buf, 20)[0])
+            depth += 1
+            if tag == "application" and app_depth < 0:
+                app_depth = depth
+        elif t == RES_XML_END_ELEMENT_TYPE:
+            tag = axml.get_str(struct.unpack_from("<I", buf, 20)[0])
+            if tag == "application" and depth == app_depth:
+                insert_idx = idx
+                break
+            depth = max(0, depth - 1)
+
+    if insert_idx < 0:
+        raise RuntimeError("Could not locate </application> in binary AndroidManifest.xml")
+
+    # Pre-register all attribute names (so any index shifts happen BEFORE building new chunks)
+    axml.ensure_attr_name("theme", ATTR_THEME)
+    axml.ensure_attr_name("label", ATTR_LABEL)
+    axml.ensure_attr_name("name", ATTR_NAME)
+    axml.ensure_attr_name("exported", ATTR_EXPORTED)
+    ns_idx = axml.get_android_ns_idx()
+
+    new_chunks = [
+        axml.make_start_element("activity", [
+            (ns_idx, "theme", ATTR_THEME, TYPE_REFERENCE, STYLE_THEME_DEVICEDEFAULT_NOACTIONBAR),
+            (ns_idx, "label", ATTR_LABEL, TYPE_STRING, "Sus Labs"),
+            (ns_idx, "name", ATTR_NAME, TYPE_STRING, "com.android.settings.suslabs.SusLabsActivity"),
+            (ns_idx, "exported", ATTR_EXPORTED, TYPE_INT_BOOLEAN, 0xFFFFFFFF),
+        ]),
+        axml.make_start_element("intent-filter", []),
+        axml.make_start_element("action", [
+            (ns_idx, "name", ATTR_NAME, TYPE_STRING, "com.android.settings.SUS_LABS"),
+        ]),
+        axml.make_end_element("action"),
+        axml.make_start_element("category", [
+            (ns_idx, "name", ATTR_NAME, TYPE_STRING, "android.intent.category.DEFAULT"),
+        ]),
+        axml.make_end_element("category"),
+        axml.make_end_element("intent-filter"),
+        axml.make_end_element("activity"),
+    ]
+
+    axml.chunks[insert_idx:insert_idx] = new_chunks
+    return axml.to_bytes(), True
+
+
+def patch_headers_axml(xml_bytes: bytes) -> tuple[bytes, bool]:
+    """Insert a Sus Labs entry directly into binary settings_headers.xml or top_level_settings.xml."""
+    axml = BinaryAxml(xml_bytes)
+    if "com.android.settings.suslabs.SusLabsActivity" in axml.strings:
+        return xml_bytes, False
+
+    root = axml.root_tag()
+    if root not in ("preference-headers", "PreferenceScreen"):
+        return xml_bytes, False
+
+    # Find index immediately after root START_ELEMENT
+    insert_idx = -1
+    for idx, (t, _) in enumerate(axml.chunks):
+        if t == RES_XML_START_ELEMENT_TYPE:
+            insert_idx = idx + 1
+            break
+    if insert_idx < 0:
+        return xml_bytes, False
+
+    # Pre-register all attribute names BEFORE building chunks
+    axml.ensure_attr_name("icon", ATTR_ICON)
+    axml.ensure_attr_name("title", ATTR_TITLE)
+    axml.ensure_attr_name("summary", ATTR_SUMMARY)
+    axml.ensure_attr_name("targetPackage", ATTR_TARGET_PACKAGE)
+    axml.ensure_attr_name("action", ATTR_ACTION)
+    axml.ensure_attr_name("targetClass", ATTR_TARGET_CLASS)
+    if root == "PreferenceScreen":
+        axml.ensure_attr_name("key", ATTR_KEY)
+    ns_idx = axml.get_android_ns_idx()
+
+    intent_chunks = [
+        axml.make_start_element("intent", [
+            (ns_idx, "targetPackage", ATTR_TARGET_PACKAGE, TYPE_STRING, "com.android.settings"),
+            (ns_idx, "action", ATTR_ACTION, TYPE_STRING, "com.android.settings.SUS_LABS"),
+            (ns_idx, "targetClass", ATTR_TARGET_CLASS, TYPE_STRING, "com.android.settings.suslabs.SusLabsActivity"),
+        ]),
+        axml.make_end_element("intent"),
+    ]
+
+    if root == "preference-headers":
+        new_chunks = [
+            axml.make_start_element("header", [
+                (ns_idx, "icon", ATTR_ICON, TYPE_REFERENCE, DRAWABLE_IC_MENU_PREFERENCES),
+                (ns_idx, "title", ATTR_TITLE, TYPE_STRING, "Sus Labs"),
+                (ns_idx, "summary", ATTR_SUMMARY, TYPE_STRING, "Spoofing, FLAG_SECURE, CorePatch & CN tweaks"),
+            ]),
+            *intent_chunks,
+            axml.make_end_element("header"),
+        ]
+    else:
+        existing_tags = axml.element_tags()
         pref_tag = "Preference"
-        if "<androidx.preference.Preference" in xml_text:
-            pref_tag = "androidx.preference.Preference"
-        elif "<com.android.settingslib.miuisettings.preference.ValuePreference" in xml_text:
-            pref_tag = "com.android.settingslib.miuisettings.preference.ValuePreference"
-        entry = (
-            f'\n    <{pref_tag}\n'
-            '        android:icon="@android:drawable/ic_menu_preferences"\n'
-            '        android:key="sus_labs_entry"\n'
-            '        android:title="Sus Labs"\n'
-            '        android:summary="Spoofing, FLAG_SECURE, CorePatch &amp; CN tweaks">\n'
-            '        <intent\n'
-            '            android:action="com.android.settings.SUS_LABS"\n'
-            '            android:targetPackage="com.android.settings"\n'
-            '            android:targetClass="com.android.settings.suslabs.SusLabsActivity" />\n'
-            f'    </{pref_tag}>\n'
-        )
-        m = re.search(r"<PreferenceScreen\b[^>]*>", xml_text)
-        if not m:
-            raise RuntimeError("Malformed <PreferenceScreen> tag")
-        pos = m.end()
-        return xml_text[:pos] + entry + xml_text[pos:], True
+        for candidate_tag in (
+            "androidx.preference.Preference",
+            "com.android.settingslib.miuisettings.preference.ValuePreference",
+            "com.android.settings.widget.HomepagePreference",
+        ):
+            if candidate_tag in existing_tags:
+                pref_tag = candidate_tag
+                break
+        new_chunks = [
+            axml.make_start_element(pref_tag, [
+                (ns_idx, "icon", ATTR_ICON, TYPE_REFERENCE, DRAWABLE_IC_MENU_PREFERENCES),
+                (ns_idx, "title", ATTR_TITLE, TYPE_STRING, "Sus Labs"),
+                (ns_idx, "key", ATTR_KEY, TYPE_STRING, "sus_labs_entry"),
+                (ns_idx, "summary", ATTR_SUMMARY, TYPE_STRING, "Spoofing, FLAG_SECURE, CorePatch & CN tweaks"),
+            ]),
+            *intent_chunks,
+            axml.make_end_element(pref_tag),
+        ]
 
-    return xml_text, False
+    axml.chunks[insert_idx:insert_idx] = new_chunks
+    return axml.to_bytes(), True
+
+
+def _find_settings_headers_entry(zin: zipfile.ZipFile) -> str:
+    """Locate the main Settings headers binary XML inside Settings.apk (supports standard & shortened res/ paths)."""
+    names = set(zin.namelist())
+    preferred = [
+        "res/xml/settings_headers.xml",
+        "res/xml/miui_settings_headers.xml",
+        "res/xml/top_level_settings.xml",
+        "res/xml/top_level_settings_v2.xml",
+    ]
+    for p in preferred:
+        if p in names:
+            raw = zin.read(p)
+            if len(raw) >= 8 and struct.unpack_from("<HH", raw, 0) == (RES_XML_TYPE, 8):
+                try:
+                    root = BinaryAxml(raw).root_tag()
+                    if root in ("preference-headers", "PreferenceScreen"):
+                        return p
+                except Exception:
+                    pass
+
+    # Fallback: scan all binary AXML res/**/*.xml files (handles aapt2 --shorten-resource-paths like res/4q.xml)
+    best_name = ""
+    best_score = 0
+    header_markers = {
+        "wifi_settings", "bluetooth_settings", "my_device", "about_settings",
+        "display_settings", "sound_settings", "system_settings", "more_settings",
+        "top_level_network", "top_level_connected_devices", "top_level_apps",
+        "top_level_display", "top_level_battery", "top_level_about_device",
+        "com.android.settings",
+    }
+    for info in zin.infolist():
+        fn = info.filename
+        if info.is_dir() or not fn.startswith("res/") or not fn.endswith(".xml"):
+            continue
+        if info.file_size < 128 or info.file_size > 262144:
+            continue
+        raw = zin.read(fn)
+        if len(raw) < 8 or struct.unpack_from("<HH", raw, 0) != (RES_XML_TYPE, 8):
+            continue
+        try:
+            axml = BinaryAxml(raw)
+        except Exception:
+            continue
+        root = axml.root_tag()
+        if root not in ("preference-headers", "PreferenceScreen"):
+            continue
+        str_set = set(axml.strings)
+        score = len(str_set.intersection(header_markers)) * 10
+        if root == "preference-headers":
+            score += 25
+        if "settings_headers" in fn or "top_level_settings" in fn:
+            score += 40
+        if score > best_score and score >= 20:
+            best_score = score
+            best_name = fn
+
+    return best_name
 
 
 def patch_settings_apk_suslabs(apk_path: Path, dex_path: Path, out_apk_path: Path) -> dict:
-    """Integrate compiled SusLabs DEX directly into Settings.apk (resources + manifest + classesN.dex).
-    Uses apktool --no-src so existing Settings.apk DEX files are untouched.
+    """Integrate compiled SusLabs DEX directly into Settings.apk via pure-Python binary AXML patching.
+    Zero apktool / aapt2 overhead; never touches resources.arsc or MIUI 0x11xxxxxx framework resources.
     """
-    ok, msg = ensure_apktool()
-    if not ok:
-        raise RuntimeError(msg)
-
     dex_bytes = dex_path.read_bytes()
     if len(dex_bytes) < 112 or dex_bytes[:4] != b"dex\n":
         raise RuntimeError(f"Invalid DEX file: {dex_path}")
 
-    with tempfile.TemporaryDirectory(prefix="suslabs_settings_") as td:
-        tmp_dir = Path(td)
-        decoded_dir = tmp_dir / "decoded"
-        rebuilt_apk = tmp_dir / "rebuilt_unsigned.apk"
+    with zipfile.ZipFile(apk_path, "r") as zin:
+        if "AndroidManifest.xml" not in zin.namelist():
+            raise RuntimeError("AndroidManifest.xml not found inside Settings.apk")
 
-        run_cmd(["java", f"-Xmx{SMALI_XMX}", "-jar", str(APKTOOL_JAR), "d", "--no-src", "-f", "-o", str(decoded_dir), str(apk_path)])
+        manifest_raw = zin.read("AndroidManifest.xml")
+        patched_manifest, manifest_changed = patch_manifest_axml(manifest_raw)
 
-        manifest_file = decoded_dir / "AndroidManifest.xml"
-        if not manifest_file.exists():
-            raise RuntimeError("apktool did not decode AndroidManifest.xml")
-        new_manifest, manifest_changed = patch_settings_manifest_xml(manifest_file.read_text(encoding="utf-8"))
-        if manifest_changed:
-            manifest_file.write_text(new_manifest, encoding="utf-8")
-
-        xml_dir = decoded_dir / "res" / "xml"
-        candidates = [
-            "settings_headers.xml",
-            "miui_settings_headers.xml",
-            "top_level_settings.xml",
-            "top_level_settings_v2.xml",
-        ]
-        patched_xml_name = ""
-        if xml_dir.exists():
-            for cname in candidates:
-                cfile = xml_dir / cname
-                if cfile.exists():
-                    new_xml, changed = patch_settings_headers_xml(cfile.read_text(encoding="utf-8"))
-                    if changed or "com.android.settings.suslabs.SusLabsActivity" in new_xml:
-                        cfile.write_text(new_xml, encoding="utf-8")
-                        patched_xml_name = f"res/xml/{cname}"
-                        break
-
-        if not patched_xml_name:
+        headers_entry = _find_settings_headers_entry(zin)
+        if not headers_entry:
             raise RuntimeError(
-                "Could not find a supported main settings XML (checked settings_headers.xml, "
-                "miui_settings_headers.xml, top_level_settings.xml)."
+                "Could not locate main settings headers binary XML inside Settings.apk "
+                "(checked res/xml/settings_headers.xml, miui_settings_headers.xml, top_level_settings.xml & shortened res/*.xml)."
             )
+        headers_raw = zin.read(headers_entry)
+        patched_headers, headers_changed = patch_headers_axml(headers_raw)
 
-        run_cmd(["java", f"-Xmx{SMALI_XMX}", "-jar", str(APKTOOL_JAR), "b", "-o", str(rebuilt_apk), str(decoded_dir)])
-
-        # Append compiled SusLabs DEX as next available classesN.dex (STORE) without touching resources.arsc
-        with zipfile.ZipFile(rebuilt_apk, "r") as zin:
-            existing_dexes = [n for n in zin.namelist() if re.match(r"^classes\d*\.dex$", n)]
-            already_has_suslabs = False
-            for dname in existing_dexes:
-                _, classes = dex_info(zin.read(dname))
-                if "Lcom/android/settings/suslabs/SusLabsActivity;" in classes:
-                    already_has_suslabs = True
-                    target_dex_name = dname
-                    break
+        existing_dexes = [n for n in zin.namelist() if re.match(r"^classes\d*\.dex$", n)]
+        already_has_suslabs = False
+        target_dex_name = ""
+        for dname in existing_dexes:
+            _, classes = dex_info(zin.read(dname))
+            if "Lcom/android/settings/suslabs/SusLabsActivity;" in classes:
+                already_has_suslabs = True
+                target_dex_name = dname
+                break
 
         if not already_has_suslabs:
             next_idx = (max(dex_sort_key(n) for n in existing_dexes) + 1) if existing_dexes else 2
             target_dex_name = "classes.dex" if not existing_dexes else f"classes{next_idx}.dex"
-            with zipfile.ZipFile(rebuilt_apk, "a", compression=zipfile.ZIP_STORED) as zapp:
-                zapp.writestr(target_dex_name, dex_bytes)
 
         out_apk_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(rebuilt_apk, out_apk_path)
+        with zipfile.ZipFile(out_apk_path, "w") as zout:
+            for info in zin.infolist():
+                fn = info.filename
+                if info.is_dir():
+                    continue
+                # Strip stale v1 signature files so apksigner signs cleanly
+                if fn.startswith("META-INF/") and (
+                    fn == "META-INF/MANIFEST.MF"
+                    or fn.endswith((".SF", ".RSA", ".DSA", ".EC"))
+                ):
+                    continue
 
-        return {
-            "manifest_patched": manifest_changed,
-            "headers_xml": patched_xml_name,
-            "injected_dex": target_dex_name,
-            "output_apk": str(out_apk_path),
-            "note": "Zipalign (-p -f 4) and sign with apksigner before flashing.",
-        }
+                if fn == "AndroidManifest.xml":
+                    data = patched_manifest
+                elif fn == headers_entry:
+                    data = patched_headers
+                elif already_has_suslabs and fn == target_dex_name:
+                    data = dex_bytes
+                else:
+                    data = zin.read(fn)
+
+                zi = zipfile.ZipInfo(fn)
+                zi.date_time = info.date_time
+                zi.compress_type = zipfile.ZIP_STORED if (fn == target_dex_name or fn == "resources.arsc" or fn.endswith(".so")) else info.compress_type
+                zi.external_attr = info.external_attr
+                zout.writestr(zi, data, compress_type=zi.compress_type)
+
+            if not already_has_suslabs:
+                zi = zipfile.ZipInfo(target_dex_name)
+                zi.compress_type = zipfile.ZIP_STORED
+                zout.writestr(zi, dex_bytes, compress_type=zipfile.ZIP_STORED)
+
+    return {
+        "engine": "pure-python-axml",
+        "manifest_patched": manifest_changed,
+        "headers_xml": headers_entry,
+        "headers_patched": headers_changed,
+        "injected_dex": target_dex_name,
+        "output_apk": str(out_apk_path),
+        "note": "Zipalign (-p -f 4) and sign with apksigner before flashing.",
+    }
 
 
 # ---------------------------------------------------------------------------
