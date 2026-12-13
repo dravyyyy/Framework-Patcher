@@ -11,10 +11,13 @@ import android.os.Parcel;
 import android.os.PowerManager;
 import android.provider.Settings;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
 import java.lang.reflect.Method;
 
+/**
+ * SusLabsStore v3.0 — 100% Rootless (Native uid=1000 System APIs Only).
+ * Never invokes 'su' — works identically for manual ROM installations and
+ * KernelSU / Magisk / APatch module users without triggering root prompts.
+ */
 public final class SusLabsStore {
     public static final String KEY_GPHOTOS     = "suslabs_gphotos";
     public static final String KEY_120FPS      = "suslabs_120fps";
@@ -124,7 +127,7 @@ public final class SusLabsStore {
         return allOk;
     }
 
-    // --- Status Tiles & Telemetry (Zero su required) ---
+    // --- Status Tiles & Telemetry (Pure System APIs) ---
 
     public static String getSystemProp(String key, String def) {
         try {
@@ -134,6 +137,17 @@ public final class SusLabsStore {
             return (val == null || val.isEmpty()) ? def : val;
         } catch (Throwable ignored) {
             return def;
+        }
+    }
+
+    public static boolean setSystemProp(String key, String val) {
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            Method m = sp.getMethod("set", String.class, String.class);
+            m.invoke(null, key, val);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -177,26 +191,9 @@ public final class SusLabsStore {
         return "Rate: " + hzStr + "  •  Anim: " + anim + "  •  Perf: " + perf + "  •  DNS: " + dns;
     }
 
-    // --- Integrity Actions ---
-
-    public static String checkTrickyStoreStatus() {
-        String out = runOptionalSuOutput(
-            "KB=0; TG=0; " +
-            "[ -s /data/adb/tricky_store/keybox.xml ] && KB=1; " +
-            "[ -s /data/adb/tricky_store/target.txt ] && TG=$(wc -l < /data/adb/tricky_store/target.txt | tr -d ' '); " +
-            "echo \"keybox=$KB targets=$TG\""
-        );
-        if (out == null || out.isEmpty()) {
-            return "Root needed to read /data/adb/tricky_store (grant su to Settings if desired)";
-        }
-        if (out.contains("keybox=1")) {
-            return "Tricky Store OK (" + out + ")";
-        }
-        return "No keybox.xml found (" + out + ")";
-    }
+    // --- Integrity Actions (Pure uid=1000) ---
 
     public static boolean clearPlayIntegrityCaches(Context ctx) {
-        // Native uid=1000 path first (no su needed)
         boolean anyOk = false;
         try {
             PackageManager pm = ctx.getPackageManager();
@@ -217,29 +214,7 @@ public final class SusLabsStore {
         return anyOk;
     }
 
-    public static boolean applyNativeResetprop() {
-        String cmd =
-            "RP=\"\"; " +
-            "for C in /data/adb/ksu/bin/resetprop /data/adb/ap/bin/resetprop $(command -v resetprop 2>/dev/null); do " +
-            "  [ -x \"$C\" ] && RP=\"$C\" && break; " +
-            "done; " +
-            "[ -z \"$RP\" ] && exit 1; " +
-            "$RP -n ro.boot.verifiedbootstate green >/dev/null 2>&1; " +
-            "$RP -n ro.boot.vbmeta.device_state locked >/dev/null 2>&1; " +
-            "$RP -n ro.boot.veritymode enforcing >/dev/null 2>&1; " +
-            "$RP -n ro.boot.flash.locked 1 >/dev/null 2>&1; " +
-            "$RP -n ro.secureboot.lockstate locked >/dev/null 2>&1; " +
-            "$RP -n ro.boot.lockstate locked >/dev/null 2>&1; " +
-            "$RP -n ro.debuggable 0 >/dev/null 2>&1; " +
-            "$RP -n ro.secure 1 >/dev/null 2>&1; " +
-            "$RP -n ro.adb.secure 1 >/dev/null 2>&1; " +
-            "$RP -n sys.oem_unlock_allowed 0 >/dev/null 2>&1; " +
-            "$RP -n ro.oem_unlock_supported 0 >/dev/null 2>&1; " +
-            "exit 0";
-        return runOptionalSu(cmd);
-    }
-
-    // --- Performance Controls ---
+    // --- Performance Controls (Pure uid=1000) ---
 
     public static boolean isPerformanceModeOn(Context ctx) {
         try {
@@ -269,13 +244,12 @@ public final class SusLabsStore {
     }
 
     public static boolean setPhantomKillerDisabled(Context ctx, boolean disabled) {
-        boolean ok = false;
         try {
-            ok = Settings.Global.putString(ctx.getContentResolver(),
+            return Settings.Global.putString(ctx.getContentResolver(),
                     "settings_enable_monitor_phantom_procs", disabled ? "false" : "true");
         } catch (Throwable ignored) {
+            return false;
         }
-        return ok;
     }
 
     public static boolean isFastAnimationsEnabled(Context ctx) {
@@ -313,25 +287,13 @@ public final class SusLabsStore {
             ok = Settings.Secure.putInt(ctx.getContentResolver(), "miui_optimization", disabled ? 0 : 1);
         } catch (Throwable ignored) {
         }
-        try {
-            Class<?> sp = Class.forName("android.os.SystemProperties");
-            Method setM = sp.getMethod("set", String.class, String.class);
-            setM.invoke(null, "persist.sys.miui_optimization", disabled ? "false" : "true");
+        if (setSystemProp("persist.sys.miui_optimization", disabled ? "false" : "true")) {
             ok = true;
-        } catch (Throwable ignored) {
         }
         return ok;
     }
 
-    public static boolean dropRamCaches() {
-        return runOptionalSu("sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null; exit 0");
-    }
-
-    public static boolean triggerBgDexopt() {
-        return runOptionalSu("cmd package bg-dexopt-job >/dev/null 2>&1 &");
-    }
-
-    // --- Display Controls (Native SurfaceFlinger Binder — Zero su needed!) ---
+    // --- Display Controls (Pure SurfaceFlinger Binder + Settings) ---
 
     public static int getRefreshRateHz(Context ctx) {
         try {
@@ -346,23 +308,22 @@ public final class SusLabsStore {
     }
 
     public static boolean setRefreshRateHz(Context ctx, int hz) {
-        boolean ok = false;
         try {
             if (hz <= 0) {
                 Settings.System.putFloat(ctx.getContentResolver(), "min_refresh_rate", 60f);
                 Settings.System.putFloat(ctx.getContentResolver(), "peak_refresh_rate", 144f);
                 Settings.Secure.putInt(ctx.getContentResolver(), "user_refresh_rate", 120);
-                ok = true;
+                return true;
             } else {
                 Settings.System.putFloat(ctx.getContentResolver(), "min_refresh_rate", (float) hz);
                 Settings.System.putFloat(ctx.getContentResolver(), "peak_refresh_rate", (float) hz);
                 Settings.Secure.putInt(ctx.getContentResolver(), "user_refresh_rate", hz);
                 Settings.System.putInt(ctx.getContentResolver(), "miui_refresh_rate", hz);
-                ok = true;
+                return true;
             }
         } catch (Throwable ignored) {
+            return false;
         }
-        return ok;
     }
 
     public static boolean isWindowBlurEnabled(Context ctx) {
@@ -404,20 +365,14 @@ public final class SusLabsStore {
     }
 
     public static boolean setShowRefreshRateOverlay(boolean show) {
-        if (transactSurfaceFlinger(1034, show ? 1 : 0)) {
-            return true;
-        }
-        return runOptionalSu("service call SurfaceFlinger 1034 i32 " + (show ? "1" : "0") + " >/dev/null 2>&1");
+        return transactSurfaceFlinger(1034, show ? 1 : 0);
     }
 
     public static boolean setDisableHwOverlays(boolean disable) {
-        if (transactSurfaceFlinger(1008, disable ? 1 : 0)) {
-            return true;
-        }
-        return runOptionalSu("service call SurfaceFlinger 1008 i32 " + (disable ? "1" : "0") + " >/dev/null 2>&1");
+        return transactSurfaceFlinger(1008, disable ? 1 : 0);
     }
 
-    // --- Network & Privacy ---
+    // --- Network & Privacy (Pure uid=1000) ---
 
     public static boolean isAdGuardDnsEnabled(Context ctx) {
         try {
@@ -480,7 +435,7 @@ public final class SusLabsStore {
         return false;
     }
 
-    // --- Package & System Actions (Native uid=1000 APIs — Zero su needed!) ---
+    // --- Package & System Actions (Pure uid=1000) ---
 
     public static boolean forceStopPackage(Context ctx, String pkg) {
         try {
@@ -521,19 +476,15 @@ public final class SusLabsStore {
             freeM.invoke(pm, Long.MAX_VALUE / 2L, null);
             return true;
         } catch (Throwable ignored) {
+            return false;
         }
-        return runOptionalSu("pm trim-caches 999G >/dev/null 2>&1; sync");
     }
 
     public static boolean restartSystemUi(Context ctx) {
-        if (forceStopPackage(ctx, "com.android.systemui")) {
-            return true;
-        }
-        return runOptionalSu("pkill -f com.android.systemui >/dev/null 2>&1");
+        return forceStopPackage(ctx, "com.android.systemui");
     }
 
     public static boolean rebootDevice(Context ctx, String mode) {
-        // Native PowerManager.reboot() works directly as uid=1000 (Settings has REBOOT permission)
         try {
             PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
             if (pm != null) {
@@ -548,12 +499,7 @@ public final class SusLabsStore {
             }
         } catch (Throwable ignored) {
         }
-        if ("recovery".equals(mode)) {
-            return runOptionalSu("svc power reboot recovery || reboot recovery");
-        } else if ("bootloader".equals(mode)) {
-            return runOptionalSu("svc power reboot bootloader || reboot bootloader");
-        }
-        return runOptionalSu("svc power reboot || reboot");
+        return false;
     }
 
     public static boolean applyCnKeepAlive(Context ctx) {
@@ -574,7 +520,6 @@ public final class SusLabsStore {
         } catch (Throwable ignored) {
         }
 
-        // Send GCM reconnect broadcasts natively via system Context
         try {
             Intent r1 = new Intent("com.google.android.intent.action.GCM_RECONNECT");
             r1.setPackage("com.google.android.gms");
@@ -586,36 +531,5 @@ public final class SusLabsStore {
         } catch (Throwable ignored) {
         }
         return anyOk;
-    }
-
-    private static boolean runOptionalSu(String command) {
-        Process proc = null;
-        try {
-            proc = new ProcessBuilder("su", "-c", command).redirectErrorStream(true).start();
-            return proc.waitFor() == 0;
-        } catch (Throwable ignored) {
-            return false;
-        } finally {
-            if (proc != null) {
-                try { proc.destroy(); } catch (Throwable ignored) {}
-            }
-        }
-    }
-
-    private static String runOptionalSuOutput(String command) {
-        Process proc = null;
-        try {
-            proc = new ProcessBuilder("su", "-c", command).redirectErrorStream(true).start();
-            BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream()));
-            String line = br.readLine();
-            proc.waitFor();
-            return line != null ? line.trim() : "";
-        } catch (Throwable ignored) {
-            return "";
-        } finally {
-            if (proc != null) {
-                try { proc.destroy(); } catch (Throwable ignored) {}
-            }
-        }
     }
 }
