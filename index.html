@@ -2817,7 +2817,7 @@
     <div class="galaxy-vignette" aria-hidden="true"></div>
     <div id="drop-overlay">
         <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-        <span>Drop JAR, ZIP, or DEX Files</span>
+        <span>Drop JAR, APK, ZIP, or DEX Files</span>
         <span style="font-size: 0.78rem; color: #94A3B8; font-weight: 400;">Release anywhere to add to queue</span>
     </div>
 
@@ -2872,7 +2872,7 @@
                     Demo
                 </button>
             </div>
-            <input type="file" id="file-picker" multiple accept=".jar,.zip,.dex">
+            <input type="file" id="file-picker" multiple accept=".jar,.apk,.zip,.dex">
             <input type="file" id="folder-picker" webkitdirectory multiple>
 
             <div class="file-queue is-empty" id="file-queue" onclick="onUploadZoneClick(event)"></div>
@@ -2886,6 +2886,9 @@
                 </button>
                 <button type="button" class="target-slot-pill" id="slot-miui-services" onclick="triggerFilePicker()">
                     <span class="slot-dot"></span>miui-services.jar
+                </button>
+                <button type="button" class="target-slot-pill" id="slot-settings" onclick="triggerFilePicker()">
+                    <span class="slot-dot"></span>Settings.apk
                 </button>
             </div>
 
@@ -2929,6 +2932,17 @@
                             <div class="url-tile-row">
                                 <input type="url" class="soft-input url-tile-input" id="cloud-url-miui-services" placeholder="Paste miui-services.jar link" onkeydown="if(event.key==='Enter') importCloudUrl('miui-services.jar')">
                                 <button type="button" class="btn btn-secondary url-tile-fetch" id="url-fetch-miui-services" onclick="importCloudUrl('miui-services.jar')">Fetch</button>
+                            </div>
+                        </div>
+
+                        <div class="url-tile" id="url-slot-settings">
+                            <div class="url-tile-header">
+                                <span class="url-tile-name"><span class="slot-dot"></span>Settings.apk</span>
+                                <span class="url-tile-badge" id="url-badge-settings">system_ext/priv-app</span>
+                            </div>
+                            <div class="url-tile-row">
+                                <input type="url" class="soft-input url-tile-input" id="cloud-url-settings" placeholder="Paste Settings.apk link" onkeydown="if(event.key==='Enter') importCloudUrl('Settings.apk')">
+                                <button type="button" class="btn btn-secondary url-tile-fetch" id="url-fetch-settings" onclick="importCloudUrl('Settings.apk')">Fetch</button>
                             </div>
                         </div>
                     </div>
@@ -3740,6 +3754,15 @@
                 group: 'extras',
                 default: false,
                 patchType: 'root_hiding_smali_kit'
+            },
+            {
+                id: 'suslabs_settings',
+                title: 'Sus Labs (Settings.apk)',
+                sub: 'Integrates live toggles natively inside Settings.apk + system JARs',
+                targets: ['Settings.apk', 'services.jar', 'miui-services.jar'],
+                group: 'extras',
+                default: false,
+                patchType: 'suslabs_integrated_kit'
             }
         ];
 
@@ -3771,7 +3794,7 @@
         ];
 
         const PATCH_CATEGORIES = [
-            { id: 'extras', icon: ICONS.sliders, title: 'Extras', sub: 'Optional framework.jar Smali tweaks', collapsible: true }
+            { id: 'extras', icon: ICONS.sliders, title: 'Extras', sub: 'Smali spoofs & native Sus Labs (Settings.apk)', collapsible: true }
         ];
 
         const API_META = {
@@ -4115,7 +4138,7 @@
             }
 
             saveGhUrl();
-            const kit = resolveSelectedSmaliKit('gphotos_120fps');
+            const kit = (rawUrl.toLowerCase().includes('settings') && rawUrl.toLowerCase().includes('.apk')) ? 'suslabs_settings' : resolveSelectedSmaliKit('gphotos_120fps');
             const apiLevel = document.getElementById('android-version-select')?.value || '37';
             const androidVer = (API_META[apiLevel] && API_META[apiLevel].ver) || apiLevel;
 
@@ -4509,7 +4532,10 @@
             const labels = {
                 'gphotos_120fps': 'Pixel Props + 120FPS',
                 'root_hide': 'Root Hiding',
-                'gphotos_120fps+root_hide': 'Pixel Props + 120FPS + Root Hiding'
+                'gphotos_120fps+root_hide': 'Pixel Props + 120FPS + Root Hiding',
+                'suslabs_settings': 'Sus Labs (Settings.apk)',
+                'suslabs_services': 'Sus Labs (services.jar)',
+                'suslabs_miui_services': 'Sus Labs (miui-services.jar)'
             };
             return labels[kit] || 'Pixel Props + 120FPS';
         }
@@ -4518,11 +4544,14 @@
             const el = document.getElementById('gh-kit-hint');
             if (!el) return;
             const kit = resolveSelectedSmaliKit('');
-            if (!kit) {
+            const wantSl = isExtraPatchEnabled('suslabs_settings');
+            const parts = [];
+            if (kit) parts.push(formatSmaliKitLabel(kit));
+            if (wantSl) parts.push('Sus Labs (Settings.apk)');
+            if (parts.length === 0) {
                 el.textContent = 'Auto-runs with Build when an Extra is enabled';
             } else {
-                const kitLabel = formatSmaliKitLabel(kit);
-                el.innerHTML = `Selected: <strong>${escapeHtml(kitLabel)}</strong>`;
+                el.innerHTML = `Selected: <strong>${escapeHtml(parts.join(' + '))}</strong>`;
             }
         }
 
@@ -4585,7 +4614,8 @@
             if (list) {
                 const extrasIconMap = {
                     gphotos_120fps_smali: ICONS.zap,
-                    root_hiding: ICONS.lock
+                    root_hiding: ICONS.lock,
+                    suslabs_settings: ICONS.sliders
                 };
 
                 list.innerHTML = PATCH_CATEGORIES.map(cat => {
@@ -4703,7 +4733,7 @@
                 let changed = false;
                 for (const f of loadedFiles) {
                     const lower = f.name.toLowerCase();
-                    if (lower.includes('miui-services') || lower.includes('miui-framework')) {
+                    if (lower.includes('miui-services') || lower.includes('miui-framework') || lower.endsWith('.apk')) {
                         const desired = inferTargetPath(f.name);
                         if (f.targetPath !== desired) {
                             f.targetPath = desired;
@@ -5826,7 +5856,7 @@
             const folderPicker = document.getElementById('folder-picker');
             if (folderPicker) {
                 folderPicker.addEventListener('change', async (e) => {
-                    const matched = Array.from(e.target.files || []).filter(f => /\.(jar|zip|dex)$/i.test(f.name));
+                    const matched = Array.from(e.target.files || []).filter(f => /\.(jar|apk|zip|dex)$/i.test(f.name));
                     if (matched.length === 0) {
                         showToast('No supported files in folder', 'warn');
                     } else {
@@ -5891,9 +5921,14 @@
         });
 
         function detectFileKind(bytes, filename) {
-            if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4B && bytes[2] === 0x03 && bytes[3] === 0x04) return 'jar';
+            const lower = (filename || '').toLowerCase();
+            if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4B && bytes[2] === 0x03 && bytes[3] === 0x04) {
+                return lower.endsWith('.apk') ? 'apk' : 'jar';
+            }
             if (bytes.length >= 4 && bytes[0] === 0x64 && bytes[1] === 0x65 && bytes[2] === 0x78 && bytes[3] === 0x0A) return 'dex';
-            return filename.toLowerCase().endsWith('.dex') ? 'dex' : 'jar';
+            if (lower.endsWith('.dex')) return 'dex';
+            if (lower.endsWith('.apk')) return 'apk';
+            return 'jar';
         }
 
         function isLegacyFrameworkLayout() {
@@ -5903,8 +5938,14 @@
         }
 
         function inferTargetPath(name) {
-            if (isLegacyFrameworkLayout()) return 'system/framework/';
             const lower = name.toLowerCase();
+            if (lower.endsWith('.apk')) {
+                const folderName = lower.includes('settings') ? 'Settings' : name.replace(/\.apk$/i, '');
+                return isLegacyFrameworkLayout()
+                    ? `system/priv-app/${folderName}/`
+                    : `system/system_ext/priv-app/${folderName}/`;
+            }
+            if (isLegacyFrameworkLayout()) return 'system/framework/';
             return (lower.includes('miui-services') || lower.includes('miui-framework'))
                 ? 'system/system_ext/framework/'
                 : 'system/framework/';
@@ -5958,6 +5999,10 @@
             }
 
             upsertLoadedFile(name, arrayBuffer, kind);
+            if (kind === 'apk' && name.toLowerCase().includes('settings') && !isExtraPatchEnabled('suslabs_settings')) {
+                extraPatchState['suslabs_settings'] = true;
+                updatePatchCountBadge();
+            }
             return true;
         }
 
@@ -5985,7 +6030,8 @@
             const slots = [
                 { id: 'slot-framework',     urlId: 'url-slot-framework',     badgeId: 'url-badge-framework',     file: 'framework.jar',     dir: 'system/framework' },
                 { id: 'slot-services',      urlId: 'url-slot-services',      badgeId: 'url-badge-services',      file: 'services.jar',      dir: 'system/framework' },
-                { id: 'slot-miui-services', urlId: 'url-slot-miui-services', badgeId: 'url-badge-miui-services', file: 'miui-services.jar', dir: legacy ? 'system/framework' : 'system_ext/framework' }
+                { id: 'slot-miui-services', urlId: 'url-slot-miui-services', badgeId: 'url-badge-miui-services', file: 'miui-services.jar', dir: legacy ? 'system/framework' : 'system_ext/framework' },
+                { id: 'slot-settings',      urlId: 'url-slot-settings',      badgeId: 'url-badge-settings',      file: 'settings.apk',      dir: legacy ? 'system/priv-app' : 'system_ext/priv-app' }
             ];
             for (const s of slots) {
                 const isLoaded = names.has(s.file);
@@ -6023,7 +6069,7 @@
                     <div class="empty-state">
                         <div class="empty-state-icon">${ICONS.upload}</div>
                         <div class="empty-state-title">Drop files here</div>
-                        <div class="empty-state-sub">.jar &bull; .zip &bull; .dex</div>
+                        <div class="empty-state-sub">.jar &bull; .apk &bull; .zip &bull; .dex</div>
                     </div>`;
                 if (buildBtn) buildBtn.disabled = true;
                 return;
@@ -6062,7 +6108,14 @@
             if (isBuilding) return;
             const f = loadedFiles[idx];
             if (!f) return;
-            f.targetPath = f.targetPath.includes('system_ext') ? 'system/framework/' : 'system/system_ext/framework/';
+            if (f.kind === 'apk') {
+                const folderName = f.name.toLowerCase().includes('settings') ? 'Settings' : f.name.replace(/\.apk$/i, '');
+                f.targetPath = f.targetPath.includes('system_ext')
+                    ? `system/priv-app/${folderName}/`
+                    : `system/system_ext/priv-app/${folderName}/`;
+            } else {
+                f.targetPath = f.targetPath.includes('system_ext') ? 'system/framework/' : 'system/system_ext/framework/';
+            }
             renderQueue();
             showToast(`${f.name} -> ${f.targetPath}`);
         }
@@ -6102,7 +6155,8 @@
         const CLOUD_URL_SLOTS = [
             { inputId: 'cloud-url-framework',     btnId: 'url-fetch-framework',     name: 'framework.jar' },
             { inputId: 'cloud-url-services',      btnId: 'url-fetch-services',      name: 'services.jar' },
-            { inputId: 'cloud-url-miui-services', btnId: 'url-fetch-miui-services', name: 'miui-services.jar' }
+            { inputId: 'cloud-url-miui-services', btnId: 'url-fetch-miui-services', name: 'miui-services.jar' },
+            { inputId: 'cloud-url-settings',      btnId: 'url-fetch-settings',      name: 'Settings.apk' }
         ];
 
         async function importCloudUrl(singleTargetName = '') {
@@ -6719,8 +6773,9 @@
                         }
                     }
 
-                    // 3. ActivitySecurityHelper blocking intents -> return null
-                    if (wantCnGreeze && classDesc === 'Lmiui/app/ActivitySecurityHelper;' &&
+                    // 3. ActivitySecurityHelper blocking intents -> return null (handled dynamically when Sus Labs is active)
+                    const wantSusLabsDynamic = activePatches.some(p => p.patchType === 'suslabs_integrated_kit');
+                    if (wantCnGreeze && !wantSusLabsDynamic && classDesc === 'Lmiui/app/ActivitySecurityHelper;' &&
                         (mName === 'getMalwareBlockingIntent' || mName === 'getCheckStartActivityIntent') &&
                         retType === 'Landroid/content/Intent;' && regsSize >= 1) {
                         if (writeAlignedMethodStub(bytes, view, insnsPtr, insnsSize, [0x12, 0x00, 0x11, 0x00], codeOff)) {
@@ -7190,14 +7245,14 @@
             } catch (_) {}
         }
 
-        async function runOneClickGithubSmali(jarBytes, kit, apiLevel, basePct, slicePct) {
+        async function runOneClickGithubSmali(jarBytes, kit, apiLevel, basePct, slicePct, assetPrefix = 'fw', ext = 'jar', displayName = 'framework.jar') {
             const jobId = `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
-            const inAsset = `in_fw_${jobId}.jar`;
-            const outAsset = `out_fw_${jobId}.jar`;
+            const inAsset = `in_${assetPrefix}_${jobId}.${ext}`;
+            const outAsset = `out_${assetPrefix}_${jobId}.${ext}`;
 
-            setProgress(basePct + slicePct * 0.08, 'Uploading framework.jar chunks...');
+            setProgress(basePct + slicePct * 0.08, `Uploading ${displayName} chunks...`);
             await uploadJarInChunks(jarBytes, inAsset, (pct, cur, tot) => {
-                setProgress(basePct + slicePct * (0.08 + 0.24 * (pct / 100)), `Uploading part ${cur}/${tot} (${pct}%)...`);
+                setProgress(basePct + slicePct * (0.08 + 0.24 * (pct / 100)), `Uploading ${displayName} part ${cur}/${tot} (${pct}%)...`);
             });
 
             try {
@@ -7250,9 +7305,9 @@
                     throw new Error(`GitHub Actions polling timed out after ~6m. Inspect run: ${runUrl}`);
                 }
 
-                setProgress(basePct + slicePct * 0.85, 'Downloading spoofed framework.jar parts...');
+                setProgress(basePct + slicePct * 0.85, `Downloading patched ${displayName} parts...`);
                 const injectedBytes = await downloadStagedOutParts(outAsset, (pct, cur, tot) => {
-                    setProgress(basePct + slicePct * (0.85 + 0.13 * (pct / 100)), `Downloading part ${cur}/${tot} (${pct}%)...`);
+                    setProgress(basePct + slicePct * (0.85 + 0.13 * (pct / 100)), `Downloading ${displayName} part ${cur}/${tot} (${pct}%)...`);
                 });
                 return { bytes: injectedBytes, artifact, runUrl };
             } finally {
@@ -7348,6 +7403,7 @@
                 const totalFiles = loadedFiles.length;
                 const wantGPhotos120   = activePatches.some(p => p.patchType === 'gphotos_120fps_kit');
                 const wantRootHiding   = activePatches.some(p => p.patchType === 'root_hiding_smali_kit');
+                const wantSusLabs      = activePatches.some(p => p.patchType === 'suslabs_integrated_kit');
                 const wantPpuKit       = wantGPhotos120;
                 const smaliKitId       = resolveSelectedSmaliKit('');
                 const wantAnySmaliKit  = Boolean(smaliKitId);
@@ -7358,6 +7414,18 @@
                     rhInstHooks: 0, rhPropHooks: 0, rhSettingsHooks: 0, rhPkgHooks: 0
                 };
                 let frameworkJarProcessed = false;
+                let settingsApkPatched = false;
+                let susLabsServerHooks = 0;
+
+                // When Sus Labs is enabled, defer toggleable methods in services.jar / miui-services.jar to Smali engine
+                const SUSLABS_DYNAMIC_IDS = new Set([
+                    'sec_window', 'cp_verifysig', 'cp_downgrade', 'cp_shared_uid', 'cp_keyset', 'cp_perm_sig',
+                    'sec_miui_cap', 'miui_sysapp', 'cn_broadcast_coldstart', 'cn_broadcast_blocklist',
+                    'cn_coldstart_service', 'cn_no_forcestop', 'cn_smartpower_intercept', 'cn_greeze_off', 'cn_powerfrozen_off'
+                ]);
+                const staticBrowserPatches = wantSusLabs
+                    ? activePatches.filter(p => !SUSLABS_DYNAMIC_IDS.has(p.id))
+                    : activePatches;
 
                 for (let fIdx = 0; fIdx < totalFiles; fIdx++) {
                     const fileObj = loadedFiles[fIdx];
@@ -7369,8 +7437,68 @@
                     const lowerFileName = fileObj.name.toLowerCase();
                     if (enabledGroupTitles.length > 0) filePlanNames.push(...enabledGroupTitles);
                     if (lowerFileName === 'framework.jar' && wantAnySmaliKit) filePlanNames.push(formatSmaliKitLabel(smaliKitId));
+                    if (wantSusLabs && (fileObj.kind === 'apk' || lowerFileName === 'services.jar' || lowerFileName === 'miui-services.jar')) {
+                        filePlanNames.push('Sus Labs');
+                    }
                     log(`[TARGET] ${fileObj.name} -> ${filePlanNames.length > 0 ? filePlanNames.join(', ') : 'No patches enabled'}`);
                     await new Promise(r => setTimeout(r, 15));
+
+                    if (fileObj.kind === 'apk') {
+                        const rawApkBytes = new Uint8Array(fileObj.data);
+                        let finalApkBytes = rawApkBytes;
+                        if (wantSusLabs || lowerFileName.includes('settings')) {
+                            if (smaliEngineMode === 'server') {
+                                const baseUrl = getBackendUrl();
+                                if (!baseUrl) {
+                                    throw new Error('Smali Backend URL is empty. Set Live Server URL or switch to GitHub Actions.');
+                                }
+                                setProgress(basePct + slicePct * 0.35, `Patching ${fileObj.name} with Sus Labs via Live Server...`);
+                                let resp;
+                                try {
+                                    resp = await fetch(`${baseUrl}/api/patch-settings`, {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/octet-stream' },
+                                        body: rawApkBytes
+                                    });
+                                } catch (netErr) {
+                                    throw new Error(`Could not reach Live Server at ${baseUrl}. Start server.py or switch to GitHub Actions.`);
+                                }
+                                if (!resp.ok) {
+                                    const j = await safeParseJson(resp);
+                                    throw new Error(`Settings.apk patcher error: ${(j && j.error) ? j.error : 'HTTP ' + resp.status}`);
+                                }
+                                finalApkBytes = new Uint8Array(await resp.arrayBuffer());
+                                const hdrXml = resp.headers.get('X-SusLabs-Headers-Xml') || 'headers';
+                                const hdrDex = resp.headers.get('X-SusLabs-Dex') || 'classesN.dex';
+                                log(`[PATCH] ${fileObj.name} | Sus Labs integrated (${hdrXml}, ${hdrDex})`);
+                                reportLines.push(`PATCHED_SETTINGS ${fileObj.targetPath}${fileObj.name}: SusLabsActivity (${hdrDex}, ${hdrXml})`);
+                            } else {
+                                const ghRes = await runOneClickGithubSmali(
+                                    rawApkBytes, 'suslabs_settings', selectedApi,
+                                    basePct, slicePct, 'settings', 'apk', fileObj.name
+                                );
+                                if (!ghRes.bytes) {
+                                    throw new Error('GitHub Actions finished without returning patched Settings.apk bytes.');
+                                }
+                                finalApkBytes = ghRes.bytes;
+                                log(`[PATCH] ${fileObj.name} | Sus Labs integrated & signed via GitHub Actions`);
+                                reportLines.push(`PATCHED_SETTINGS ${fileObj.targetPath}${fileObj.name}: SusLabsActivity (GitHub Actions, signed)`);
+                            }
+                            settingsApkPatched = true;
+                            totalPatchedItems += 1;
+                        } else {
+                            log(`[SKIP] ${fileObj.name} -> Sus Labs toggle is OFF`);
+                        }
+
+                        moduleZip.file(`${fileObj.targetPath}${fileObj.name}`, finalApkBytes, { compression: 'STORE' });
+                        moduleZip.file(`${fileObj.targetPath}.replace`, '');
+                        directDownloads.push({
+                            name: fileObj.name,
+                            meta: `${settingsApkPatched ? 'Sus Labs integrated' : 'Unmodified'} • ${formatBytes(finalApkBytes.byteLength)}`,
+                            blob: new Blob([finalApkBytes], { type: 'application/vnd.android.package-archive' })
+                        });
+                        continue;
+                    }
 
                     if (fileObj.kind === 'dex') {
                         const rawBytes = new Uint8Array(fileObj.data);
@@ -7410,7 +7538,8 @@
                             await new Promise(r => setTimeout(r, 0));
                             const auditObj = fileObj.name.toLowerCase() === 'framework.jar' ? fwSpoofAudit : null;
                             if (auditObj) auditObj.checked = true;
-                            const { bytes: patchedDex, patchedNames } = await patchDexBuffer(rawBytes, activePatches, fileObj.name, filename, auditObj);
+                            const dexPatchList = (lowerFileName === 'services.jar' || lowerFileName === 'miui-services.jar') ? staticBrowserPatches : activePatches;
+                            const { bytes: patchedDex, patchedNames } = await patchDexBuffer(rawBytes, dexPatchList, fileObj.name, filename, auditObj);
                             alignedEntries.push({ name: filename, data: patchedDex });
                             if (patchedNames.length > 0) {
                                 jarModifiedCount += patchedNames.length;
@@ -7533,6 +7662,66 @@
                                 `<a class="direct-jar-chip" href="${escapeHtml(ghResult.artifact.download_url)}">${ICONS.download}<span>Download framework.jar (ZIP)</span></a>` +
                                 `<a class="direct-jar-chip" href="${escapeHtml(ghResult.runUrl)}" target="_blank" rel="noopener">View Run</a>`
                             );
+                        }
+                    }
+
+                    const isServicesJar = (lowerFileName === 'services.jar');
+                    const isMiuiServicesJar = (lowerFileName === 'miui-services.jar');
+                    if (wantSusLabs && (isServicesJar || isMiuiServicesJar)) {
+                        const slKit = isServicesJar ? 'suslabs_services' : 'suslabs_miui_services';
+                        const slEndpoint = isServicesJar ? '/api/patch-services' : '/api/patch-miui-services';
+                        const slPrefix = isServicesJar ? 'svc' : 'miui';
+                        if (smaliEngineMode === 'server') {
+                            const baseUrl = getBackendUrl();
+                            if (!baseUrl) {
+                                throw new Error('Smali Backend URL is empty. Set Live Server URL or switch to GitHub Actions.');
+                            }
+                            setProgress(basePct + slicePct * 0.92, `Injecting Sus Labs toggles into ${fileObj.name}...`);
+                            let resp;
+                            try {
+                                resp = await fetch(`${baseUrl}${slEndpoint}?api=${encodeURIComponent(selectedApi)}`, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/octet-stream' },
+                                    body: finalJarBytes
+                                });
+                            } catch (netErr) {
+                                throw new Error(`Could not reach Live Server at ${baseUrl} for ${fileObj.name}.`);
+                            }
+                            if (!resp.ok) {
+                                const j = await safeParseJson(resp);
+                                throw new Error(`Sus Labs ${fileObj.name} error: ${(j && j.error) ? j.error : 'HTTP ' + resp.status}`);
+                            }
+                            finalJarBytes = new Uint8Array(await resp.arrayBuffer());
+                            const postAlign = verifyZipAlign4(finalJarBytes);
+                            if (!postAlign.ok) {
+                                throw new Error(`Backend returned non-aligned ${fileObj.name} at offset ${postAlign.offset}`);
+                            }
+                            finalAlignCount = postAlign.count;
+                            const hooksCnt = parseInt(resp.headers.get('X-SusLabs-Hooks') || '1', 10) || 1;
+                            const flDex = resp.headers.get('X-SusLabs-Dex') || '';
+                            susLabsServerHooks += hooksCnt;
+                            jarModifiedCount += hooksCnt;
+                            totalPatchedItems += hooksCnt;
+                            log(`[PATCH] ${fileObj.name} | Sus Labs live toggles (${hooksCnt} hook(s), ${flDex})`);
+                            reportLines.push(`INJECTED_SUSLABS ${fileObj.name}: hooks=${hooksCnt}, flags_dex=${flDex}`);
+                        } else {
+                            const ghRes = await runOneClickGithubSmali(
+                                finalJarBytes, slKit, selectedApi,
+                                basePct + slicePct * 0.85, slicePct * 0.15, slPrefix, 'jar', fileObj.name
+                            );
+                            if (ghRes.bytes) {
+                                const postAlign = verifyZipAlign4(ghRes.bytes);
+                                if (!postAlign.ok) {
+                                    throw new Error(`GitHub Actions returned non-aligned ${fileObj.name} at offset ${postAlign.offset}`);
+                                }
+                                finalJarBytes = ghRes.bytes;
+                                finalAlignCount = postAlign.count;
+                                susLabsServerHooks += 1;
+                                jarModifiedCount += 1;
+                                totalPatchedItems += 1;
+                                log(`[PATCH] ${fileObj.name} | Sus Labs live toggles injected via GitHub Actions`);
+                                reportLines.push(`INJECTED_SUSLABS ${fileObj.name}: live Settings.Global toggles (GitHub Actions)`);
+                            }
                         }
                     }
 
@@ -7800,6 +7989,21 @@ for MIUI_JAR in miui-services.jar miui-framework.jar; do
   fi
 done
 
+# Bidirectional auto-align for Settings.apk (MIUI 13 /system/priv-app vs HyperOS /system/system_ext/priv-app)
+if [ -f "$MODPATH/system/priv-app/Settings/Settings.apk" ] && { [ -f "/system/system_ext/priv-app/Settings/Settings.apk" ] || [ -f "/system_ext/priv-app/Settings/Settings.apk" ]; } && [ ! -f "/system/priv-app/Settings/Settings.apk" ]; then
+  mkdir -p "$MODPATH/system/system_ext/priv-app/Settings"
+  mv -f "$MODPATH/system/priv-app/Settings/Settings.apk" "$MODPATH/system/system_ext/priv-app/Settings/Settings.apk"
+  touch "$MODPATH/system/system_ext/priv-app/Settings/.replace"
+  rm -rf "$MODPATH/system/priv-app/Settings" 2>/dev/null
+  ui_print "Adjusted Settings.apk -> /system/system_ext/priv-app/Settings/"
+elif [ -f "$MODPATH/system/system_ext/priv-app/Settings/Settings.apk" ] && [ -f "/system/priv-app/Settings/Settings.apk" ] && [ ! -f "/system/system_ext/priv-app/Settings/Settings.apk" ] && [ ! -f "/system_ext/priv-app/Settings/Settings.apk" ]; then
+  mkdir -p "$MODPATH/system/priv-app/Settings"
+  mv -f "$MODPATH/system/system_ext/priv-app/Settings/Settings.apk" "$MODPATH/system/priv-app/Settings/Settings.apk"
+  touch "$MODPATH/system/priv-app/Settings/.replace"
+  rm -rf "$MODPATH/system/system_ext/priv-app/Settings" 2>/dev/null
+  ui_print "Adjusted Settings.apk -> /system/priv-app/Settings/"
+fi
+
 set_perm_recursive $MODPATH/system 0 0 0755 0644
 
 # On odexed ROMs (e.g. MIUI 13 / A12), stale boot-framework.* and services.odex cause
@@ -7851,7 +8055,7 @@ else
   rm -rf /data/dalvik-cache/*/*framework*
   rm -rf /data/dalvik-cache/*/*services*
   rm -rf /data/dalvik-cache/*/*miui*
-  rm -rf /data/dalvik-cache/*/*SettingsProvider*
+  rm -rf /data/dalvik-cache/*/*Settings*
 fi
 rm -rf /data/misc/apexdata/com.android.art/dalvik-cache/*
 rm -rf /data/system/package_cache/*
@@ -7913,9 +8117,15 @@ ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART/ODEX caches cle
                         const rDex = fwSpoofAudit.rhuDex ? ` (${fwSpoofAudit.rhuDex})` : '';
                         verifiedParts.push(`${fwSpoofAudit.rhuClassName}${rDex} [Props:${fwSpoofAudit.rhPropHooks}, Settings:${fwSpoofAudit.rhSettingsHooks}, Pkgs:${fwSpoofAudit.rhPkgHooks}, Build:${fwSpoofAudit.rhInstHooks}]`);
                     }
-                    if (fwSpoofAudit.checked && verifiedParts.length > 0 && (!wantPpuKit || ppuOk) && (!wantRootHiding || rhOk)) {
+                    if (settingsApkPatched) {
+                        verifiedParts.push('Sus Labs integrated natively inside Settings.apk');
+                    }
+                    if (susLabsServerHooks > 0) {
+                        verifiedParts.push(`Sus Labs live server hooks (${susLabsServerHooks})`);
+                    }
+                    if (verifiedParts.length > 0 && (!wantPpuKit || ppuOk) && (!wantRootHiding || rhOk)) {
                         spoofBanner.classList.add('verified');
-                        spoofBanner.textContent = `Injected & verified in framework.jar: ${verifiedParts.join(' | ')}.`;
+                        spoofBanner.textContent = `Verified: ${verifiedParts.join(' | ')}.`;
                         spoofBanner.style.display = 'block';
                     } else if (fwSpoofAudit.checked && (fwSpoofAudit.hasClass || fwSpoofAudit.hasRootHideClass || wantAnySmaliKit)) {
                         spoofBanner.classList.add('pending');
