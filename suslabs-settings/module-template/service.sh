@@ -85,4 +85,44 @@ LOG="$MODDIR/bootloop_guard.log"
     rm -f "$FLAG"
     sync
   fi
+
+  # Boot-safe native property spoofing (RootHide v2 — respects suslabs_roothide flag)
+  RP_BIN=""
+  for RP_CAND in /data/adb/ksu/bin/resetprop /data/adb/ap/bin/resetprop "$(command -v resetprop 2>/dev/null)"; do
+    if [ -n "$RP_CAND" ] && [ -x "$RP_CAND" ]; then
+      RP_BIN="$RP_CAND"
+      break
+    fi
+  done
+  if [ -n "$RP_BIN" ] && [ "$(settings get global suslabs_roothide 2>/dev/null)" != "0" ]; then
+    spoof_if_unsafe() {
+      CUR_VAL=$(getprop "$1" 2>/dev/null)
+      [ -n "$CUR_VAL" ] && [ "$CUR_VAL" != "$2" ] && "$RP_BIN" -n "$1" "$2" >/dev/null 2>&1
+    }
+    spoof_if_unsafe ro.boot.verifiedbootstate green
+    spoof_if_unsafe ro.boot.vbmeta.device_state locked
+    spoof_if_unsafe ro.boot.veritymode enforcing
+    spoof_if_unsafe ro.boot.flash.locked 1
+    spoof_if_unsafe ro.secureboot.lockstate locked
+    spoof_if_unsafe ro.boot.lockstate locked
+    spoof_if_unsafe ro.boot.warranty_bit 0
+    spoof_if_unsafe ro.vendor.boot.warranty_bit 0
+    spoof_if_unsafe ro.warranty_bit 0
+    spoof_if_unsafe ro.debuggable 0
+    spoof_if_unsafe ro.secure 1
+    spoof_if_unsafe ro.adb.secure 1
+    spoof_if_unsafe sys.oem_unlock_allowed 0
+    for P_TAG in ro.build.tags ro.system.build.tags ro.vendor.build.tags ro.product.build.tags ro.system_ext.build.tags ro.odm.build.tags; do
+      CUR_T=$(getprop "$P_TAG" 2>/dev/null)
+      case "$CUR_T" in
+        *test-keys*|*dev-keys*) "$RP_BIN" -n "$P_TAG" release-keys >/dev/null 2>&1 ;;
+      esac
+    done
+    for P_TYPE in ro.build.type ro.system.build.type ro.vendor.build.type ro.product.build.type ro.system_ext.build.type ro.odm.build.type; do
+      CUR_TY=$(getprop "$P_TYPE" 2>/dev/null)
+      case "$CUR_TY" in
+        userdebug|eng) "$RP_BIN" -n "$P_TYPE" user >/dev/null 2>&1 ;;
+      esac
+    done
+  fi
 ) >/dev/null 2>&1 &
