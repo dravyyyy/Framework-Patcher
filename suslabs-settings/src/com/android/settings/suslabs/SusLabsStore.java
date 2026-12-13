@@ -4,7 +4,11 @@ import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.IBinder;
+import android.os.Parcel;
+import android.os.PowerManager;
 import android.provider.Settings;
 
 import java.io.BufferedReader;
@@ -71,6 +75,27 @@ public final class SusLabsStore {
 
     private SusLabsStore() {}
 
+    // --- OS Detection (MIUI vs HyperOS) ---
+
+    public static boolean isHyperOs() {
+        String hos = getSystemProp("ro.mi.os.version.name", "");
+        if (!hos.isEmpty()) return true;
+        String hosCode = getSystemProp("ro.mi.os.version.code", "");
+        return !hosCode.isEmpty();
+    }
+
+    public static String getOsDisplayName() {
+        String hos = getSystemProp("ro.mi.os.version.name", "");
+        if (!hos.isEmpty()) {
+            return "HyperOS " + hos.replace("OS", "").trim() + "  •  Android " + Build.VERSION.RELEASE;
+        }
+        String miui = getSystemProp("ro.miui.ui.version.name", "");
+        if (!miui.isEmpty()) {
+            return "MIUI " + miui.replace("V", "").trim() + "  •  Android " + Build.VERSION.RELEASE;
+        }
+        return "Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")";
+    }
+
     // --- Core Settings.Global Flags ---
 
     public static boolean getFlag(Context ctx, String key, boolean defaultVal) {
@@ -99,7 +124,7 @@ public final class SusLabsStore {
         return allOk;
     }
 
-    // --- Integrity & Telemetry ---
+    // --- Status Tiles & Telemetry (Zero su required) ---
 
     public static String getSystemProp(String key, String def) {
         try {
@@ -112,14 +137,47 @@ public final class SusLabsStore {
         }
     }
 
+    public static String getSeLinuxMode() {
+        try {
+            Class<?> se = Class.forName("android.os.SELinux");
+            Method isEnf = se.getMethod("isSELinuxEnforced");
+            boolean enforced = Boolean.TRUE.equals(isEnf.invoke(null));
+            return enforced ? "Enforcing" : "Permissive";
+        } catch (Throwable ignored) {
+            return "Unknown";
+        }
+    }
+
     public static String getIntegritySummary() {
         String vb = getSystemProp("ro.boot.verifiedbootstate", "unknown");
         String ds = getSystemProp("ro.boot.vbmeta.device_state", "unknown");
         String tags = Build.TAGS != null ? Build.TAGS : "unknown";
-        String se = runOptionalSuOutput("getenforce 2>/dev/null");
-        if (se == null || se.isEmpty()) se = "n/a";
-        return "Boot: " + vb + "  •  VBMeta: " + ds + "  •  SE: " + se + "  •  " + tags;
+        return "Boot: " + vb + "  •  VBMeta: " + ds + "  •  SE: " + getSeLinuxMode() + "  •  " + tags;
     }
+
+    public static String getHooksStatusSummary(Context ctx) {
+        boolean rh = getFlag(ctx, KEY_ROOTHIDE, true);
+        boolean cp = getFlag(ctx, KEY_COREPATCH, true);
+        boolean fs = getFlag(ctx, KEY_FLAG_SECURE, true);
+        boolean gp = getFlag(ctx, KEY_GPHOTOS, true);
+        boolean fps = getFlag(ctx, KEY_120FPS, true);
+        return "RootHide: " + (rh ? "ON" : "OFF")
+                + "  •  CorePatch: " + (cp ? "ON" : "OFF")
+                + "  •  Secure: " + (fs ? "OFF" : "ON")
+                + "  •  Photos: " + (gp ? "ON" : "OFF")
+                + "  •  120FPS: " + (fps ? "ON" : "OFF");
+    }
+
+    public static String getDisplayPerfSummary(Context ctx) {
+        int hz = getRefreshRateHz(ctx);
+        String hzStr = (hz == 0) ? "Auto" : (hz + "Hz");
+        String anim = isFastAnimationsEnabled(ctx) ? "0.5x" : "1.0x";
+        String perf = isPerformanceModeOn(ctx) ? "High" : "Balanced";
+        String dns = isAdGuardDnsEnabled(ctx) ? "AdGuard" : "Auto";
+        return "Rate: " + hzStr + "  •  Anim: " + anim + "  •  Perf: " + perf + "  •  DNS: " + dns;
+    }
+
+    // --- Integrity Actions ---
 
     public static String checkTrickyStoreStatus() {
         String out = runOptionalSuOutput(
@@ -129,7 +187,7 @@ public final class SusLabsStore {
             "echo \"keybox=$KB targets=$TG\""
         );
         if (out == null || out.isEmpty()) {
-            return "su required to inspect /data/adb/tricky_store";
+            return "Root needed to read /data/adb/tricky_store (grant su to Settings if desired)";
         }
         if (out.contains("keybox=1")) {
             return "Tricky Store OK (" + out + ")";
@@ -137,14 +195,26 @@ public final class SusLabsStore {
         return "No keybox.xml found (" + out + ")";
     }
 
-    public static boolean clearPlayIntegrityCaches() {
-        String cmd =
-            "rm -rf /data/user/0/com.android.vending/cache/* " +
-            "/data/user/0/com.google.android.gms/cache/* " +
-            "/data/user/0/com.google.android.gms/app_dg_cache/* >/dev/null 2>&1; " +
-            "am force-stop com.android.vending >/dev/null 2>&1; " +
-            "am force-stop com.google.android.gms >/dev/null 2>&1; exit 0";
-        return runOptionalSu(cmd);
+    public static boolean clearPlayIntegrityCaches(Context ctx) {
+        // Native uid=1000 path first (no su needed)
+        boolean anyOk = false;
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            Class<?> observerCls = Class.forName("android.content.pm.IPackageDataObserver");
+            Method delCache = pm.getClass().getMethod("deleteApplicationCacheFiles", String.class, observerCls);
+            for (String pkg : GMS_PACKAGES) {
+                try {
+                    delCache.invoke(pm, pkg, null);
+                    anyOk = true;
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        if (forceStopPackages(ctx, GMS_PACKAGES)) {
+            anyOk = true;
+        }
+        return anyOk;
     }
 
     public static boolean applyNativeResetprop() {
@@ -205,12 +275,6 @@ public final class SusLabsStore {
                     "settings_enable_monitor_phantom_procs", disabled ? "false" : "true");
         } catch (Throwable ignored) {
         }
-        if (disabled) {
-            runOptionalSu("device_config set_sync_disabled_for_tests persistent >/dev/null 2>&1; " +
-                    "device_config put activity_manager max_phantom_processes 2147483647 >/dev/null 2>&1");
-        } else {
-            runOptionalSu("device_config put activity_manager max_phantom_processes 32 >/dev/null 2>&1");
-        }
         return ok;
     }
 
@@ -249,7 +313,13 @@ public final class SusLabsStore {
             ok = Settings.Secure.putInt(ctx.getContentResolver(), "miui_optimization", disabled ? 0 : 1);
         } catch (Throwable ignored) {
         }
-        runOptionalSu("setprop persist.sys.miui_optimization " + (disabled ? "false" : "true") + " >/dev/null 2>&1");
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            Method setM = sp.getMethod("set", String.class, String.class);
+            setM.invoke(null, "persist.sys.miui_optimization", disabled ? "false" : "true");
+            ok = true;
+        } catch (Throwable ignored) {
+        }
         return ok;
     }
 
@@ -261,7 +331,7 @@ public final class SusLabsStore {
         return runOptionalSu("cmd package bg-dexopt-job >/dev/null 2>&1 &");
     }
 
-    // --- Display Controls ---
+    // --- Display Controls (Native SurfaceFlinger Binder — Zero su needed!) ---
 
     public static int getRefreshRateHz(Context ctx) {
         try {
@@ -272,7 +342,7 @@ public final class SusLabsStore {
             if (peak > 0f && peak <= 62f) return 60;
         } catch (Throwable ignored) {
         }
-        return 0; // Auto / dynamic
+        return 0;
     }
 
     public static boolean setRefreshRateHz(Context ctx, int hz) {
@@ -311,11 +381,39 @@ public final class SusLabsStore {
         }
     }
 
+    private static boolean transactSurfaceFlinger(int code, int value) {
+        Parcel data = null;
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            Method getSvc = sm.getMethod("getService", String.class);
+            IBinder flinger = (IBinder) getSvc.invoke(null, "SurfaceFlinger");
+            if (flinger != null) {
+                data = Parcel.obtain();
+                data.writeInterfaceToken("android.ui.ISurfaceComposer");
+                data.writeInt(value);
+                flinger.transact(code, data, null, 0);
+                return true;
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (data != null) {
+                try { data.recycle(); } catch (Throwable ignored) {}
+            }
+        }
+        return false;
+    }
+
     public static boolean setShowRefreshRateOverlay(boolean show) {
+        if (transactSurfaceFlinger(1034, show ? 1 : 0)) {
+            return true;
+        }
         return runOptionalSu("service call SurfaceFlinger 1034 i32 " + (show ? "1" : "0") + " >/dev/null 2>&1");
     }
 
     public static boolean setDisableHwOverlays(boolean disable) {
+        if (transactSurfaceFlinger(1008, disable ? 1 : 0)) {
+            return true;
+        }
         return runOptionalSu("service call SurfaceFlinger 1008 i32 " + (disable ? "1" : "0") + " >/dev/null 2>&1");
     }
 
@@ -382,7 +480,7 @@ public final class SusLabsStore {
         return false;
     }
 
-    // --- Package & System Actions ---
+    // --- Package & System Actions (Native uid=1000 APIs — Zero su needed!) ---
 
     public static boolean forceStopPackage(Context ctx, String pkg) {
         try {
@@ -415,15 +513,41 @@ public final class SusLabsStore {
         return false;
     }
 
-    public static boolean trimCaches() {
+    public static boolean trimCaches(Context ctx) {
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            Class<?> observerCls = Class.forName("android.content.pm.IPackageDataObserver");
+            Method freeM = pm.getClass().getMethod("freeStorageAndNotify", long.class, observerCls);
+            freeM.invoke(pm, Long.MAX_VALUE / 2L, null);
+            return true;
+        } catch (Throwable ignored) {
+        }
         return runOptionalSu("pm trim-caches 999G >/dev/null 2>&1; sync");
     }
 
-    public static boolean restartSystemUi() {
+    public static boolean restartSystemUi(Context ctx) {
+        if (forceStopPackage(ctx, "com.android.systemui")) {
+            return true;
+        }
         return runOptionalSu("pkill -f com.android.systemui >/dev/null 2>&1");
     }
 
-    public static boolean rebootDevice(String mode) {
+    public static boolean rebootDevice(Context ctx, String mode) {
+        // Native PowerManager.reboot() works directly as uid=1000 (Settings has REBOOT permission)
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                if ("recovery".equals(mode)) {
+                    pm.reboot("recovery");
+                } else if ("bootloader".equals(mode)) {
+                    pm.reboot("bootloader");
+                } else {
+                    pm.reboot(null);
+                }
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
         if ("recovery".equals(mode)) {
             return runOptionalSu("svc power reboot recovery || reboot recovery");
         } else if ("bootloader".equals(mode)) {
@@ -450,22 +574,16 @@ public final class SusLabsStore {
         } catch (Throwable ignored) {
         }
 
-        String cmd =
-            "device_config put activity_manager greezer_gms_limit false >/dev/null 2>&1; " +
-            "dumpsys greezer IM GMS disable >/dev/null 2>&1; " +
-            "for pkg in com.google.android.gms com.google.android.gsf com.android.vending; do " +
-            "  dumpsys deviceidle whitelist \"+$pkg\" >/dev/null 2>&1; " +
-            "  am set-standby-bucket \"$pkg\" active >/dev/null 2>&1; " +
-            "  cmd appops set \"$pkg\" 10008 allow >/dev/null 2>&1; " +
-            "  cmd appops set \"$pkg\" 10053 allow >/dev/null 2>&1; " +
-            "  cmd appops set \"$pkg\" RUN_IN_BACKGROUND allow >/dev/null 2>&1; " +
-            "  cmd appops set \"$pkg\" RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1; " +
-            "  dumpsys greezer LM add \"$pkg\" >/dev/null 2>&1; " +
-            "done; " +
-            "am broadcast -a com.google.android.intent.action.GCM_RECONNECT -p com.google.android.gms >/dev/null 2>&1; " +
-            "am broadcast -a com.google.android.intent.action.MCS_HEARTBEAT -p com.google.android.gms >/dev/null 2>&1";
-        if (runOptionalSu(cmd)) {
+        // Send GCM reconnect broadcasts natively via system Context
+        try {
+            Intent r1 = new Intent("com.google.android.intent.action.GCM_RECONNECT");
+            r1.setPackage("com.google.android.gms");
+            ctx.sendBroadcast(r1);
+            Intent r2 = new Intent("com.google.android.intent.action.MCS_HEARTBEAT");
+            r2.setPackage("com.google.android.gms");
+            ctx.sendBroadcast(r2);
             anyOk = true;
+        } catch (Throwable ignored) {
         }
         return anyOk;
     }
