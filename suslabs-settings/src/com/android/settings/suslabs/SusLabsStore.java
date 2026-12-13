@@ -4,7 +4,13 @@ import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.Parcel;
@@ -25,6 +31,7 @@ public final class SusLabsStore {
     public static final String KEY_FLAG_SECURE = "suslabs_flag_secure";
     public static final String KEY_COREPATCH   = "suslabs_corepatch";
     public static final String KEY_CN_NOTIF    = "suslabs_cn_notif";
+    public static final String KEY_HIDDEN_APPS = "suslabs_hidden_apps";
 
     public static final String[] ALL_KEYS = {
         KEY_GPHOTOS, KEY_120FPS, KEY_ROOTHIDE,
@@ -189,6 +196,71 @@ public final class SusLabsStore {
         String perf = isPerformanceModeOn(ctx) ? "High" : "Balanced";
         String dns = isAdGuardDnsEnabled(ctx) ? "AdGuard" : "Auto";
         return "Rate: " + hzStr + "  •  Anim: " + anim + "  •  Perf: " + perf + "  •  DNS: " + dns;
+    }
+
+
+    // --- Custom Hidden Apps (Zero Root — Stored in Settings.Global, read by RootHideUtils) ---
+
+    public static Set<String> getCustomHiddenApps(Context ctx) {
+        Set<String> set = new LinkedHashSet<>();
+        try {
+            String raw = Settings.Global.getString(ctx.getContentResolver(), KEY_HIDDEN_APPS);
+            if (raw != null && !raw.isEmpty()) {
+                for (String part : raw.split(",")) {
+                    String p = part.trim();
+                    if (!p.isEmpty()) set.add(p);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return set;
+    }
+
+    public static boolean setCustomHiddenApp(Context ctx, String pkg, boolean hidden) {
+        if (pkg == null || pkg.trim().isEmpty()) return false;
+        Set<String> set = getCustomHiddenApps(ctx);
+        if (hidden) {
+            set.add(pkg.trim());
+        } else {
+            set.remove(pkg.trim());
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String p : set) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(p);
+        }
+        try {
+            return Settings.Global.putString(ctx.getContentResolver(), KEY_HIDDEN_APPS, sb.toString());
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean clearCustomHiddenApps(Context ctx) {
+        try {
+            return Settings.Global.putString(ctx.getContentResolver(), KEY_HIDDEN_APPS, "");
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static List<String[]> getInstalledUserApps(Context ctx) {
+        List<String[]> list = new ArrayList<>();
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            List<ApplicationInfo> apps = pm.getInstalledApplications(0);
+            for (ApplicationInfo ai : apps) {
+                if (ai == null || ai.packageName == null) continue;
+                boolean isSystem = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+                if (isSystem) continue;
+                CharSequence lbl = pm.getApplicationLabel(ai);
+                String name = (lbl != null && lbl.length() > 0) ? lbl.toString() : ai.packageName;
+                list.add(new String[]{name, ai.packageName});
+            }
+            Collections.sort(list, (a, b) -> a[0].compareToIgnoreCase(b[0]));
+        } catch (Throwable ignored) {
+        }
+        return list;
     }
 
     // --- Integrity Actions (Pure uid=1000) ---

@@ -1,67 +1,73 @@
-<div align="center">
+# Framework-Patcher & Sus Labs (Integrated in `Settings.apk`)
 
-# CorePatch Studio `V1`
+Browser-based Android Framework / CorePatch / DSV / Secure Flag / HyperOS CN Notification patcher with **Sus Labs** integrated natively inside **`Settings.apk`** (no extra APK).
 
-**Browser-Based Android Framework & HyperOS Patcher**
-
-![Version](https://img.shields.io/badge/Version-V1-2563EB?style=for-the-badge)
-![Android](https://img.shields.io/badge/Android-12%E2%80%9317%20(API%2031%E2%80%9337)-10B981?style=for-the-badge)
-![ROMs](https://img.shields.io/badge/MIUI%2013%20%E2%80%93%20HyperOS%204-8B5CF6?style=for-the-badge)
-![Telegram](https://img.shields.io/badge/Telegram-@susdraven-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)
-
-Patch `framework.jar`, `services.jar`, `miui-services.jar`, and raw `.dex` files directly in your browser—complete with 4-byte `STORE` ZipAlign, 1-click `framework.jar` Smali injection, and built-in **Bootloop Auto-Disable Protection**.
-
-</div>
-
----
-
-### [Website](https://framework-patcher.vercel.app/)
-
-**CorePatch Studio V1** is a fast, client-side Android framework patching studio designed for **Magisk**, **KernelSU**, **KernelSU Next**, and **APatch**. All core DEX bytecode patching and 4-byte ZipAlign verification happen locally in your browser, while optional Smali injections (`Root Hiding`, `Google Photos Unlimited`, and `120FPS Games`) run seamlessly via **GitHub Actions** or a self-hosted **Live Server**.
+## Architecture (Zero Extra APK)
+- **Universal Toggle in CorePatch Studio**: Enabling **Sus Labs** (or dropping `Settings.apk`) automatically enables all Extras (`Pixel Props + 120FPS`, `Root Hiding`, and live `services.jar` / `miui-services.jar` toggles) so every switch inside **Settings → Sus Labs** works on the device immediately. You can still uncheck an individual Extra manually after toggling Sus Labs if desired.
+- **`Settings.apk` (`com.android.settings.suslabs.SusLabsActivity`)**:
+  - Compiled directly into `Settings.apk` as the next `classesN.dex` (zero extra XML layouts or `R.id` resource conflicts).
+  - Runs natively under `android.uid.system` — writes `Settings.Global` (`suslabs_*`) and calls `ActivityManager.forceStopPackage()` with no root prompts and no `privapp-permissions.xml`.
+  - Automatically adapts to MIUI/HyperOS Dark and Light themes.
+- **Toggle-Aware System JARs (`server.py`)**:
+  - `framework.jar` (`--inject`): `PixelPropsUtils` (`suslabs_gphotos`, `suslabs_120fps`) and `RootHideUtils` (`suslabs_roothide`).
+  - `services.jar` (`--patch-services`): `SusLabsSvcFlags` (`suslabs_flag_secure`, `suslabs_corepatch`).
+  - `miui-services.jar` (`--patch-miui-services`): `SusLabsMiuiFlags` (`suslabs_flag_secure`, `suslabs_corepatch`, `suslabs_cn_notif`).
+  - Both server flag helpers return `true` during early boot until `sys.boot_completed=1`, ensuring re-signed `Settings.apk` loads safely on every reboot.
 
 ---
 
-## Key Features
-
-### 1. In-Browser DEX & ZipAlign Engine
-- **100% Local Core Patching:** Extracts, patches, and repacks JAR/DEX files directly in your browser—no external uploads required for core patches.
-- **Bytecode & Verifier Safety:** Preserves exact Dalvik instruction widths, validates `try_item` boundaries, and automatically recalculates DEX SHA-1 and Adler-32 headers.
-- **Strict 4-Byte ZipAlign:** Repacks every JAR uncompressed (`STORE`) and verifies exact 4-byte alignment (`zipalign -c 4`).
-
-### 2. Version-Aware Patch Catalog (Android 12–17)
-Automatically filters out incompatible rules for your selected Android version and routes MIUI/HyperOS JARs between `system/framework/` and `system/system_ext/framework/` (with bidirectional path auto-alignment in `customize.sh` at flash time).
-
-| Category | Included Patches |
-| :--- | :--- |
-| **CorePatch & DSV** | APK signature verifier bypass, V1 signature scheme & manifest digest support, app downgrade allowance, SharedUID mismatch (A13+), Upgrade KeySet bypass, signature-level permission grants, surgical install/scan/reconcile bypasses, and HyperOS & AOSP *"are not updateable"* system app bypass (A13+). |
-| **Secure Flag** | Disables `FLAG_SECURE` in `WindowState` / `WindowManagerService` and bypasses MIUI/HyperOS display capture blocks for screenshots and screen recording. |
-| **CN Notification Fix** | International build gates (`IS_INTERNATIONAL_BUILD`), cold-start push broadcasts & services, background force-stop prevention, Greeze & SmartPower intercept disable, PowerFrozen/broadcast blocklist bypass (A13+/A14+), and optional HyperOS boot keep-alive guard. |
-
-### 3. Extras — Smali Injection Engine
-Powered by `baksmali`/`smali` 3.0.10 via 1-click chunked **GitHub Actions** staging (or optional **Live Server**):
-- **Root Hiding (`Lcom/internal/RootHideUtils;`):** Spoofs verified boot and build properties, hides ADB & Developer Options, normalizes `test-keys`/`dev-keys` Build tags, and hides root manager packages from user apps—while keeping Zygote, `system_server`, `SystemUI`, `Settings`, package installers, and `com.miui.*` / `com.xiaomi.*` processes completely untouched.
-- **Google Photos Unlimited (Pixel XL) & 120FPS Games (`Lcom/internal/PixelPropsUtils;`):** Injects Pixel XL spoofing and optional 120FPS game profiles directly into `framework.jar` (standalone or combined with Root Hiding).
-
-### 4. Built-In Bootloop Auto-Disable Protection (Module Only)
-Every generated module ZIP automatically includes a two-stage rescue guard:
-- **Next-Boot Auto-Disable (`post-fs-data.sh`):** Runs before modules are mounted. If the previous boot failed to finish, it automatically creates `disable`, clears ART/Dalvik caches, and triggers a clean reboot.
-- **Active Boot Watchdog (`service.sh`):** Monitors Zygote during startup and auto-disables the module if Zygote crash-loops 4 times or boot hangs past **240 seconds**. Once Android boots stably (`sys.boot_completed=1` + 20s), the guard disarms itself.
-- **Diagnostics:** Rescue events are logged to `/data/adb/modules/dsv_corepatch_module/bootloop_guard.log`.
+## Option A — Automated Build via GitHub Actions (Recommended)
+1. Push all files from this ZIP to `main`.
+2. Open **GitHub → Actions → CorePatch Studio — Unified Patcher & Sus Labs Builder → Run workflow**.
+3. Paste direct HTTPS links to whichever files you want patched (`Settings.apk`, `framework.jar`, `services.jar`, `miui-services.jar`), choose your API level (`31` for MIUI 13 / Android 12, `37` for HyperOS 4 / Android 17), and run.
+4. Download the **`SusLabs-Settings-Integrated`** artifact containing:
+   - `SusLabs_Integrated_API<ver>_susdraven.zip` — single ready-to-flash Magisk / KernelSU module (auto-aligns `/system/priv-app/Settings` vs `/system/system_ext/priv-app/Settings`, clears stale `.odex` / ART caches, and includes Bootloop Auto-Disable Guard).
+   - `rom_files/` — individual patched `Settings.apk`, `framework.jar`, `services.jar`, `miui-services.jar` for direct ROM baking.
+   - `manual_mt_manager/suslabs_classes.dex` — ready-made DEX fallback if you prefer patching `Settings.apk` manually in MT Manager.
 
 ---
 
-## Quick Usage
+## Option B — Manual `Settings.apk` Drop-In via MT Manager
+If a specific HyperOS `Settings.apk` rejects `apktool` resource rebuilding, grab `manual_mt_manager/suslabs_classes.dex` from the GitHub Actions run (or compile it with `javac` + `d8`) and apply these 3 steps in **MT Manager**:
 
-1. **Add Files:** Drop your device's stock deodexed `framework.jar`, `services.jar`, and `miui-services.jar` (or import via direct URL).
-2. **Select Patches:** Choose your core patch groups and optionally toggle **Extras** (`Root Hiding`, `Google Photos Unlimited`, or `120FPS Games`).
-3. **Build & Flash:** Select your matching **Android Version (12–17)**, click **Build Module**, and flash the generated `Framework-Patcher_Android*.zip` in **KernelSU / Magisk / APatch**.
-
-> **Note:** Always use stock deodexed JARs from the exact ROM build currently installed on your device. First boot after flashing may take slightly longer while ART rebuilds cleared caches.
-
----
-
-## Contact & Support
-
-Have questions, feedback, or bug reports? Reach out on Telegram:
-
-- **Developer:** [@susdraven](https://t.me/susdraven)
+1. **Add the DEX:** Open `Settings.apk` in MT Manager, check the highest `classesN.dex`, rename `suslabs_classes.dex` to the next number (e.g., `classes6.dex`), and add it (compression: **Store**).
+2. **Register the Activity in `AndroidManifest.xml`** (right before `</application>`):
+   ```xml
+   <activity
+       android:name="com.android.settings.suslabs.SusLabsActivity"
+       android:exported="true"
+       android:label="Sus Labs"
+       android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+       <intent-filter>
+           <action android:name="com.android.settings.SUS_LABS" />
+           <category android:name="android.intent.category.DEFAULT" />
+       </intent-filter>
+   </activity>
+   ```
+3. **Add the Menu Entry in `res/xml/settings_headers.xml`** (MIUI / HyperOS headers) or **`res/xml/top_level_settings.xml`** (`PreferenceScreen`):
+   - For `<preference-headers>`:
+     ```xml
+     <header
+         android:icon="@android:drawable/ic_menu_preferences"
+         android:title="Sus Labs"
+         android:summary="Spoofing, FLAG_SECURE, CorePatch &amp; CN tweaks">
+         <intent
+             android:action="com.android.settings.SUS_LABS"
+             android:targetPackage="com.android.settings"
+             android:targetClass="com.android.settings.suslabs.SusLabsActivity" />
+     </header>
+     ```
+   - For `<PreferenceScreen>`:
+     ```xml
+     <Preference
+         android:icon="@android:drawable/ic_menu_preferences"
+         android:key="sus_labs_entry"
+         android:title="Sus Labs"
+         android:summary="Spoofing, FLAG_SECURE, CorePatch &amp; CN tweaks">
+         <intent
+             android:action="com.android.settings.SUS_LABS"
+             android:targetPackage="com.android.settings"
+             android:targetClass="com.android.settings.suslabs.SusLabsActivity" />
+     </Preference>
+     ```
+4. Save, sign, and stage via module (with `.replace` inside the `Settings/` folder) or bake into the ROM with CorePatch active.

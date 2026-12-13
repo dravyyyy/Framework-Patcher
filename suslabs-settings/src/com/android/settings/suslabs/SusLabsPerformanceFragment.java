@@ -59,22 +59,6 @@ public class SusLabsPerformanceFragment extends BaseSusLabsFragment {
                     boolean ok = c != null && SusLabsStore.setMiuiOptDisabled(c, checked);
                     if (!ok) postToast("Failed to update MIUI optimization");
                 }));
-
-        PreferenceCategory catMem = addCategory(ctx, screen, "Memory & Runtime");
-        addAction(ctx, catMem,
-                "Drop kernel RAM caches",
-                "Flush pagecache to reclaim free memory immediately",
-                () -> runAsync(() -> {
-                    boolean ok = SusLabsStore.dropRamCaches();
-                    postToast(ok ? "Kernel RAM caches dropped" : "su required");
-                }));
-        addAction(ctx, catMem,
-                "Run background ART DexOpt",
-                "Trigger bg-dexopt-job to optimize installed app bytecode",
-                () -> runAsync(() -> {
-                    boolean ok = SusLabsStore.triggerBgDexopt();
-                    postToast(ok ? "Background ART optimization started" : "su required");
-                }));
     }
 
     @Override

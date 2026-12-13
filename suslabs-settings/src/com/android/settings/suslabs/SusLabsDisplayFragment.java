@@ -61,7 +61,7 @@ public class SusLabsDisplayFragment extends BaseSusLabsFragment {
                 false,
                 (checked) -> runAsync(() -> {
                     boolean ok = SusLabsStore.setShowRefreshRateOverlay(checked);
-                    if (!ok) postToast("su required");
+                    if (!ok) postToast("SurfaceFlinger call not permitted on this ROM");
                 }));
         swForceGpu = addSwitch(ctx, catComp,
                 "Force GPU compositing",
@@ -69,7 +69,7 @@ public class SusLabsDisplayFragment extends BaseSusLabsFragment {
                 false,
                 (checked) -> runAsync(() -> {
                     boolean ok = SusLabsStore.setDisableHwOverlays(checked);
-                    if (!ok) postToast("su required");
+                    if (!ok) postToast("SurfaceFlinger call not permitted on this ROM");
                 }));
     }
 

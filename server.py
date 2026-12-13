@@ -845,6 +845,7 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
 # 0 = inactive (Zygote / system_server / pre-bind), 1 = active user app, -1 = exempt or disabled
 .field private static volatile sHideState:I
 .field private static volatile sBuildPatched:Z
+.field private static volatile sCustomHiddenApps:Ljava/lang/String;
 
 .method public constructor <init>()V
     .locals 0
@@ -1063,6 +1064,30 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     .catch Ljava/lang/Throwable; {{:try_start_sl .. :try_end_sl}} :cond_sl_rh_on
 
     :cond_sl_rh_on
+    :try_start_ha
+    invoke-virtual {{p0}}, Landroid/content/Context;->getContentResolver()Landroid/content/ContentResolver;
+    move-result-object v0
+    if-eqz v0, :cond_ha_done
+    const-string v1, "suslabs_hidden_apps"
+    invoke-static {{v0, v1}}, Landroid/provider/Settings$Global;->getString(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
+    if-eqz v0, :cond_ha_done
+    invoke-virtual {{v0}}, Ljava/lang/String;->length()I
+    move-result v1
+    if-lez v1, :cond_ha_done
+    new-instance v1, Ljava/lang/StringBuilder;
+    invoke-direct {{v1}}, Ljava/lang/StringBuilder;-><init>()V
+    const-string v2, ","
+    invoke-virtual {{v1, v2}}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    invoke-virtual {{v1, v0}}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    invoke-virtual {{v1, v2}}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    invoke-virtual {{v1}}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+    move-result-object v0
+    sput-object v0, Lcom/internal/RootHideUtils;->sCustomHiddenApps:Ljava/lang/String;
+    :try_end_ha
+    .catch Ljava/lang/Throwable; {{:try_start_ha .. :try_end_ha}} :cond_ha_done
+
+    :cond_ha_done
     const/4 v0, 0x1
     sput v0, Lcom/internal/RootHideUtils;->sHideState:I
     invoke-static {{}}, Lcom/internal/RootHideUtils;->patchBuildFields()V
@@ -1258,6 +1283,21 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     move-result-object v1
 
 {root_kw_chain}
+
+    sget-object v0, Lcom/internal/RootHideUtils;->sCustomHiddenApps:Ljava/lang/String;
+    if-eqz v0, :cond_root_false
+    new-instance v1, Ljava/lang/StringBuilder;
+    invoke-direct {{v1}}, Ljava/lang/StringBuilder;-><init>()V
+    const-string v0, ","
+    invoke-virtual {{v1, v0}}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    invoke-virtual {{v1, p0}}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    invoke-virtual {{v1, v0}}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    invoke-virtual {{v1}}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+    move-result-object v1
+    sget-object v0, Lcom/internal/RootHideUtils;->sCustomHiddenApps:Ljava/lang/String;
+    invoke-virtual {{v0, v1}}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z
+    move-result v0
+    if-nez v0, :cond_root_true
 
     :cond_root_false
     const/4 v0, 0x0

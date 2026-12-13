@@ -31,26 +31,18 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
         PreferenceCategory catHide = addCategory(ctx, screen, "Root Hiding");
         swRootHide = addGlobalFlagSwitch(ctx, catHide,
                 SusLabsStore.KEY_ROOTHIDE,
-                "Root hiding (Smali v2.2)",
-                "Hide root managers, Termux/MT, ADB/Dev flags & verified boot props",
+                "Root hiding (Smali v2.3)",
+                "Hide root managers, custom apps, ADB/Dev flags & verified boot props",
                 true, true);
+        addSubPage(ctx, catHide,
+                "Hide specific apps",
+                "Choose any installed app to hide from banking & other apps",
+                "com.android.settings.suslabs.SusLabsHiddenAppsFragment");
 
-        PreferenceCategory catTools = addCategory(ctx, screen, "Attestation & Props");
-        addAction(ctx, catTools,
-                "Re-apply native verified boot props",
-                "Run resetprop -n for green/locked bootloader properties",
-                () -> runAsync(() -> {
-                    boolean ok = SusLabsStore.applyNativeResetprop();
-                    refreshStates();
-                    postToast(ok ? "Native props applied" : "su/resetprop unavailable");
-                }));
-        addAction(ctx, catTools,
-                "Check Tricky Store & keybox",
-                "Inspect /data/adb/tricky_store keybox.xml and target.txt",
-                () -> runAsync(() -> postToast(SusLabsStore.checkTrickyStoreStatus())));
+        PreferenceCategory catTools = addCategory(ctx, screen, "Play Services");
         addAction(ctx, catTools,
                 "Refresh Play Integrity cache",
-                "Clear Play Store & GMS DroidGuard cache (keeps logins) & restart",
+                "Clear Play Store & GMS caches (keeps logins) & restart services",
                 () -> runAsync(() -> {
                     Context c = getContext();
                     boolean ok = c != null && SusLabsStore.clearPlayIntegrityCaches(c);
