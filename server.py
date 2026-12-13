@@ -3186,9 +3186,64 @@ def _find_settings_headers_entry(zin: zipfile.ZipFile) -> str:
     return best_name
 
 
+def _find_advance_settings_entry(zin: zipfile.ZipFile) -> str:
+    """Locate a binary AXML PreferenceScreen for Additional / Advanced Settings inside Settings.apk."""
+    names = set(zin.namelist())
+    preferred = [
+        "res/xml/additional_settings.xml",
+        "res/xml/additional_prefs.xml",
+        "res/xml/miui_additional_settings.xml",
+        "res/xml/development_settings.xml",
+        "res/xml/system_dashboard_fragment.xml",
+    ]
+    for p in preferred:
+        if p in names:
+            raw = zin.read(p)
+            if len(raw) >= 8 and struct.unpack_from("<HH", raw, 0) == (RES_XML_TYPE, 8):
+                try:
+                    ax = BinaryAxml(raw)
+                    if ax.root_tag() == "PreferenceScreen":
+                        return p
+                except Exception:
+                    pass
+
+    best_name = ""
+    best_score = 0
+    advance_markers = {
+        "additional_settings", "development_settings", "backup_and_reset",
+        "reset_dashboard_fragment", "system_dashboard", "date_time_settings",
+        "language_settings", "gesture_settings", "miui_additional_settings",
+    }
+    for info in zin.infolist():
+        fn = info.filename
+        if info.is_dir() or not fn.startswith("res/") or not fn.endswith(".xml"):
+            continue
+        if info.file_size < 96 or info.file_size > 262144:
+            continue
+        raw = zin.read(fn)
+        if len(raw) < 8 or struct.unpack_from("<HH", raw, 0) != (RES_XML_TYPE, 8):
+            continue
+        try:
+            ax = BinaryAxml(raw)
+        except Exception:
+            continue
+        if ax.root_tag() != "PreferenceScreen":
+            continue
+        str_set = set(ax.strings)
+        score = len(str_set.intersection(advance_markers)) * 12
+        if "additional" in fn or "advance" in fn or "development" in fn:
+            score += 35
+        if score > best_score and score >= 12:
+            best_score = score
+            best_name = fn
+
+    return best_name
+
+
 def patch_settings_apk_suslabs(apk_path: Path, dex_path: Path, out_apk_path: Path) -> dict:
     """Integrate compiled SusLabs DEX directly into Settings.apk via pure-Python binary AXML patching.
-    Zero apktool / aapt2 overhead; never touches resources.arsc or MIUI 0x11xxxxxx framework resources.
+    Registers SusLabsActivity in AndroidManifest.xml and adds it to the Additional/Advance screen
+    (never on the main settings screen), without touching resources.arsc or MIUI 0x11xxxxxx IDs.
     """
     dex_bytes = dex_path.read_bytes()
     if len(dex_bytes) < 112 or dex_bytes[:4] != b"dex\n":
@@ -3201,14 +3256,13 @@ def patch_settings_apk_suslabs(apk_path: Path, dex_path: Path, out_apk_path: Pat
         manifest_raw = zin.read("AndroidManifest.xml")
         patched_manifest, manifest_changed = patch_manifest_axml(manifest_raw)
 
-        headers_entry = _find_settings_headers_entry(zin)
-        if not headers_entry:
-            raise RuntimeError(
-                "Could not locate main settings headers binary XML inside Settings.apk "
-                "(checked res/xml/settings_headers.xml, miui_settings_headers.xml, top_level_settings.xml & shortened res/*.xml)."
-            )
-        headers_raw = zin.read(headers_entry)
-        patched_headers, headers_changed = patch_headers_axml(headers_raw)
+        # Do NOT touch the main settings screen (_find_settings_headers_entry); target Advance / Additional screen only
+        advance_entry = _find_advance_settings_entry(zin)
+        headers_patched = False
+        patched_headers = b""
+        if advance_entry:
+            headers_raw = zin.read(advance_entry)
+            patched_headers, headers_patched = patch_headers_axml(headers_raw)
 
         existing_dexes = [n for n in zin.namelist() if re.match(r"^classes\d*\.dex$", n)]
         already_has_suslabs = False
@@ -3230,7 +3284,6 @@ def patch_settings_apk_suslabs(apk_path: Path, dex_path: Path, out_apk_path: Pat
                 fn = info.filename
                 if info.is_dir():
                     continue
-                # Strip stale v1 signature files so apksigner signs cleanly
                 if fn.startswith("META-INF/") and (
                     fn == "META-INF/MANIFEST.MF"
                     or fn.endswith((".SF", ".RSA", ".DSA", ".EC"))
@@ -3239,7 +3292,7 @@ def patch_settings_apk_suslabs(apk_path: Path, dex_path: Path, out_apk_path: Pat
 
                 if fn == "AndroidManifest.xml":
                     data = patched_manifest
-                elif fn == headers_entry:
+                elif advance_entry and fn == advance_entry and headers_patched:
                     data = patched_headers
                 elif already_has_suslabs and fn == target_dex_name:
                     data = dex_bytes
@@ -3259,9 +3312,10 @@ def patch_settings_apk_suslabs(apk_path: Path, dex_path: Path, out_apk_path: Pat
 
     return {
         "engine": "pure-python-axml",
+        "placement": "advance_only",
         "manifest_patched": manifest_changed,
-        "headers_xml": headers_entry,
-        "headers_patched": headers_changed,
+        "headers_xml": advance_entry,
+        "headers_patched": headers_patched,
         "injected_dex": target_dex_name,
         "output_apk": str(out_apk_path),
         "note": "Zipalign (-p -f 4) and sign with apksigner before flashing.",

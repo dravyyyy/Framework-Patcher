@@ -4535,7 +4535,7 @@
                 'gphotos_120fps': 'Pixel Props + 120FPS',
                 'root_hide': 'Root Hiding',
                 'gphotos_120fps+root_hide': 'Pixel Props + 120FPS + Root Hiding',
-                'suslabs_settings': 'Sus Labs (Settings.apk)',
+                'suslabs_settings': 'Sus Labs (Advance / Additional Settings)',
                 'suslabs_services': 'Sus Labs (services.jar)',
                 'suslabs_miui_services': 'Sus Labs (miui-services.jar)'
             };
@@ -4552,7 +4552,7 @@
                 return;
             }
             const parts = [];
-            if (wantSl) parts.push('Sus Labs (Settings.apk)');
+            if (wantSl) parts.push('Sus Labs (Advance / Additional Settings)');
             if (kit) parts.push(formatSmaliKitLabel(kit));
             if (parts.length === 0) {
                 el.textContent = 'Auto-runs with Build when an Extra is enabled';
