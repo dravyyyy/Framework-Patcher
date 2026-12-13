@@ -11,6 +11,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsetsController;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -82,10 +83,12 @@ public class SusLabsActivity extends Activity {
         if (w != null) {
             w.setStatusBarColor(colBg);
             w.setNavigationBarColor(colBg);
-            if (!dark) {
-                View decor = w.getDecorView();
-                if (decor != null) {
-                    decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+            if (!dark && Build.VERSION.SDK_INT >= 30) {
+                WindowInsetsController ctrl = w.getInsetsController();
+                if (ctrl != null) {
+                    ctrl.setSystemBarsAppearance(
+                            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
+                            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
                 }
             }
         }
