@@ -112,6 +112,15 @@ LOG="$MODDIR/bootloop_guard.log"
     spoof_if_unsafe ro.secure 1
     spoof_if_unsafe ro.adb.secure 1
     spoof_if_unsafe sys.oem_unlock_allowed 0
+    spoof_if_unsafe ro.oem_unlock_supported 0
+    spoof_if_unsafe ro.boot.oem_unlock_support 0
+    spoof_if_unsafe ro.boot.veritymode.managed yes
+    spoof_if_unsafe ro.boot.vbmeta.invalidate_on_error yes
+    spoof_if_unsafe persist.service.adb.enable 0
+    spoof_if_unsafe persist.service.debuggable 0
+    for P_DEL in init.svc.magisk_pfs init.svc.magisk_service persist.magisk.hide; do
+      [ -n "$(getprop "$P_DEL" 2>/dev/null)" ] && "$RP_BIN" -n --delete "$P_DEL" >/dev/null 2>&1
+    done
     for P_TAG in ro.build.tags ro.system.build.tags ro.vendor.build.tags ro.product.build.tags ro.system_ext.build.tags ro.odm.build.tags; do
       CUR_T=$(getprop "$P_TAG" 2>/dev/null)
       case "$CUR_T" in
