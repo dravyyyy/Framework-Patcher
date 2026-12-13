@@ -8110,13 +8110,22 @@ fi
 
 set_perm_recursive $MODPATH/system 0 0 0755 0644
 
-# On odexed ROMs (e.g. MIUI 13 / A12), stale boot-framework.* and services.odex cause
-# SIGSEGV in SettingsProvider.odex / system_server. Whiteout conflicting prebuilt ART files
-# AFTER set_perm_recursive so char-device whiteouts (0,0) stay untouched.
+# On odexed ROMs (e.g. MIUI 13 / A12), prebuilt system .odex/.art files (such as
+# SettingsProvider.odex) were AOT-compiled against the stock boot-framework.art and
+# SIGSEGV in system_server when framework.jar changes. Whiteout stale .odex/.art/.oat
+# AFTER set_perm_recursive while KEEPING untouched .vdex files so dex-stripped APKs
+# continue loading bytecode via ART's vdex fallback.
 whiteout_file() {
   SRC="$1"
-  DST="$MODPATH$1"
   [ -e "$SRC" ] || [ -L "$SRC" ] || return 0
+  case "$SRC" in
+    /system/*) DST="$MODPATH$SRC" ;;
+    /system_ext/*|/product/*) DST="$MODPATH/system$SRC" ;;
+    *) return 0 ;;
+  esac
+  # Skip oat children inside directories already replaced via .replace (e.g. Settings)
+  APP_DIR=$(dirname "$(dirname "$(dirname "$DST")")")
+  [ -f "$APP_DIR/.replace" ] && return 0
   mkdir -p "$(dirname "$DST")"
   rm -f "$DST" 2>/dev/null
   if ! mknod "$DST" c 0 0 2>/dev/null; then
@@ -8126,10 +8135,37 @@ whiteout_file() {
 }
 
 if [ -f "$MODPATH/system/framework/framework.jar" ]; then
-  for F in /system/framework/boot-framework.vdex /system/framework/arm64/boot-framework.art /system/framework/arm64/boot-framework.oat /system/framework/arm64/boot-framework.vdex /system/framework/arm/boot-framework.art /system/framework/arm/boot-framework.oat /system/framework/arm/boot-framework.vdex; do
+  # 1. Disable boot-framework.* (including vdex, since patched framework.jar has full DEX)
+  #    and disable chained boot-*.art / boot-*.oat extensions in /system/framework
+  for F in \
+    /system/framework/boot-framework.vdex \
+    /system/framework/arm64/boot-framework.vdex \
+    /system/framework/arm/boot-framework.vdex \
+    /system/framework/arm64/boot-*.art \
+    /system/framework/arm64/boot-*.oat \
+    /system/framework/arm/boot-*.art \
+    /system/framework/arm/boot-*.oat; do
     whiteout_file "$F"
   done
-  ui_print "Disabled stale boot-framework.* ART image files."
+
+  # 2. Disable stale prebuilt .odex / .art for system apps & jars (fixes SettingsProvider.odex SIGSEGV)
+  #    while keeping untouched .vdex files intact for dex-stripped system APKs.
+  ODEX_CNT=0
+  for F in \
+    /system/framework/oat/*/*.odex /system/framework/oat/*/*.art \
+    /system/priv-app/*/oat/*/*.odex /system/priv-app/*/oat/*/*.art \
+    /system/app/*/oat/*/*.odex /system/app/*/oat/*/*.art \
+    /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art \
+    /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \
+    /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \
+    /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \
+    /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art; do
+    if [ -e "$F" ] || [ -L "$F" ]; then
+      whiteout_file "$F"
+      ODEX_CNT=$((ODEX_CNT + 1))
+    fi
+  done
+  ui_print "Disabled stale boot-*.art/.oat & $ODEX_CNT prebuilt .odex/.art files (kept .vdex)."
 fi
 
 if [ -f "$MODPATH/system/framework/services.jar" ]; then
