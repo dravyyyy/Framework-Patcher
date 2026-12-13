@@ -43,7 +43,7 @@ LOG="$MODDIR/bootloop_guard.log"
     rm -f "$FLAG"
     {
       echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 'watchdog')] $REASON -> Auto-disabled."
-      logcat -d -b crash -b main -b system 2>/dev/null | grep -E "FATAL EXCEPTION|AndroidRuntime|VerifyError|NoSuchMethodError|SystemServer|SusLabs|SIGSEGV" | tail -n 35
+      logcat -d -b crash -b main -b system 2>/dev/null | grep -v "SystemServerTiming" | grep -E "FATAL EXCEPTION|AndroidRuntime|VerifyError|NoSuchMethodError|ExceptionInInitializer|LinkageError|SystemServer|SusLabs|RootHideUtils|SIGSEGV|Abort message" | tail -n 45
     } >> "$LOG" 2>/dev/null
     rm -rf /data/dalvik-cache/*/*framework* /data/dalvik-cache/*/*services* /data/dalvik-cache/*/*miui* /data/dalvik-cache/*/*Settings* /data/misc/apexdata/com.android.art/dalvik-cache/* /data/system/package_cache/* 2>/dev/null
     sync
