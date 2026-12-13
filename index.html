@@ -120,6 +120,7 @@
 
         html, body {
             overflow-x: clip;
+            background-color: var(--bg-base);
         }
 
         body {
@@ -139,6 +140,7 @@
             inset: 0;
             width: 100%;
             height: 100%;
+            background-color: var(--bg-base);
             pointer-events: none;
             z-index: 0;
             overflow: hidden;
@@ -150,6 +152,7 @@
             display: block;
             width: 100%;
             height: 100%;
+            background-color: transparent;
         }
 
         .galaxy-vignette {
@@ -364,12 +367,12 @@
 
         @media (min-width: 980px) {
             .workspace-wrapper {
-                grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr);
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1.04fr);
                 grid-template-rows: auto 1fr;
                 grid-template-areas:
-                    "files patches"
-                    "build patches";
-                gap: 1.3rem;
+                    "files build"
+                    "patches build";
+                gap: 1.25rem;
                 align-items: start;
             }
         }
@@ -1592,12 +1595,8 @@
             padding: 0.56rem;
             background: transparent;
             border-top: 1px solid var(--border-subtle);
-            max-height: 250px;
-            overflow-y: auto;
-            -webkit-overflow-scrolling: touch;
-            overscroll-behavior: contain;
-            scrollbar-width: thin;
-            scrollbar-color: rgba(255, 255, 255, 0.32) transparent;
+            max-height: none;
+            overflow-y: visible;
         }
 
         .extras-tile {
@@ -4825,6 +4824,14 @@
             positionSegmentIndicator('backend-mode-tabs', 'mode-tabs-indicator', '.backend-mode-tab.active');
         }
 
+        function replaceWithFreshCanvas(oldCanvas) {
+            if (!oldCanvas || !oldCanvas.parentNode) return oldCanvas;
+            const fresh = document.createElement('canvas');
+            fresh.id = oldCanvas.id || 'galaxy-canvas';
+            oldCanvas.parentNode.replaceChild(fresh, oldCanvas);
+            return fresh;
+        }
+
         function initLiveGalaxyBackground() {
             const canvas = document.getElementById('galaxy-canvas');
             if (!canvas) return;
@@ -4832,17 +4839,22 @@
             const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             let isLightTheme = document.documentElement.getAttribute('data-theme') === 'light';
 
-            const gl = canvas.getContext('webgl', {
-                alpha: false,
-                antialias: false,
-                depth: false,
-                stencil: false,
-                powerPreference: 'default',
-                preserveDrawingBuffer: false
-            }) || canvas.getContext('experimental-webgl', { alpha: false, depth: false });
+            let gl = null;
+            try {
+                gl = canvas.getContext('webgl', {
+                    alpha: true,
+                    antialias: false,
+                    depth: false,
+                    stencil: false,
+                    powerPreference: 'default',
+                    preserveDrawingBuffer: false
+                }) || canvas.getContext('experimental-webgl', { alpha: true, depth: false });
+            } catch (_) {
+                gl = null;
+            }
 
-            if (!gl) {
-                initFallbackStarfield2D(canvas, prefersReduced);
+            if (!gl || (typeof gl.isContextLost === 'function' && gl.isContextLost())) {
+                initFallbackStarfield2D(replaceWithFreshCanvas(canvas), prefersReduced);
                 return;
             }
 
@@ -5079,7 +5091,7 @@
                     vec2 xy = aPos.xy - filmPan - uCam * 0.34;
                     vec2 ndc = vec2((xy.x * fov) / (z * aspect), (xy.y * fov) / z);
 
-                    float depthFade = smoothstep(12.0, 2.8, zHead) * smoothstep(0.22, 0.72, zHead);
+                    float depthFade = (1.0 - smoothstep(2.8, 12.0, zHead)) * smoothstep(0.22, 0.72, zHead);
                     float tailFade = (aMeta.z > 0.5) ? 0.0 : 1.0;
                     float baseVis = 0.44 + 0.56 * smoothstep(1.05, 2.2, uWarp);
 
@@ -5132,7 +5144,7 @@
                     vec2 xy = aPos.xy - filmPan - uCam * 0.34;
                     vec2 ndc = vec2((xy.x * fov) / (z * aspect), (xy.y * fov) / z);
 
-                    float depthFade = smoothstep(12.0, 3.0, z) * smoothstep(0.22, 0.60, z);
+                    float depthFade = (1.0 - smoothstep(3.0, 12.0, z)) * smoothstep(0.22, 0.60, z);
                     float ptSize = aMeta.x * (3.15 / (z + 0.85));
 
                     vAlpha = depthFade * aMeta.y;
@@ -5164,7 +5176,7 @@
             const meteorProg   = createProgram(meteorVS, warpLineFS);
 
             if (!bgProg || !galaxyProg || !warpLineProg || !warpHeadProg || !meteorProg) {
-                initFallbackStarfield2D(canvas, prefersReduced);
+                initFallbackStarfield2D(replaceWithFreshCanvas(canvas), prefersReduced);
                 return;
             }
 
@@ -5495,7 +5507,28 @@
 
             const STRIDE = 7 * 4;
 
+            let fallbackActive = false;
+            function switchTo2DFallback() {
+                if (fallbackActive) return;
+                fallbackActive = true;
+                if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+                initFallbackStarfield2D(replaceWithFreshCanvas(canvas), prefersReduced);
+            }
+
+            canvas.addEventListener('webglcontextlost', (ev) => {
+                ev.preventDefault();
+                switchTo2DFallback();
+            }, false);
+
             function frame(now) {
+                if (fallbackActive) {
+                    rafId = 0;
+                    return;
+                }
+                if (typeof gl.isContextLost === 'function' && gl.isContextLost()) {
+                    switchTo2DFallback();
+                    return;
+                }
                 if (document.hidden) {
                     rafId = 0;
                     return;
@@ -5525,7 +5558,17 @@
                 const uPhase = loopTime / LOOP_SEC;
                 const lightF = isLightTheme ? 1.0 : 0.0;
 
+                if (isLightTheme) {
+                    gl.clearColor(0.918, 0.925, 0.937, 1.0);
+                } else {
+                    gl.clearColor(0.004, 0.004, 0.008, 1.0);
+                }
+                gl.clear(gl.COLOR_BUFFER_BIT);
                 gl.disable(gl.BLEND);
+                if (galLoc.aMeta >= 0) gl.disableVertexAttribArray(galLoc.aMeta);
+                if (wlLoc.aMeta >= 0) gl.disableVertexAttribArray(wlLoc.aMeta);
+                if (whLoc.aMeta >= 0) gl.disableVertexAttribArray(whLoc.aMeta);
+                if (mtLoc.aAlpha >= 0) gl.disableVertexAttribArray(mtLoc.aAlpha);
                 gl.useProgram(bgProg);
                 gl.activeTexture(gl.TEXTURE0);
                 gl.bindTexture(gl.TEXTURE_2D, nebulaTex);
@@ -5609,6 +5652,7 @@
                     }
                 }
                 if (activeMeteors > 0) {
+                    if (whLoc.aMeta >= 0 && whLoc.aMeta !== mtLoc.aAlpha) gl.disableVertexAttribArray(whLoc.aMeta);
                     gl.useProgram(meteorProg);
                     gl.bindBuffer(gl.ARRAY_BUFFER, meteorBuf);
                     gl.bufferSubData(gl.ARRAY_BUFFER, 0, meteorData.subarray(0, activeMeteors * 6));
@@ -5978,9 +6022,7 @@
             const lower = name.toLowerCase();
             if (lower.endsWith('.apk')) {
                 const folderName = lower.includes('settings') ? 'Settings' : name.replace(/\.apk$/i, '');
-                return isLegacyFrameworkLayout()
-                    ? `system/priv-app/${folderName}/`
-                    : `system/system_ext/priv-app/${folderName}/`;
+                return `system/system_ext/priv-app/${folderName}/`;
             }
             if (isLegacyFrameworkLayout()) return 'system/framework/';
             return (lower.includes('miui-services') || lower.includes('miui-framework'))
@@ -6067,7 +6109,7 @@
                 { id: 'slot-framework',     urlId: 'url-slot-framework',     badgeId: 'url-badge-framework',     file: 'framework.jar',     dir: 'system/framework' },
                 { id: 'slot-services',      urlId: 'url-slot-services',      badgeId: 'url-badge-services',      file: 'services.jar',      dir: 'system/framework' },
                 { id: 'slot-miui-services', urlId: 'url-slot-miui-services', badgeId: 'url-badge-miui-services', file: 'miui-services.jar', dir: legacy ? 'system/framework' : 'system_ext/framework' },
-                { id: 'slot-settings',      urlId: 'url-slot-settings',      badgeId: 'url-badge-settings',      file: 'settings.apk',      dir: legacy ? 'system/priv-app' : 'system_ext/priv-app' }
+                { id: 'slot-settings',      urlId: 'url-slot-settings',      badgeId: 'url-badge-settings',      file: 'settings.apk',      dir: 'system_ext/priv-app' }
             ];
             for (const s of slots) {
                 const isLoaded = names.has(s.file);
@@ -8025,7 +8067,7 @@ for MIUI_JAR in miui-services.jar miui-framework.jar; do
   fi
 done
 
-# Bidirectional auto-align for Settings.apk (MIUI 13 /system/priv-app vs HyperOS /system/system_ext/priv-app)
+# Bidirectional auto-align for Settings.apk (A12-A17 default /system/system_ext/priv-app, fallback /system/priv-app)
 if [ -f "$MODPATH/system/priv-app/Settings/Settings.apk" ] && { [ -f "/system/system_ext/priv-app/Settings/Settings.apk" ] || [ -f "/system_ext/priv-app/Settings/Settings.apk" ]; } && [ ! -f "/system/priv-app/Settings/Settings.apk" ]; then
   mkdir -p "$MODPATH/system/system_ext/priv-app/Settings"
   mv -f "$MODPATH/system/priv-app/Settings/Settings.apk" "$MODPATH/system/system_ext/priv-app/Settings/Settings.apk"
