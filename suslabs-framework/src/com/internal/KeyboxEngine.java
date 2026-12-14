@@ -14,6 +14,7 @@ import org.xmlpull.v1.XmlPullParser;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.StringReader;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
@@ -29,6 +30,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -36,10 +38,11 @@ import java.util.TimeZone;
 import java.util.TreeMap;
 
 /**
- * Pure-Java Keybox Attestation Engine for framework.jar (zero native .so, zero hidden BouncyCastle APIs).
- * Intercepts AndroidKeyStoreSpi.engineGetCertificateChain() return values for attestation keys
- * containing OID 1.3.6.1.4.1.11129.2.1.17, patches RootOfTrust (locked + verified) and patch levels,
- * and re-signs the leaf certificate with the user's loaded keybox.xml EC/RSA key + certificate chain.
+ * Pure-Java Universal Play Integrity + Keybox Attestation Engine (Android 12-17 / API 31-37).
+ *  - Captures real device SDK_INT / RELEASE before PIF mutates Build.VERSION (accurate A12-A17 osVersion)
+ *  - 3-tier static-final field writer with read-back verification (A12-A15 Field.set, A16-A17 Unsafe)
+ *  - Full PIF spoofing for Build, Build.VERSION & SystemProperties (enforced prop checks)
+ *  - Keymaster 3 / 4.0 / 4.1 & KeyMint 1-4 compliant KeyStore attestation chain forging via keybox.xml
  */
 public final class KeyboxEngine {
 
@@ -49,11 +52,38 @@ public final class KeyboxEngine {
     private static final String SETTING_KEYBOX_XML = "suslabs_keybox_xml";
     private static final String SETTING_PIF_JSON = "suslabs_pif_json";
 
+    // Snapshot true ROM Android version BEFORE any PIF or SDK_INT=32 spoofing occurs
+    private static final int REAL_SDK_INT = Build.VERSION.SDK_INT;
+    private static final String REAL_RELEASE = Build.VERSION.RELEASE != null ? Build.VERSION.RELEASE : "";
+    private static final String REAL_SECURITY_PATCH = Build.VERSION.SECURITY_PATCH != null ? Build.VERSION.SECURITY_PATCH : "";
+
+    // Verified non-RKP Pixel 6a Canary default (passes A12 standalone + A13-A17 with keybox / <A13)
+    private static final String DEFAULT_PIF_JSON =
+            "{\"MANUFACTURER\":\"Google\",\"BRAND\":\"google\",\"PRODUCT\":\"bluejay_beta\","
+            + "\"DEVICE\":\"bluejay\",\"MODEL\":\"Pixel 6a\",\"RELEASE\":\"CANARY\","
+            + "\"ID\":\"ZP11.261016.008\",\"INCREMENTAL\":\"16754936\",\"TYPE\":\"user\","
+            + "\"TAGS\":\"release-keys\",\"SECURITY_PATCH\":\"2026-11-05\","
+            + "\"DEVICE_INITIAL_SDK_INT\":32,"
+            + "\"FINGERPRINT\":\"google/bluejay_beta/bluejay:CANARY/ZP11.261016.008/16754936:user/release-keys\"}";
+
     private static final Object CACHE_LOCK = new Object();
     private static int sCachedXmlHash = 0;
     private static int sCachedXmlLen = 0;
     private static KeyboxEntry sCachedEc = null;
     private static KeyboxEntry sCachedRsa = null;
+
+    // Active PIF SystemProperties maps (populated ONLY inside gms.unstable / vending)
+    private static volatile HashMap<String, String> sPifStrProps = null;
+    private static volatile HashMap<String, Integer> sPifIntProps = null;
+
+    // Cached Unsafe reflection handles (A12-A17: jdk.internal.misc.Unsafe + sun.misc.Unsafe)
+    private static volatile boolean sUnsafeInitDone = false;
+    private static Object sUnsafeInst = null;
+    private static Method sStaticFieldBase = null;
+    private static Method sStaticFieldOffset = null;
+    private static Method sObjectFieldOffset = null;
+    private static Method sPutObj = null;
+    private static Method sPutInt = null;
 
     private KeyboxEngine() {}
 
@@ -80,6 +110,382 @@ public final class KeyboxEngine {
             this.content = content;
         }
     }
+
+    public static int getRealSdkInt() {
+        return REAL_SDK_INT;
+    }
+
+    // -----------------------------------------------------------------------
+    // Universal A12-A17 Static Final Field Writer (with read-back check)
+    // -----------------------------------------------------------------------
+
+    private static void initUnsafeOnce() {
+        if (sUnsafeInitDone) return;
+        sUnsafeInitDone = true;
+        String[] candidates = {
+            "jdk.internal.misc.Unsafe",
+            "sun.misc.Unsafe"
+        };
+        for (String clsName : candidates) {
+            try {
+                Class<?> cls = Class.forName(clsName);
+                Object inst = null;
+                try {
+                    Method getU = cls.getMethod("getUnsafe");
+                    inst = getU.invoke(null);
+                } catch (Throwable ignored) {
+                }
+                if (inst == null) {
+                    try {
+                        Field f = cls.getDeclaredField("theUnsafe");
+                        f.setAccessible(true);
+                        inst = f.get(null);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (inst == null) {
+                    try {
+                        Field f = cls.getDeclaredField("THE_ONE");
+                        f.setAccessible(true);
+                        inst = f.get(null);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (inst == null) continue;
+
+                Method mBase = null;
+                Method mOff = null;
+                Method mObjOff = null;
+                try { mBase = cls.getMethod("staticFieldBase", Field.class); } catch (Throwable ignored) {}
+                try { mOff = cls.getMethod("staticFieldOffset", Field.class); } catch (Throwable ignored) {}
+                try { mObjOff = cls.getMethod("objectFieldOffset", Field.class); } catch (Throwable ignored) {}
+
+                Method mPutObj = null;
+                try { mPutObj = cls.getMethod("putReference", Object.class, long.class, Object.class); } catch (Throwable ignored) {}
+                if (mPutObj == null) {
+                    try { mPutObj = cls.getMethod("putObject", Object.class, long.class, Object.class); } catch (Throwable ignored) {}
+                }
+                Method mPutInt = null;
+                try { mPutInt = cls.getMethod("putInt", Object.class, long.class, int.class); } catch (Throwable ignored) {}
+
+                boolean canLocate = (mBase != null && mOff != null) || (mObjOff != null);
+                if (canLocate && mPutObj != null) {
+                    sUnsafeInst = inst;
+                    sStaticFieldBase = mBase;
+                    sStaticFieldOffset = mOff;
+                    sObjectFieldOffset = mObjOff;
+                    sPutObj = mPutObj;
+                    sPutInt = mPutInt;
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static boolean tryWriteObjViaReflect(Field f, Object value) {
+        try {
+            f.setAccessible(true);
+            f.set(null, value);
+            Object check = f.get(null);
+            return value.equals(check);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean tryWriteObjViaUnsafe(Class<?> targetClass, Field f, Object value) {
+        try {
+            initUnsafeOnce();
+            if (sUnsafeInst == null || sPutObj == null) return false;
+            Object base;
+            long off;
+            if (sStaticFieldBase != null && sStaticFieldOffset != null) {
+                base = sStaticFieldBase.invoke(sUnsafeInst, f);
+                off = ((Long) sStaticFieldOffset.invoke(sUnsafeInst, f)).longValue();
+            } else if (sObjectFieldOffset != null) {
+                base = targetClass;
+                off = ((Long) sObjectFieldOffset.invoke(sUnsafeInst, f)).longValue();
+            } else {
+                return false;
+            }
+            sPutObj.invoke(sUnsafeInst, base, off, value);
+            f.setAccessible(true);
+            Object check = f.get(null);
+            return value.equals(check);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean tryWriteIntViaReflect(Field f, int value) {
+        try {
+            f.setAccessible(true);
+            f.setInt(null, value);
+            return f.getInt(null) == value;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean tryWriteIntViaUnsafe(Class<?> targetClass, Field f, int value) {
+        try {
+            initUnsafeOnce();
+            if (sUnsafeInst == null || sPutInt == null) return false;
+            Object base;
+            long off;
+            if (sStaticFieldBase != null && sStaticFieldOffset != null) {
+                base = sStaticFieldBase.invoke(sUnsafeInst, f);
+                off = ((Long) sStaticFieldOffset.invoke(sUnsafeInst, f)).longValue();
+            } else if (sObjectFieldOffset != null) {
+                base = targetClass;
+                off = ((Long) sObjectFieldOffset.invoke(sUnsafeInst, f)).longValue();
+            } else {
+                return false;
+            }
+            sPutInt.invoke(sUnsafeInst, base, off, value);
+            f.setAccessible(true);
+            return f.getInt(null) == value;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean setStaticObjectField(Class<?> targetClass, String fieldName, Object value) {
+        if (targetClass == null || fieldName == null || value == null) return false;
+        try {
+            Field f = targetClass.getDeclaredField(fieldName);
+            // Android 12-15 (API <= 35): standard reflection first; Android 16-17 (API >= 36): Unsafe first
+            if (REAL_SDK_INT <= 35) {
+                if (tryWriteObjViaReflect(f, value)) return true;
+                return tryWriteObjViaUnsafe(targetClass, f, value);
+            } else {
+                if (tryWriteObjViaUnsafe(targetClass, f, value)) return true;
+                return tryWriteObjViaReflect(f, value);
+            }
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean setStaticIntField(Class<?> targetClass, String fieldName, int value) {
+        if (targetClass == null || fieldName == null) return false;
+        try {
+            Field f = targetClass.getDeclaredField(fieldName);
+            if (REAL_SDK_INT <= 35) {
+                if (tryWriteIntViaReflect(f, value)) return true;
+                return tryWriteIntViaUnsafe(targetClass, f, value);
+            } else {
+                if (tryWriteIntViaUnsafe(targetClass, f, value)) return true;
+                return tryWriteIntViaReflect(f, value);
+            }
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean setBuildString(String fieldName, String value) {
+        return setStaticObjectField(Build.class, fieldName, value);
+    }
+
+    public static boolean setVersionString(String fieldName, String value) {
+        return setStaticObjectField(Build.VERSION.class, fieldName, value);
+    }
+
+    public static boolean setVersionInt(String fieldName, int value) {
+        return setStaticIntField(Build.VERSION.class, fieldName, value);
+    }
+
+    // -----------------------------------------------------------------------
+    // Full PIF Applier (Build + Build.VERSION + SystemProperties Map)
+    // -----------------------------------------------------------------------
+
+    public static boolean applyPifJson(String rawJson) {
+        try {
+            String src = (rawJson != null && rawJson.trim().length() > 2) ? rawJson.trim() : DEFAULT_PIF_JSON;
+            JSONObject obj = new JSONObject(src);
+
+            String fp = obj.optString("FINGERPRINT", "").trim();
+            String brand = obj.optString("BRAND", "").trim();
+            String product = obj.optString("PRODUCT", "").trim();
+            String device = obj.optString("DEVICE", "").trim();
+            String release = obj.optString("RELEASE", "").trim();
+            String id = obj.optString("ID", "").trim();
+            String inc = obj.optString("INCREMENTAL", "").trim();
+            String type = obj.optString("TYPE", "").trim();
+            String tags = obj.optString("TAGS", "").trim();
+            String model = obj.optString("MODEL", "").trim();
+            String mfr = obj.optString("MANUFACTURER", "").trim();
+            String patch = obj.optString("SECURITY_PATCH", "").trim();
+
+            if (!fp.isEmpty()) {
+                String[] colon = fp.split(":");
+                if (colon.length >= 3) {
+                    String[] left = colon[0].split("/");
+                    if (left.length >= 3) {
+                        if (brand.isEmpty()) brand = left[0];
+                        if (product.isEmpty()) product = left[1];
+                        if (device.isEmpty()) device = left[2];
+                    }
+                    String[] mid = colon[1].split("/");
+                    if (mid.length >= 1 && release.isEmpty()) release = mid[0];
+                    if (mid.length >= 2 && id.isEmpty()) id = mid[1];
+                    if (mid.length >= 3 && inc.isEmpty()) inc = mid[2];
+                    String[] right = colon[2].split("/");
+                    if (right.length >= 2) {
+                        if (type.isEmpty()) type = right[0];
+                        if (tags.isEmpty()) tags = right[1];
+                    }
+                }
+            }
+
+            if (mfr.isEmpty()) mfr = "Google";
+            if (type.isEmpty()) type = "user";
+            if (tags.isEmpty()) tags = "release-keys";
+
+            int firstApi = obj.optInt("DEVICE_INITIAL_SDK_INT", 0);
+            if (firstApi <= 0) firstApi = obj.optInt("FIRST_API_LEVEL", 0);
+
+            // 1. Spoof android.os.Build static final fields (A12-A17 universal)
+            if (!mfr.isEmpty()) setBuildString("MANUFACTURER", mfr);
+            if (!brand.isEmpty()) setBuildString("BRAND", brand);
+            if (!product.isEmpty()) setBuildString("PRODUCT", product);
+            if (!device.isEmpty()) {
+                setBuildString("DEVICE", device);
+                setBuildString("BOARD", device);
+                setBuildString("HARDWARE", device);
+            }
+            if (!model.isEmpty()) setBuildString("MODEL", model);
+            if (!fp.isEmpty()) setBuildString("FINGERPRINT", fp);
+            if (!id.isEmpty()) {
+                setBuildString("ID", id);
+                setBuildString("DISPLAY", id);
+            }
+            if (!type.isEmpty()) setBuildString("TYPE", type);
+            if (!tags.isEmpty()) setBuildString("TAGS", tags);
+
+            // 2. Spoof android.os.Build$VERSION static final fields
+            if (!patch.isEmpty()) setVersionString("SECURITY_PATCH", patch);
+            if (!release.isEmpty()) {
+                setVersionString("RELEASE", release);
+                setVersionString("RELEASE_OR_CODENAME", release);
+            }
+            if (!inc.isEmpty()) setVersionString("INCREMENTAL", inc);
+            if (firstApi > 0) setVersionInt("DEVICE_INITIAL_SDK_INT", firstApi);
+
+            // 3. Populate SystemProperties spoof maps for enforced prop checks
+            HashMap<String, String> strMap = new HashMap<>(48);
+            HashMap<String, Integer> intMap = new HashMap<>(8);
+
+            if (!fp.isEmpty()) {
+                strMap.put("ro.build.fingerprint", fp);
+                strMap.put("ro.system.build.fingerprint", fp);
+                strMap.put("ro.system_ext.build.fingerprint", fp);
+                strMap.put("ro.vendor.build.fingerprint", fp);
+                strMap.put("ro.product.build.fingerprint", fp);
+                strMap.put("ro.odm.build.fingerprint", fp);
+                strMap.put("ro.bootimage.build.fingerprint", fp);
+            }
+            if (!model.isEmpty()) {
+                strMap.put("ro.product.model", model);
+                strMap.put("ro.product.system.model", model);
+                strMap.put("ro.product.vendor.model", model);
+                strMap.put("ro.product.product.model", model);
+                strMap.put("ro.product.odm.model", model);
+            }
+            if (!mfr.isEmpty()) {
+                strMap.put("ro.product.manufacturer", mfr);
+                strMap.put("ro.product.system.manufacturer", mfr);
+                strMap.put("ro.product.vendor.manufacturer", mfr);
+                strMap.put("ro.product.product.manufacturer", mfr);
+            }
+            if (!brand.isEmpty()) {
+                strMap.put("ro.product.brand", brand);
+                strMap.put("ro.product.system.brand", brand);
+                strMap.put("ro.product.vendor.brand", brand);
+                strMap.put("ro.product.product.brand", brand);
+            }
+            if (!product.isEmpty()) {
+                strMap.put("ro.product.name", product);
+                strMap.put("ro.product.system.name", product);
+                strMap.put("ro.product.vendor.name", product);
+                strMap.put("ro.product.product.name", product);
+                strMap.put("ro.build.product", device.isEmpty() ? product : device);
+            }
+            if (!device.isEmpty()) {
+                strMap.put("ro.product.device", device);
+                strMap.put("ro.product.system.device", device);
+                strMap.put("ro.product.vendor.device", device);
+                strMap.put("ro.product.product.device", device);
+                strMap.put("ro.product.board", device);
+                strMap.put("ro.hardware", device);
+            }
+            if (!id.isEmpty()) {
+                strMap.put("ro.build.id", id);
+                strMap.put("ro.system.build.id", id);
+                strMap.put("ro.vendor.build.id", id);
+                strMap.put("ro.build.display.id", id);
+            }
+            if (!inc.isEmpty()) {
+                strMap.put("ro.build.version.incremental", inc);
+                strMap.put("ro.system.build.version.incremental", inc);
+                strMap.put("ro.vendor.build.version.incremental", inc);
+            }
+            if (!release.isEmpty()) {
+                strMap.put("ro.build.version.release", release);
+                strMap.put("ro.build.version.release_or_codename", release);
+                strMap.put("ro.vendor.build.version.release", release);
+            }
+            if (!patch.isEmpty()) {
+                strMap.put("ro.build.version.security_patch", patch);
+                strMap.put("ro.vendor.build.security_patch", patch);
+            }
+            if (!type.isEmpty()) {
+                strMap.put("ro.build.type", type);
+                strMap.put("ro.system.build.type", type);
+                strMap.put("ro.vendor.build.type", type);
+            }
+            if (!tags.isEmpty()) {
+                strMap.put("ro.build.tags", tags);
+                strMap.put("ro.system.build.tags", tags);
+                strMap.put("ro.vendor.build.tags", tags);
+            }
+            if (firstApi > 0) {
+                String apiStr = String.valueOf(firstApi);
+                strMap.put("ro.product.first_api_level", apiStr);
+                strMap.put("ro.board.first_api_level", apiStr);
+                strMap.put("ro.board.api_level", apiStr);
+                strMap.put("ro.vendor.api_level", apiStr);
+                intMap.put("ro.product.first_api_level", firstApi);
+                intMap.put("ro.board.first_api_level", firstApi);
+                intMap.put("ro.board.api_level", firstApi);
+                intMap.put("ro.vendor.api_level", firstApi);
+            }
+
+            sPifStrProps = strMap;
+            sPifIntProps = intMap;
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static String spoofPifProp(String key) {
+        HashMap<String, String> map = sPifStrProps;
+        if (map == null || key == null) return null;
+        return map.get(key);
+    }
+
+    public static int spoofPifPropInt(String key) {
+        HashMap<String, Integer> map = sPifIntProps;
+        if (map == null || key == null) return -1;
+        Integer v = map.get(key);
+        return v != null ? v.intValue() : -1;
+    }
+
+    // -----------------------------------------------------------------------
+    // KeyStore Attestation Chain Forging (Keymaster 3/4 & KeyMint 1-4)
+    // -----------------------------------------------------------------------
 
     public static Certificate[] hackCertificateChain(Certificate[] chain) {
         try {
@@ -169,7 +575,7 @@ public final class KeyboxEngine {
             }
         } catch (Throwable ignored) {
         }
-        return Build.VERSION.SECURITY_PATCH != null ? Build.VERSION.SECURITY_PATCH : "";
+        return !REAL_SECURITY_PATCH.isEmpty() ? REAL_SECURITY_PATCH : "2026-11-05";
     }
 
     private static void ensureKeyboxLoaded(String rawXml) {
@@ -334,6 +740,15 @@ public final class KeyboxEngine {
         );
     }
 
+    private static int parseDerIntValue(byte[] content, int defVal) {
+        try {
+            if (content == null || content.length == 0 || content.length > 4) return defVal;
+            return new BigInteger(content).intValue();
+        } catch (Throwable ignored) {
+            return defVal;
+        }
+    }
+
     private static byte[] patchKeyDescription(byte[] extValueDer, String securityPatch) {
         try {
             List<DerNode> extWrap = parseDerElements(extValueDer);
@@ -344,6 +759,8 @@ public final class KeyboxEngine {
             if (kdOuter.isEmpty()) return null;
             List<DerNode> kdFields = parseDerElements(kdOuter.get(0).content);
             if (kdFields.size() < 8) return null;
+
+            int attestVer = parseDerIntValue(kdFields.get(0).content, 100);
 
             TreeMap<Integer, byte[]> teeMap = new TreeMap<>();
             List<DerNode> teeNodes = parseDerElements(kdFields.get(7).content);
@@ -358,24 +775,29 @@ public final class KeyboxEngine {
             }
 
             byte[] vbKey = (existingVbKey != null) ? existingVbKey : sha256("suslabs_vbkey_" + Build.FINGERPRINT);
-            byte[] vbHash = resolveVerifiedBootHash();
-            byte[] patchedRot = derSeq(
-                    derOctet(vbKey),
-                    derBool(true),
-                    derEnum(0),
-                    derOctet(vbHash)
-            );
+            byte[] patchedRot;
+            if (attestVer <= 2) {
+                // Legacy Keymaster 3 RootOfTrust (3 fields, no verifiedBootHash)
+                patchedRot = derSeq(derOctet(vbKey), derBool(true), derEnum(0));
+            } else {
+                // Keymaster 4.0 / 4.1 & KeyMint 1-4 RootOfTrust (4 fields)
+                byte[] vbHash = resolveVerifiedBootHash();
+                patchedRot = derSeq(derOctet(vbKey), derBool(true), derEnum(0), derOctet(vbHash));
+            }
             teeMap.put(704, derCtxExplicit(704, patchedRot));
 
-            int osVer = parseOsVersionInt();
+            int osVer = resolveRealOsVersionInt();
             if (osVer > 0) {
                 teeMap.put(705, derCtxExplicit(705, derInt(osVer)));
             }
             int[] patchLevels = parsePatchLevels(securityPatch);
             if (patchLevels != null) {
                 teeMap.put(706, derCtxExplicit(706, derInt(patchLevels[0])));
-                teeMap.put(718, derCtxExplicit(718, derInt(patchLevels[1])));
-                teeMap.put(719, derCtxExplicit(719, derInt(patchLevels[1])));
+                // Set vendorPatchLevel (718) & bootPatchLevel (719) on KM4.1+/KeyMint or A13+
+                if (attestVer >= 4 || REAL_SDK_INT >= 33 || teeMap.containsKey(718) || teeMap.containsKey(719)) {
+                    teeMap.put(718, derCtxExplicit(718, derInt(patchLevels[1])));
+                    teeMap.put(719, derCtxExplicit(719, derInt(patchLevels[1])));
+                }
             }
 
             ByteArrayOutputStream teeOut = new ByteArrayOutputStream();
@@ -435,16 +857,43 @@ public final class KeyboxEngine {
         return sha256("suslabs_vbhash_" + Build.FINGERPRINT);
     }
 
-    private static int parseOsVersionInt() {
+    /**
+     * Returns exact Android OS version integer (120000 for A12 ... 170000 for A17)
+     * using REAL_RELEASE / REAL_SDK_INT captured before PIF spoofing mutates Build.VERSION.
+     */
+    private static int resolveRealOsVersionInt() {
         try {
-            String rel = Build.VERSION.RELEASE != null ? Build.VERSION.RELEASE.trim() : "";
-            String[] parts = rel.split("\\.");
-            int major = parts.length > 0 ? Integer.parseInt(parts[0].replaceAll("[^0-9]", "")) : 15;
-            int minor = (parts.length > 1 && !parts[1].isEmpty()) ? Integer.parseInt(parts[1].replaceAll("[^0-9]", "")) : 0;
-            int patch = (parts.length > 2 && !parts[2].isEmpty()) ? Integer.parseInt(parts[2].replaceAll("[^0-9]", "")) : 0;
-            return major * 10000 + minor * 100 + patch;
+            if (REAL_RELEASE != null && !REAL_RELEASE.isEmpty()) {
+                String[] parts = REAL_RELEASE.trim().split("\\.");
+                String majStr = parts.length > 0 ? parts[0].replaceAll("[^0-9]", "") : "";
+                if (!majStr.isEmpty()) {
+                    int major = Integer.parseInt(majStr);
+                    int minor = 0;
+                    int patch = 0;
+                    if (parts.length > 1) {
+                        String minStr = parts[1].replaceAll("[^0-9]", "");
+                        if (!minStr.isEmpty()) minor = Integer.parseInt(minStr);
+                    }
+                    if (parts.length > 2) {
+                        String patStr = parts[2].replaceAll("[^0-9]", "");
+                        if (!patStr.isEmpty()) patch = Integer.parseInt(patStr);
+                    }
+                    if (major >= 11 && major <= 25) {
+                        return major * 10000 + minor * 100 + patch;
+                    }
+                }
+            }
         } catch (Throwable ignored) {
-            return 160000;
+        }
+        switch (REAL_SDK_INT) {
+            case 31:
+            case 32: return 120000;
+            case 33: return 130000;
+            case 34: return 140000;
+            case 35: return 150000;
+            case 36: return 160000;
+            case 37: return 170000;
+            default: return Math.max(12, REAL_SDK_INT - 20) * 10000;
         }
     }
 

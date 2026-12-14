@@ -28,6 +28,19 @@ public class SusLabsPifPresetsFragment extends BaseSusLabsFragment {
     protected void buildScreen(Context ctx, PreferenceScreen screen) {
         PreferenceCategory catAct = addCategory(ctx, screen, "Custom & Apply");
         addAction(ctx, catAct,
+                "Fetch latest Pixel 6a Canary (Online)",
+                "Live-fetch newest Google Canary fingerprint directly from flash.android.com",
+                () -> {
+                    postToast("Fetching live Canary PIF from Google...");
+                    runAsync(() -> {
+                        Context c = getContext();
+                        if (c == null) return;
+                        String msg = SusLabsStore.fetchLiveCanaryPif(c, "bluejay_beta", "bluejay", "Pixel 6a", "32");
+                        postToast(msg);
+                        refreshStates();
+                    });
+                });
+        addAction(ctx, catAct,
                 "Add custom PIF",
                 "Enter a custom Model, Fingerprint & Security Patch manually",
                 this::showCustomAddDialog);

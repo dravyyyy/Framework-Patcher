@@ -92,7 +92,7 @@ jobs:
           api = (os.environ.get("API_LEVEL") or "37").strip()
 
           run_mode = "studio" if (fw and not st and not sv and not mi) else "batch"
-          ver_map = {"37": "17", "36": "16", "35": "15", "34": "14", "33": "13", "31": "12"}
+          ver_map = {"37": "17", "36": "16", "35": "15", "34": "14", "33": "13", "32": "12L", "31": "12"}
           android_ver = ver_map.get(api, api)
           kit_slug = re.sub(r"[^a-zA-Z0-9._-]", "_", kit)
 

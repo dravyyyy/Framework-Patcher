@@ -20,6 +20,7 @@ import androidx.preference.PreferenceScreen;
  */
 public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
 
+    private Preference autoModePref;
     private CheckBoxPreference swKeyboxEnabled;
     private Preference keyboxStatusPref;
 
@@ -36,6 +37,18 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
 
     @Override
     protected void buildScreen(Context ctx, PreferenceScreen screen) {
+        PreferenceCategory catAuto = addCategory(ctx, screen, "Quick Setup (Android 12–17)");
+        autoModePref = addAction(ctx, catAuto,
+                "Auto-configure for Android " + android.os.Build.VERSION.RELEASE,
+                "Checking device API & keybox...",
+                () -> runAsync(() -> {
+                    Context c = getContext();
+                    if (c == null) return;
+                    String msg = SusLabsStore.applyRecommendedIntegrityPreset(c);
+                    postToast(msg);
+                    refreshStates();
+                }));
+
         PreferenceCategory catKb = addCategory(ctx, screen, "Keybox Attestation (DEVICE / STRONG)");
         swKeyboxEnabled = addGlobalFlagSwitch(ctx, catKb,
                 SusLabsStore.KEY_KEYBOX_ENABLED,
@@ -103,9 +116,22 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
                     refreshStates();
                     postToast("PIF profile refreshed");
                 });
+        addAction(ctx, catProfile,
+                "Fetch latest Pixel Canary PIF (Online)",
+                "Download newest Google Pixel 6a (bluejay) Canary PIF & restart GMS",
+                () -> {
+                    postToast("Fetching latest Pixel 6a Canary from Google...");
+                    runAsync(() -> {
+                        Context c = getContext();
+                        if (c == null) return;
+                        String msg = SusLabsStore.fetchLiveCanaryPif(c, "bluejay_beta", "bluejay", "Pixel 6a", "32");
+                        postToast(msg);
+                        refreshStates();
+                    });
+                });
         addSubPage(ctx, catProfile,
                 "Select Pixel device PIF",
-                "Choose from 14 Pixel devices (Pixel 6 to Pixel 10 Pro XL)",
+                "14 verified ZP11.261016.008 Pixel devices (bluejay / felix / tangorpro top)",
                 "com.android.settings.suslabs.SusLabsPifPresetsFragment");
         addAction(ctx, catProfile,
                 "Add custom PIF (Manual fields)",
@@ -276,8 +302,9 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
             final boolean pifOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_ENABLED, true);
             final boolean vendOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_VENDING, false);
             final boolean vendSdkOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_VENDING_SDK, false);
-            final boolean provOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_PROVIDER, false);
+            final boolean provOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_PROVIDER, SusLabsStore.getDefaultPifProvider(c));
             final String pifSummary = SusLabsStore.getPifSummary(c);
+            final String recSummary = SusLabsStore.getRecommendedModeLabel(c);
             runUi(() -> {
                 suppressListeners = true;
                 if (swKeyboxEnabled != null) swKeyboxEnabled.setChecked(kbOn);
@@ -286,6 +313,7 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
                 if (swPifVendingSdk != null) swPifVendingSdk.setChecked(vendSdkOn);
                 if (swPifProvider != null) swPifProvider.setChecked(provOn);
                 suppressListeners = false;
+                if (autoModePref != null) autoModePref.setSummary(recSummary);
                 if (keyboxStatusPref != null) keyboxStatusPref.setSummary(kbSummary);
                 if (pifProfilePref != null) pifProfilePref.setSummary(pifSummary);
             });

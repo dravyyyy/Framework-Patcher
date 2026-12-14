@@ -17,6 +17,10 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.io.StringReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -54,78 +58,79 @@ public final class SusLabsStore {
         "com.android.vending"
     };
 
-    // Built-in Pixel Device PIF Presets:
+    // Verified Pixel Canary PIF Presets (ZP11.261016.008 / 16754936 / 2026-11-05):
+    // Top 3 (bluejay, felix, tangorpro) are confirmed to pass <A13 + Wallet without RKP keybox!
     // { Model, Device, Product, Fingerprint, SecurityPatch, FirstApiLevel, LabelNote }
     public static final String[][] PIXEL_PIF_PRESETS = {
         {
-            "Pixel 10 Pro XL", "mustang", "mustang_beta",
-            "google/mustang_beta/mustang:CANARY/ZP11.260821.010/16290768:user/release-keys",
-            "2026-09-05", "36", "Canary ZP11 • Best with Keybox"
-        },
-        {
-            "Pixel 10 Pro", "blazer", "blazer_beta",
-            "google/blazer_beta/blazer:CANARY/ZP11.260821.010/16290768:user/release-keys",
-            "2026-09-05", "36", "Canary ZP11 • Best with Keybox"
-        },
-        {
-            "Pixel 10", "frankel", "frankel_beta",
-            "google/frankel_beta/frankel:CANARY/ZP11.260821.010/16290768:user/release-keys",
-            "2026-09-05", "36", "Canary ZP11 • Best with Keybox"
-        },
-        {
-            "Pixel 10a", "stallion", "stallion_beta",
-            "google/stallion_beta/stallion:CANARY/ZP11.260220.007/14993212:user/release-keys",
-            "2026-03-05", "36", "Canary ZP11 • Best with Keybox"
-        },
-        {
-            "Pixel 9 Pro XL", "komodo", "komodo_beta",
-            "google/komodo_beta/komodo:CANARY/ZP11.260821.010/16290768:user/release-keys",
-            "2026-09-05", "34", "Canary ZP11 • Best with Keybox"
-        },
-        {
-            "Pixel 9 Pro Fold", "comet", "comet_beta",
-            "google/comet_beta/comet:16/BP41.250822.010/14082742:user/release-keys",
-            "2025-09-05", "34", "Beta BP41 • Keybox / Legacy"
-        },
-        {
-            "Pixel 9a", "tegu", "tegu_beta",
-            "google/tegu_beta/tegu:CANARY/ZP11.260821.010/16290768:user/release-keys",
-            "2026-09-05", "32", "Canary ZP11 • First API 32"
-        },
-        {
-            "Pixel 9", "tokay", "tokay_beta",
-            "google/tokay_beta/tokay:CANARY/ZP11.260821.010/16290768:user/release-keys",
-            "2026-09-05", "34", "Canary ZP11 • Best with Keybox"
-        },
-        {
-            "Pixel 8 Pro", "husky", "husky_beta",
-            "google/husky_beta/husky:CANARY/ZP11.260821.010/16290768:user/release-keys",
-            "2026-09-05", "34", "Canary ZP11 • Best with Keybox"
-        },
-        {
-            "Pixel 8a", "akita", "akita_beta",
-            "google/akita_beta/akita:CANARY/ZP11.260821.010/16290768:user/release-keys",
-            "2026-09-05", "34", "Canary ZP11 • Best with Keybox"
+            "Pixel 6a", "bluejay", "bluejay_beta",
+            "google/bluejay_beta/bluejay:CANARY/ZP11.261016.008/16754936:user/release-keys",
+            "2026-11-05", "32", "Recommended • Non-RKP • API 32"
         },
         {
             "Pixel Fold", "felix", "felix_beta",
-            "google/felix_beta/felix:CANARY/DP11.261016.003/16540000:user/release-keys",
-            "2026-10-05", "33", "Canary DP11 • Latest 2026-10"
+            "google/felix_beta/felix:CANARY/ZP11.261016.008/16754936:user/release-keys",
+            "2026-11-05", "33", "Recommended • Non-RKP • API 33"
+        },
+        {
+            "Pixel Tablet", "tangorpro", "tangorpro_beta",
+            "google/tangorpro_beta/tangorpro:CANARY/ZP11.261016.008/16754936:user/release-keys",
+            "2026-11-05", "33", "Recommended • Non-RKP • API 33"
         },
         {
             "Pixel 7a", "lynx", "lynx_beta",
-            "google/lynx_beta/lynx:CANARY/ZP11.260220.007/14993212:user/release-keys",
-            "2026-03-05", "33", "Canary ZP11 • Best with Keybox"
+            "google/lynx_beta/lynx:CANARY/ZP11.261016.008/16754936:user/release-keys",
+            "2026-11-05", "33", "Canary ZP11 • A13+ Strong • API 33"
         },
         {
-            "Pixel 6 Pro", "raven", "raven_beta",
-            "google/raven_beta/raven:16/BP41.250916.015/14394155:user/release-keys",
-            "2025-10-05", "31", "Beta BP41 • A12 First API 31"
+            "Pixel 7 Pro", "cheetah", "cheetah_beta",
+            "google/cheetah_beta/cheetah:CANARY/ZP11.261016.008/16754936:user/release-keys",
+            "2026-11-05", "33", "Canary ZP11 • A13+ Strong • API 33"
         },
         {
-            "Pixel 6", "oriole", "oriole_beta",
-            "google/oriole_beta/oriole:16/BP41.250725.006/13939570:user/release-keys",
-            "2025-08-05", "31", "Beta BP41 • A12 First API 31"
+            "Pixel 7", "panther", "panther_beta",
+            "google/panther_beta/panther:CANARY/ZP11.261016.008/16754936:user/release-keys",
+            "2026-11-05", "33", "Canary ZP11 • A13+ Strong • API 33"
+        },
+        {
+            "Pixel 8 Pro", "husky", "husky_beta",
+            "google/husky_beta/husky:CANARY/ZP11.261016.008/16754936:user/release-keys",
+            "2026-11-05", "34", "Canary ZP11 • A13+ Strong • API 34"
+        },
+        {
+            "Pixel 8", "shiba", "shiba_beta",
+            "google/shiba_beta/shiba:CANARY/ZP11.261016.008/16754936:user/release-keys",
+            "2026-11-05", "34", "Canary ZP11 • A13+ Strong • API 34"
+        },
+        {
+            "Pixel 8a", "akita", "akita_beta",
+            "google/akita_beta/akita:CANARY/ZP11.261016.008/16754936:user/release-keys",
+            "2026-11-05", "34", "Canary ZP11 • A13+ Strong • API 34"
+        },
+        {
+            "Pixel 9 Pro XL", "komodo", "komodo_beta",
+            "google/komodo_beta/komodo:CANARY/ZP11.261016.008/16754936:user/release-keys",
+            "2026-11-05", "34", "Canary ZP11 • A13+ Strong • API 34"
+        },
+        {
+            "Pixel 9 Pro", "caiman", "caiman_beta",
+            "google/caiman_beta/caiman:CANARY/ZP11.261016.008/16754936:user/release-keys",
+            "2026-11-05", "34", "Canary ZP11 • A13+ Strong • API 34"
+        },
+        {
+            "Pixel 9", "tokay", "tokay_beta",
+            "google/tokay_beta/tokay:CANARY/ZP11.261016.008/16754936:user/release-keys",
+            "2026-11-05", "34", "Canary ZP11 • A13+ Strong • API 34"
+        },
+        {
+            "Pixel 9a", "tegu", "tegu_beta",
+            "google/tegu_beta/tegu:CANARY/ZP11.261016.008/16754936:user/release-keys",
+            "2026-11-05", "35", "Canary ZP11 • A13+ Strong • API 35"
+        },
+        {
+            "Pixel 10 Pro XL", "mustang", "mustang_beta",
+            "google/mustang_beta/mustang:CANARY/ZP11.261016.008/16754936:user/release-keys",
+            "2026-11-05", "36", "Canary ZP11 • Needs RKP Keybox • API 36"
         }
     };
 
@@ -373,7 +378,7 @@ public final class SusLabsStore {
         try {
             String raw = Settings.Global.getString(ctx.getContentResolver(), KEY_PIF_JSON);
             if (raw == null || raw.trim().length() < 3) {
-                return "No PIF loaded — pick a Pixel device or add custom PIF below";
+                return "Built-in default: Pixel 6a (bluejay) • ZP11.261016.008 • 2026-11-05";
             }
             JSONObject obj = new JSONObject(raw);
             String model = obj.optString("MODEL", "");
@@ -519,12 +524,207 @@ public final class SusLabsStore {
         return "Place pif.json or pif.prop in Downloads, or use Add custom PIF";
     }
 
+    private static String httpGetText(String urlStr, String referer) {
+        HttpURLConnection conn = null;
+        BufferedReader br = null;
+        try {
+            conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setConnectTimeout(12000);
+            conn.setReadTimeout(12000);
+            conn.setRequestMethod("GET");
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android " + Build.VERSION.RELEASE + ") AppleWebKit/537.36");
+            if (referer != null && !referer.isEmpty()) {
+                conn.setRequestProperty("Referer", referer);
+            }
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) return null;
+            br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) {
+                sb.append(line).append('\n');
+            }
+            return sb.toString();
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (br != null) {
+                try { br.close(); } catch (Throwable ignored) {}
+            }
+            if (conn != null) {
+                try { conn.disconnect(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    /**
+     * Live-fetches the latest official Pixel Canary build from Google's Android Flash Tool API
+     * (same endpoint used by autopif4.sh), preferring bluejay_beta (Pixel 6a, non-RKP).
+     */
+    public static String fetchLiveCanaryPif(Context ctx, String product, String device, String model, String firstApi) {
+        try {
+            String html = httpGetText("https://flash.android.com/", null);
+            if (html == null || html.isEmpty()) {
+                return "Offline or blocked: unable to reach flash.android.com";
+            }
+            String apiKey = null;
+            Matcher mk = Pattern.compile("data-client-config=\"[^\"]*?;([^&;\"]+)", Pattern.CASE_INSENSITIVE).matcher(html);
+            if (mk.find()) {
+                apiKey = mk.group(1).trim();
+            } else {
+                Matcher mk2 = Pattern.compile("AIza[0-9A-Za-z_-]{35}").matcher(html);
+                if (mk2.find()) apiKey = mk2.group(0);
+            }
+            if (apiKey == null || apiKey.length() < 20) {
+                return "Could not extract Google Flash Tool API key";
+            }
+
+            String buildsUrl = "https://content-flashstation-pa.googleapis.com/v1/builds?product=" + product + "&key=" + apiKey;
+            String body = httpGetText(buildsUrl, "https://flash.android.com/");
+            if (body == null || body.isEmpty()) {
+                return "Failed to fetch live Canary build list for " + product;
+            }
+
+            JSONObject root = new JSONObject(body);
+            org.json.JSONArray builds = root.optJSONArray("flashstationBuild");
+            if (builds == null) builds = root.optJSONArray("builds");
+            if (builds == null || builds.length() == 0) {
+                return "No Canary builds returned for " + product;
+            }
+
+            String bestBuildId = "";
+            String bestInc = "";
+            String bestPatch = "";
+
+            for (int i = 0; i < builds.length(); i++) {
+                JSONObject b = builds.optJSONObject(i);
+                if (b == null) continue;
+                boolean isCanary = b.optBoolean("canary", false);
+                String bid = b.optString("releaseCandidateName", "");
+                if (bid.isEmpty()) bid = b.optString("buildId", "");
+                String inc = b.optString("buildId", "");
+                if (!isCanary) {
+                    String preview = b.optString("preview", "");
+                    String idTag = b.optString("id", "");
+                    if (!idTag.toLowerCase(Locale.ROOT).contains("canary") && !preview.toLowerCase(Locale.ROOT).contains("canary")) {
+                        continue;
+                    }
+                }
+                if (!bid.isEmpty() && !inc.isEmpty()) {
+                    // Check if buildId is numeric incremental and releaseCandidateName is ZP11...
+                    if (bid.matches("\\d+") && b.optString("releaseCandidateName", "").isEmpty()) {
+                        String idStr = b.optString("id", "");
+                        Matcher mId = Pattern.compile("([A-Z]{2}\\d{2}\\.\\d{6}\\.\\d{3}(?:\\.[A-Z0-9]+)?)").matcher(idStr.toUpperCase(Locale.ROOT));
+                        if (mId.find()) bid = mId.group(1);
+                    }
+                    if (!bid.matches("\\d+")) {
+                        bestBuildId = bid;
+                        bestInc = inc;
+                        bestPatch = derivePatchFromBuildId(bid);
+                        break;
+                    }
+                }
+            }
+
+            if (bestBuildId.isEmpty() || bestInc.isEmpty()) {
+                // Regex fallback over JSON text for canary block
+                Matcher mc = Pattern.compile("\"canary\"\\s*:\\s*true[\\s\\S]{0,600}").matcher(body);
+                if (mc.find()) {
+                    String seg = mc.group(0);
+                    Matcher m1 = Pattern.compile("\"releaseCandidateName\"\\s*:\\s*\"([^\"]+)\"").matcher(seg);
+                    Matcher m2 = Pattern.compile("\"buildId\"\\s*:\\s*\"([^\"]+)\"").matcher(seg);
+                    if (m1.find()) bestBuildId = m1.group(1);
+                    if (m2.find()) bestInc = m2.group(1);
+                    if (!bestBuildId.isEmpty()) bestPatch = derivePatchFromBuildId(bestBuildId);
+                }
+            }
+
+            if (bestBuildId.isEmpty() || bestInc.isEmpty()) {
+                return "Could not parse live Canary buildId from Google response";
+            }
+
+            String fp = "google/" + product + "/" + device + ":CANARY/" + bestBuildId + "/" + bestInc + ":user/release-keys";
+            boolean ok = saveCustomPifFields(ctx, model, "Google", fp, bestPatch, firstApi);
+            if (ok) {
+                restartGmsAndVending(ctx);
+                return "Fetched live " + model + ": " + bestBuildId + " (" + bestPatch + ") & restarted GMS";
+            }
+            return "Failed to save fetched PIF";
+        } catch (Throwable t) {
+            return "Fetch failed: " + t.getClass().getSimpleName();
+        }
+    }
+
+    private static String derivePatchFromBuildId(String buildId) {
+        // e.g. ZP11.261016.008 -> YY=26, MM=10 -> next month's security patch 2026-11-05
+        try {
+            Matcher m = Pattern.compile("\\.(\\d{2})(\\d{2})(\\d{2})\\.").matcher(buildId);
+            if (m.find()) {
+                int yr = 2000 + Integer.parseInt(m.group(1));
+                int mo = Integer.parseInt(m.group(2));
+                int day = Integer.parseInt(m.group(3));
+                if (day >= 10) {
+                    mo += 1;
+                    if (mo > 12) {
+                        mo = 1;
+                        yr += 1;
+                    }
+                }
+                return String.format(Locale.US, "%04d-%02d-05", yr, mo);
+            }
+        } catch (Throwable ignored) {
+        }
+        return "2026-12-05";
+    }
+
     public static boolean clearPifJson(Context ctx) {
         try {
             return Settings.Global.putString(ctx.getContentResolver(), KEY_PIF_JSON, "");
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    public static boolean getDefaultPifProvider(Context ctx) {
+        return Build.VERSION.SDK_INT <= 32 && !hasKeyboxLoaded(ctx);
+    }
+
+    public static String getRecommendedModeLabel(Context ctx) {
+        int sdk = Build.VERSION.SDK_INT;
+        boolean hasKb = hasKeyboxLoaded(ctx);
+        if (sdk <= 32) {
+            return hasKb
+                    ? "Android 12 (API " + sdk + ") + Keybox -> Keybox ON, PIF ON, Provider OFF"
+                    : "Android 12 (API " + sdk + ") Standalone -> PIF ON, Provider ON (passes BASIC + DEVICE)";
+        }
+        return hasKb
+                ? "Android " + Build.VERSION.RELEASE + " (API " + sdk + ") + Keybox -> Keybox ON, PIF ON, Play Store SDK OFF"
+                : "Android " + Build.VERSION.RELEASE + " (API " + sdk + ") No Keybox -> Load keybox.xml for DEVICE/STRONG (or enable Play Store SDK for <A13)";
+    }
+
+    /**
+     * Auto-applies the optimal Integrity toggle preset for Android 12 through Android 17
+     * based on the device's SDK_INT and whether a valid keybox.xml is loaded.
+     */
+    public static String applyRecommendedIntegrityPreset(Context ctx) {
+        int sdk = Build.VERSION.SDK_INT;
+        boolean hasKb = hasKeyboxLoaded(ctx);
+        setFlag(ctx, KEY_PIF_ENABLED, true);
+        if (sdk <= 32) {
+            setFlag(ctx, KEY_KEYBOX_ENABLED, hasKb);
+            setFlag(ctx, KEY_PIF_PROVIDER, !hasKb);
+            setFlag(ctx, KEY_PIF_VENDING, false);
+            setFlag(ctx, KEY_PIF_VENDING_SDK, false);
+        } else {
+            setFlag(ctx, KEY_KEYBOX_ENABLED, hasKb);
+            setFlag(ctx, KEY_PIF_PROVIDER, false);
+            setFlag(ctx, KEY_PIF_VENDING, hasKb);
+            setFlag(ctx, KEY_PIF_VENDING_SDK, !hasKb);
+        }
+        restartGmsAndVending(ctx);
+        return "Applied Android " + Build.VERSION.RELEASE
+                + (hasKb ? " (Keybox mode)" : (sdk <= 32 ? " (Standalone PIF)" : " (Legacy <A13 mode)"))
+                + " & restarted Play Services";
     }
 
     public static boolean restartGmsAndVending(Context ctx) {

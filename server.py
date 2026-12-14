@@ -124,6 +124,16 @@ def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True) 
 .method private static setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
     .locals 2
 
+    :try_start_kb
+    const-class v0, Landroid/os/Build;
+    invoke-static {v0, p0, p1}, Lcom/internal/KeyboxEngine;->setStaticObjectField(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :cond_fb
+    return-void
+    :try_end_kb
+    .catch Ljava/lang/Throwable; {:try_start_kb .. :try_end_kb} :cond_fb
+
+    :cond_fb
     :try_start_0
     const-class v0, Landroid/os/Build;
     invoke-virtual {v0, p0}, Ljava/lang/Class;->getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;
@@ -908,6 +918,16 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
 .method private static setBuildField(Ljava/lang/String;Ljava/lang/String;)V
     .locals 2
 
+    :try_start_kb
+    const-class v0, Landroid/os/Build;
+    invoke-static {{v0, p0, p1}}, Lcom/internal/KeyboxEngine;->setStaticObjectField(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :cond_fb
+    return-void
+    :try_end_kb
+    .catch Ljava/lang/Throwable; {{:try_start_kb .. :try_end_kb}} :cond_fb
+
+    :cond_fb
     :try_start_0
     const-class v0, Landroid/os/Build;
     invoke-virtual {{v0, p0}}, Ljava/lang/Class;->getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;
@@ -1538,100 +1558,23 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
 
 
 def build_play_integrity_smali() -> str:
-    """Pure-Java/Smali Play Integrity v2.0 + KeyboxEngine bridge (zero native .so).
+    """Pure-Java/Smali Play Integrity v3.0 + Android 17 Unsafe + SystemProperties bridge.
 
-    - Runs in com.google.android.gms.unstable (DroidGuard) and optionally com.android.vending.
-    - Reads pif.json from Settings.Global ('suslabs_pif_json') — zero root / SELinux issues.
-    - Optional Play Store SDK_INT=32 spoof ('suslabs_pif_vending_sdk', default OFF).
-    - Delegates AndroidKeyStoreSpi.engineGetCertificateChain() return values to KeyboxEngine
-      (when keybox.xml is loaded) or DroidGuard software fallback (when 'suslabs_pif_provider'=1).
+    - Zero overhead outside com.google.android.gms.unstable / com.android.vending (sPifActive=false).
+    - Delegates Build + Build.VERSION + SystemProperties spoofing to KeyboxEngine.applyPifJson()
+      using jdk.internal.misc.Unsafe (required on Android 17 where Field.set is blocked on Build).
+    - Falls back to built-in verified Pixel 6a (bluejay) Canary ZP11.261016.008 if suslabs_pif_json is empty.
+    - Delegates AndroidKeyStoreSpi.engineGetCertificateChain() return values to KeyboxEngine.
     """
     return """.class public Lcom/internal/PlayIntegrityUtils;
 .super Ljava/lang/Object;
 
+.field private static volatile sPifActive:Z
 .field private static volatile sSpoofProvider:Z
 
 .method public constructor <init>()V
     .locals 0
     invoke-direct {p0}, Ljava/lang/Object;-><init>()V
-    return-void
-.end method
-
-.method private static setBuildField(Ljava/lang/String;Ljava/lang/Object;)V
-    .locals 2
-
-    if-eqz p1, :cond_done
-
-    :try_start_0
-    const-class v0, Landroid/os/Build;
-    invoke-virtual {v0, p0}, Ljava/lang/Class;->getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;
-    move-result-object v0
-    const/4 v1, 0x1
-    invoke-virtual {v0, v1}, Ljava/lang/reflect/Field;->setAccessible(Z)V
-    const/4 v1, 0x0
-    invoke-virtual {v0, v1, p1}, Ljava/lang/reflect/Field;->set(Ljava/lang/Object;Ljava/lang/Object;)V
-    const/4 v1, 0x0
-    invoke-virtual {v0, v1}, Ljava/lang/reflect/Field;->setAccessible(Z)V
-    :try_end_0
-    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0
-
-    :catch_0
-    :cond_done
-    return-void
-.end method
-
-.method private static setVersionField(Ljava/lang/String;Ljava/lang/Object;)V
-    .locals 2
-
-    if-eqz p1, :cond_done
-
-    :try_start_0
-    const-class v0, Landroid/os/Build$VERSION;
-    invoke-virtual {v0, p0}, Ljava/lang/Class;->getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;
-    move-result-object v0
-    const/4 v1, 0x1
-    invoke-virtual {v0, v1}, Ljava/lang/reflect/Field;->setAccessible(Z)V
-    const/4 v1, 0x0
-    invoke-virtual {v0, v1, p1}, Ljava/lang/reflect/Field;->set(Ljava/lang/Object;Ljava/lang/Object;)V
-    const/4 v1, 0x0
-    invoke-virtual {v0, v1}, Ljava/lang/reflect/Field;->setAccessible(Z)V
-    :try_end_0
-    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0
-
-    :catch_0
-    :cond_done
-    return-void
-.end method
-
-.method private static applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
-    .locals 2
-
-    const-string v0, ""
-    invoke-virtual {p0, p1, v0}, Lorg/json/JSONObject;->optString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
-    move-result-object v0
-    if-eqz v0, :cond_ret
-    invoke-virtual {v0}, Ljava/lang/String;->length()I
-    move-result v1
-    if-lez v1, :cond_ret
-    invoke-static {p2, v0}, Lcom/internal/PlayIntegrityUtils;->setBuildField(Ljava/lang/String;Ljava/lang/Object;)V
-
-    :cond_ret
-    return-void
-.end method
-
-.method private static applyVersionStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
-    .locals 2
-
-    const-string v0, ""
-    invoke-virtual {p0, p1, v0}, Lorg/json/JSONObject;->optString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
-    move-result-object v0
-    if-eqz v0, :cond_ret
-    invoke-virtual {v0}, Ljava/lang/String;->length()I
-    move-result v1
-    if-lez v1, :cond_ret
-    invoke-static {p2, v0}, Lcom/internal/PlayIntegrityUtils;->setVersionField(Ljava/lang/String;Ljava/lang/Object;)V
-
-    :cond_ret
     return-void
 .end method
 
@@ -1684,9 +1627,7 @@ def build_play_integrity_smali() -> str:
     if-eqz v2, :cond_chk_vending_fp
     const-string v2, "SDK_INT"
     const/16 v3, 0x20
-    invoke-static {v3}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
-    move-result-object v3
-    invoke-static {v2, v3}, Lcom/internal/PlayIntegrityUtils;->setVersionField(Ljava/lang/String;Ljava/lang/Object;)V
+    invoke-static {v2, v3}, Lcom/internal/KeyboxEngine;->setVersionInt(Ljava/lang/String;I)Z
 
     :cond_chk_vending_fp
     const-string v2, "suslabs_pif_vending"
@@ -1694,87 +1635,79 @@ def build_play_integrity_smali() -> str:
     invoke-static {v1, v2, v3}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
     move-result v2
     if-eqz v2, :cond_done
-    goto :cond_load_json
+    goto :cond_apply_pif
 
     :cond_chk_provider
     const-string v2, "suslabs_pif_provider"
+    invoke-static {}, Lcom/internal/KeyboxEngine;->getRealSdkInt()I
+    move-result v3
+    const/16 v4, 0x20
+    if-gt v3, v4, :cond_prov_def_zero
+    const/4 v3, 0x1
+    goto :cond_prov_read
+    :cond_prov_def_zero
     const/4 v3, 0x0
+    :cond_prov_read
     invoke-static {v1, v2, v3}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
     move-result v2
-    if-eqz v2, :cond_load_json
+    if-eqz v2, :cond_apply_pif
     const/4 v2, 0x1
     sput-boolean v2, Lcom/internal/PlayIntegrityUtils;->sSpoofProvider:Z
 
-    :cond_load_json
+    :cond_apply_pif
     const-string v2, "suslabs_pif_json"
     invoke-static {v1, v2}, Landroid/provider/Settings$Global;->getString(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;
     move-result-object v2
-    if-eqz v2, :cond_done
-    invoke-virtual {v2}, Ljava/lang/String;->length()I
+
+    invoke-static {v2}, Lcom/internal/KeyboxEngine;->applyPifJson(Ljava/lang/String;)Z
     move-result v3
-    const/4 v4, 0x2
-    if-le v3, v4, :cond_done
-
-    new-instance v0, Lorg/json/JSONObject;
-    invoke-direct {v0, v2}, Lorg/json/JSONObject;-><init>(Ljava/lang/String;)V
-
-    const-string v1, "MANUFACTURER"
-    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
-
-    const-string v1, "BRAND"
-    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
-
-    const-string v1, "PRODUCT"
-    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
-
-    const-string v1, "DEVICE"
-    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
-
-    const-string v1, "MODEL"
-    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
-
-    const-string v1, "FINGERPRINT"
-    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
-
-    const-string v1, "ID"
-    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
-
-    const-string v1, "TYPE"
-    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
-
-    const-string v1, "TAGS"
-    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
-
-    const-string v1, "SECURITY_PATCH"
-    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyVersionStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
-
-    const-string v1, "RELEASE"
-    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyVersionStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
-
-    const-string v1, "INCREMENTAL"
-    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyVersionStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
-
-    const-string v1, "DEVICE_INITIAL_SDK_INT"
-    const/4 v2, 0x0
-    invoke-virtual {v0, v1, v2}, Lorg/json/JSONObject;->optInt(Ljava/lang/String;I)I
-    move-result v2
-    if-gtz v2, :cond_set_sdk
-    const-string v3, "FIRST_API_LEVEL"
-    const/4 v2, 0x0
-    invoke-virtual {v0, v3, v2}, Lorg/json/JSONObject;->optInt(Ljava/lang/String;I)I
-    move-result v2
-    if-lez v2, :cond_done
-
-    :cond_set_sdk
-    invoke-static {v2}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
-    move-result-object v2
-    invoke-static {v1, v2}, Lcom/internal/PlayIntegrityUtils;->setVersionField(Ljava/lang/String;Ljava/lang/Object;)V
+    if-eqz v3, :cond_done
+    const/4 v3, 0x1
+    sput-boolean v3, Lcom/internal/PlayIntegrityUtils;->sPifActive:Z
     :try_end_0
     .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0
 
     :catch_0
     :cond_done
     return-void
+.end method
+
+.method public static spoofProp(Ljava/lang/String;)Ljava/lang/String;
+    .locals 1
+
+    sget-boolean v0, Lcom/internal/PlayIntegrityUtils;->sPifActive:Z
+    if-eqz v0, :cond_null
+    if-eqz p0, :cond_null
+
+    :try_start_0
+    invoke-static {p0}, Lcom/internal/KeyboxEngine;->spoofPifProp(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
+    return-object v0
+    :try_end_0
+    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :cond_null
+
+    :cond_null
+    const/4 v0, 0x0
+    return-object v0
+.end method
+
+.method public static spoofPropInt(Ljava/lang/String;)I
+    .locals 1
+
+    sget-boolean v0, Lcom/internal/PlayIntegrityUtils;->sPifActive:Z
+    if-eqz v0, :cond_pass
+    if-eqz p0, :cond_pass
+
+    :try_start_0
+    invoke-static {p0}, Lcom/internal/KeyboxEngine;->spoofPifPropInt(Ljava/lang/String;)I
+    move-result v0
+    return v0
+    :try_end_0
+    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :cond_pass
+
+    :cond_pass
+    const/4 v0, -0x1
+    return v0
 .end method
 
 .method public static onGetCertificateChain([Ljava/security/cert/Certificate;)[Ljava/security/cert/Certificate;
@@ -2301,6 +2234,11 @@ def hook_apm_smali(text: str, include_ppu: bool = True, include_root_hide: bool 
 def hook_sysprops_smali(text: str) -> tuple[str, int]:
     hooks = 0
     str_hook = (
+        "    invoke-static/range {p0 .. p0}, Lcom/internal/PlayIntegrityUtils;->spoofProp(Ljava/lang/String;)Ljava/lang/String;\n"
+        "    move-result-object v0\n"
+        "    if-eqz v0, :cond_pif_prop_skip\n"
+        "    return-object v0\n"
+        "    :cond_pif_prop_skip\n"
         "    invoke-static/range {p0 .. p0}, Lcom/internal/RootHideUtils;->spoofProp(Ljava/lang/String;)Ljava/lang/String;\n"
         "    move-result-object v0\n"
         "    if-eqz v0, :cond_rh_prop_skip\n"
@@ -2323,6 +2261,11 @@ def hook_sysprops_smali(text: str) -> tuple[str, int]:
             hooks += 1
 
     int_hook = (
+        "    invoke-static/range {p0 .. p0}, Lcom/internal/PlayIntegrityUtils;->spoofPropInt(Ljava/lang/String;)I\n"
+        "    move-result v0\n"
+        "    if-ltz v0, :cond_pif_int_skip\n"
+        "    return v0\n"
+        "    :cond_pif_int_skip\n"
         "    invoke-static/range {p0 .. p0}, Lcom/internal/RootHideUtils;->spoofPropInt(Ljava/lang/String;)I\n"
         "    move-result v0\n"
         "    if-ltz v0, :cond_rh_int_skip\n"
