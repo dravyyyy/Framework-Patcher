@@ -595,60 +595,103 @@ public final class SusLabsStore {
                 return "Failed to fetch live Canary build list for " + product;
             }
 
-            JSONObject root = new JSONObject(body);
-            org.json.JSONArray builds = root.optJSONArray("flashstationBuild");
-            if (builds == null) builds = root.optJSONArray("builds");
-            if (builds == null || builds.length() == 0) {
-                return "No Canary builds returned for " + product;
-            }
-
             String bestBuildId = "";
             String bestInc = "";
             String bestPatch = "";
             long bestScore = -1L;
 
-            for (int i = 0; i < builds.length(); i++) {
-                JSONObject b = builds.optJSONObject(i);
-                if (b == null) continue;
-                boolean isCanary = b.optBoolean("canary", false);
-                String bid = b.optString("releaseCandidateName", "");
-                if (bid.isEmpty()) bid = b.optString("buildId", "");
-                String inc = b.optString("buildId", "");
-                if (!isCanary) {
-                    String preview = b.optString("preview", "");
-                    String idTag = b.optString("id", "");
-                    if (!idTag.toLowerCase(Locale.ROOT).contains("canary") && !preview.toLowerCase(Locale.ROOT).contains("canary")) {
-                        continue;
+            try {
+                JSONObject root = new JSONObject(body);
+                org.json.JSONArray builds = root.optJSONArray("flashstationBuild");
+                if (builds == null) builds = root.optJSONArray("builds");
+                if (builds == null) {
+                    java.util.Iterator<String> keys = root.keys();
+                    while (keys.hasNext()) {
+                        org.json.JSONArray arr = root.optJSONArray(keys.next());
+                        if (arr != null && arr.length() > 0) {
+                            builds = arr;
+                            break;
+                        }
                     }
                 }
-                if (!bid.isEmpty() && !inc.isEmpty()) {
-                    if (bid.matches("\\d+") && b.optString("releaseCandidateName", "").isEmpty()) {
-                        String idStr = b.optString("id", "");
-                        Matcher mId = Pattern.compile("([A-Z]{2}\\d{2}\\.\\d{6}\\.\\d{3}(?:\\.[A-Z0-9]+)?)").matcher(idStr.toUpperCase(Locale.ROOT));
-                        if (mId.find()) bid = mId.group(1);
-                    }
-                    if (!bid.matches("\\d+")) {
+                if (builds != null) {
+                    Pattern pCanaryFlag = Pattern.compile("\"canary\"\\s*:\\s*true", Pattern.CASE_INSENSITIVE);
+                    Pattern pRc = Pattern.compile("\"releaseCandidateName\"\\s*:\\s*\"([^\"]+)\"");
+                    Pattern pInc = Pattern.compile("\"buildId\"\\s*:\\s*\"([^\"]+)\"");
+                    Pattern pCanaryYm = Pattern.compile("canary-(\\d{4})(\\d{2})", Pattern.CASE_INSENSITIVE);
+                    Pattern pBuildIdPat = Pattern.compile("([A-Z]{2}\\d{2}\\.\\d{6}\\.\\d{3}(?:\\.[A-Z0-9]+)?)");
+
+                    for (int i = 0; i < builds.length(); i++) {
+                        JSONObject b = builds.optJSONObject(i);
+                        if (b == null) continue;
+                        String rawObj = b.toString();
+                        boolean isCanary = b.optBoolean("canary", false)
+                                || pCanaryFlag.matcher(rawObj).find()
+                                || rawObj.toLowerCase(Locale.ROOT).contains("canary-");
+                        if (!isCanary) continue;
+
+                        String bid = b.optString("releaseCandidateName", "").trim();
+                        if (bid.isEmpty()) {
+                            Matcher mRc = pRc.matcher(rawObj);
+                            if (mRc.find()) bid = mRc.group(1).trim();
+                        }
+                        String inc = b.optString("buildId", "").trim();
+                        if (inc.isEmpty()) {
+                            Matcher mInc = pInc.matcher(rawObj);
+                            if (mInc.find()) inc = mInc.group(1).trim();
+                        }
+                        if (bid.isEmpty() || bid.matches("\\d+")) {
+                            Matcher mId = pBuildIdPat.matcher(rawObj.toUpperCase(Locale.ROOT));
+                            if (mId.find()) bid = mId.group(1);
+                        }
+                        if (bid.isEmpty() || inc.isEmpty() || bid.matches("\\d+")) continue;
+
                         long score = computeBuildRecencyScore(bid, inc);
                         if (score >= bestScore) {
                             bestScore = score;
                             bestBuildId = bid;
                             bestInc = inc;
-                            bestPatch = derivePatchFromBuildId(bid);
+                            Matcher mYm = pCanaryYm.matcher(rawObj);
+                            if (mYm.find()) {
+                                bestPatch = mYm.group(1) + "-" + mYm.group(2) + "-05";
+                            } else {
+                                bestPatch = derivePatchFromBuildId(bid);
+                            }
                         }
                     }
                 }
+            } catch (Throwable ignored) {
             }
 
             if (bestBuildId.isEmpty() || bestInc.isEmpty()) {
-                // Regex fallback over JSON text for canary block
-                Matcher mc = Pattern.compile("\"canary\"\\s*:\\s*true[\\s\\S]{0,600}").matcher(body);
-                if (mc.find()) {
-                    String seg = mc.group(0);
-                    Matcher m1 = Pattern.compile("\"releaseCandidateName\"\\s*:\\s*\"([^\"]+)\"").matcher(seg);
-                    Matcher m2 = Pattern.compile("\"buildId\"\\s*:\\s*\"([^\"]+)\"").matcher(seg);
-                    if (m1.find()) bestBuildId = m1.group(1);
-                    if (m2.find()) bestInc = m2.group(1);
-                    if (!bestBuildId.isEmpty()) bestPatch = derivePatchFromBuildId(bestBuildId);
+                Matcher mc = Pattern.compile("\"canary\"\\s*:\\s*true", Pattern.CASE_INSENSITIVE).matcher(body);
+                Pattern pRc = Pattern.compile("\"releaseCandidateName\"\\s*:\\s*\"([^\"]+)\"");
+                Pattern pInc = Pattern.compile("\"buildId\"\\s*:\\s*\"([^\"]+)\"");
+                Pattern pYm = Pattern.compile("canary-(\\d{4})(\\d{2})", Pattern.CASE_INSENSITIVE);
+                while (mc.find()) {
+                    int s = Math.max(0, mc.start() - 700);
+                    int e = Math.min(body.length(), mc.end() + 700);
+                    String seg = body.substring(s, e);
+                    Matcher m1 = pRc.matcher(seg);
+                    Matcher m2 = pInc.matcher(seg);
+                    String bid = "";
+                    String inc = "";
+                    while (m1.find()) bid = m1.group(1);
+                    while (m2.find()) inc = m2.group(1);
+                    if (!bid.isEmpty() && !inc.isEmpty()) {
+                        long score = computeBuildRecencyScore(bid, inc);
+                        if (score >= bestScore) {
+                            bestScore = score;
+                            bestBuildId = bid;
+                            bestInc = inc;
+                            Matcher mYm = pYm.matcher(seg);
+                            if (mYm.find()) {
+                                bestPatch = mYm.group(1) + "-" + mYm.group(2) + "-05";
+                            } else {
+                                bestPatch = derivePatchFromBuildId(bid);
+                            }
+                        }
+                    }
                 }
             }
 
