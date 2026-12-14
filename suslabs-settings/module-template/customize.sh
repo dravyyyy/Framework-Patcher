@@ -1,5 +1,5 @@
 ui_print "*************************************************"
-ui_print "   Sus Labs v4.0 Pure Native Edition by susdraven"
+ui_print "   Sus Labs v4.0.1.1 Pure Native Edition by susdraven"
 ui_print "   Zero Extra APK (Native inside Settings.apk)"
 ui_print "   Bootloop Auto-Disable Guard: ENABLED"
 ui_print "*************************************************"
@@ -51,19 +51,19 @@ for SDIR in /system/system_ext/priv-app/Settings /system/priv-app/Settings; do
   fi
 done
 
-# Extract embedded native libnativespoof.so from framework.jar (zero extra modules)
+# Extract embedded native libsuslabs_prop.so from framework.jar (zero extra modules)
 if [ -f "$MODPATH/system/framework/framework.jar" ]; then
-  if unzip -l "$MODPATH/system/framework/framework.jar" 2>/dev/null | grep -q "suslabs/lib64/libnativespoof.so"; then
+  if unzip -l "$MODPATH/system/framework/framework.jar" 2>/dev/null | grep -q "suslabs/lib64/libsuslabs_prop.so"; then
     mkdir -p "$MODPATH/system/lib64"
-    unzip -p "$MODPATH/system/framework/framework.jar" "suslabs/lib64/libnativespoof.so" > "$MODPATH/system/lib64/libnativespoof.so" 2>/dev/null
-    chmod 0644 "$MODPATH/system/lib64/libnativespoof.so" 2>/dev/null
-    ui_print "Staged native C++ property engine -> /system/lib64/libnativespoof.so"
+    unzip -p "$MODPATH/system/framework/framework.jar" "suslabs/lib64/libsuslabs_prop.so" > "$MODPATH/system/lib64/libsuslabs_prop.so" 2>/dev/null
+    chmod 0644 "$MODPATH/system/lib64/libsuslabs_prop.so" 2>/dev/null
+    ui_print "Staged native C++ property engine -> /system/lib64/libsuslabs_prop.so"
   fi
-  if unzip -l "$MODPATH/system/framework/framework.jar" 2>/dev/null | grep -q "suslabs/lib/libnativespoof.so"; then
+  if unzip -l "$MODPATH/system/framework/framework.jar" 2>/dev/null | grep -q "suslabs/lib/libsuslabs_prop.so"; then
     mkdir -p "$MODPATH/system/lib"
-    unzip -p "$MODPATH/system/framework/framework.jar" "suslabs/lib/libnativespoof.so" > "$MODPATH/system/lib/libnativespoof.so" 2>/dev/null
-    chmod 0644 "$MODPATH/system/lib/libnativespoof.so" 2>/dev/null
-    ui_print "Staged native C++ property engine -> /system/lib/libnativespoof.so"
+    unzip -p "$MODPATH/system/framework/framework.jar" "suslabs/lib/libsuslabs_prop.so" > "$MODPATH/system/lib/libsuslabs_prop.so" 2>/dev/null
+    chmod 0644 "$MODPATH/system/lib/libsuslabs_prop.so" 2>/dev/null
+    ui_print "Staged native C++ property engine -> /system/lib/libsuslabs_prop.so"
   fi
 fi
 

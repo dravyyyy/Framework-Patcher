@@ -466,7 +466,7 @@ public final class KeyboxEngine {
                 intMap.put("ro.vendor.api_level", firstApi);
             }
 
-            // 4. Add verified-boot clean props & push entire map into native C++ libnativespoof.so
+            // 4. Add verified-boot clean props & push entire map into native C++ libsuslabs_prop.so
             strMap.put("ro.boot.verifiedbootstate", "green");
             strMap.put("ro.boot.flash.locked", "1");
             strMap.put("ro.boot.vbmeta.device_state", "locked");
@@ -487,10 +487,10 @@ public final class KeyboxEngine {
         if (sNativeAttempted) return;
         sNativeAttempted = true;
         String[] paths = {
-            "/system/lib64/libnativespoof.so",
-            "/system_ext/lib64/libnativespoof.so",
-            "/system/lib/libnativespoof.so",
-            "/system_ext/lib/libnativespoof.so"
+            "/system/lib64/libsuslabs_prop.so",
+            "/system_ext/lib64/libsuslabs_prop.so",
+            "/system/lib/libsuslabs_prop.so",
+            "/system_ext/lib/libsuslabs_prop.so"
         };
         for (String path : paths) {
             try {

@@ -1,5 +1,5 @@
 /*
- * Sus Labs v4.0 — Pure Native C11 Property Spoofer (libnativespoof.so)
+ * Sus Labs v4.0.1 — Pure Native C11 Property Spoofer (libsuslabs_prop.so)
  * Zero external dependencies (links only libc + libdl). 4KB & 16KB page-size safe.
  * Loaded only inside com.google.android.gms.unstable / com.android.vending by KeyboxEngine.
  * Hooks __system_property_read_callback, __system_property_get, dlopen, android_dlopen_ext, dlsym
@@ -222,7 +222,7 @@ static void scan_reloc_table(uintptr_t base, const ElfW(Sym) *symtab, const char
 
 static int should_skip_elf(const char *name) {
     if (!name || name[0] == '\0') return 0;
-    if (strstr(name, "libnativespoof") != NULL) return 1;
+    if (strstr(name, "libsuslabs_prop") != NULL) return 1;
     if (strstr(name, "/libc.so") != NULL || strcmp(name, "libc.so") == 0) return 1;
     if (strstr(name, "/libdl.so") != NULL || strcmp(name, "libdl.so") == 0) return 1;
     if (strstr(name, "/linker") != NULL || strcmp(name, "linker64") == 0 || strcmp(name, "linker") == 0) return 1;

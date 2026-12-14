@@ -717,10 +717,10 @@ public final class SusLabsStore {
 
     public static boolean isNativePropEngineInstalled() {
         String[] paths = {
-            "/system/lib64/libnativespoof.so",
-            "/system_ext/lib64/libnativespoof.so",
-            "/system/lib/libnativespoof.so",
-            "/system_ext/lib/libnativespoof.so"
+            "/system/lib64/libsuslabs_prop.so",
+            "/system_ext/lib64/libsuslabs_prop.so",
+            "/system/lib/libsuslabs_prop.so",
+            "/system_ext/lib/libsuslabs_prop.so"
         };
         for (String p : paths) {
             try {
@@ -736,9 +736,9 @@ public final class SusLabsStore {
         boolean nativeOk = isNativePropEngineInstalled();
         boolean hasKb = hasKeyboxLoaded(ctx) && getFlag(ctx, KEY_KEYBOX_ENABLED, true);
         if (nativeOk) {
-            return "Active: libnativespoof.so (C++ PLT)  •  Keybox: " + (hasKb ? "ON" : "OFF");
+            return "Active: libsuslabs_prop.so (C++ PLT)  •  Keybox: " + (hasKb ? "ON" : "OFF");
         }
-        return "Java-only (reflash v4.0 framework.jar to install libnativespoof.so)";
+        return "Java-only (reflash v4.0.1 framework.jar to install libsuslabs_prop.so)";
     }
 
     public static boolean getDefaultPifProvider(Context ctx) {
@@ -754,8 +754,8 @@ public final class SusLabsStore {
                 return "Android 12 + Keybox -> Keybox ON, PIF ON, Provider OFF";
             }
             return nativeOk
-                    ? "Android 12 Native -> libnativespoof + PIF ON + Provider ON"
-                    : "Android 12 -> PIF ON, Provider OFF (flash v4.0 framework.jar for C++ props)";
+                    ? "Android 12 Native -> libsuslabs_prop + PIF ON + Provider ON"
+                    : "Android 12 -> PIF ON, Provider OFF (flash v4.0.1 framework.jar for C++ props)";
         }
         return hasKb
                 ? "Android " + Build.VERSION.RELEASE + " + Keybox -> Keybox ON, PIF ON, Play Store ON"

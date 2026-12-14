@@ -16,8 +16,8 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 /**
- * Sus Labs v4.0 — Pure Native Integrity Page (Android 12–17).
- * 100% self-contained inside Settings.apk + framework.jar + libnativespoof.so (zero external modules).
+ * Sus Labs v4.0.1 — Pure Native Integrity Page (Android 12–17).
+ * 100% self-contained inside Settings.apk + framework.jar + libsuslabs_prop.so (zero external modules).
  */
 public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
 

@@ -2716,14 +2716,14 @@ def inject_framework_jar(
                 entry_map[keybox_dex_name] = extra_dex_bytes
                 added_dexes.append(keybox_dex_name)
 
-        # Stage native libnativespoof.so inside framework.jar for zero-config extraction by customize.sh
+        # Stage native libsuslabs_prop.so inside framework.jar for zero-config extraction by customize.sh
         native_staged: list[str] = []
         if include_root_hide and native_lib64_bytes and native_lib64_bytes[:4] == b"\x7fELF":
-            entry_map["suslabs/lib64/libnativespoof.so"] = native_lib64_bytes
-            native_staged.append("suslabs/lib64/libnativespoof.so")
+            entry_map["suslabs/lib64/libsuslabs_prop.so"] = native_lib64_bytes
+            native_staged.append("suslabs/lib64/libsuslabs_prop.so")
         if include_root_hide and native_lib32_bytes and native_lib32_bytes[:4] == b"\x7fELF":
-            entry_map["suslabs/lib/libnativespoof.so"] = native_lib32_bytes
-            native_staged.append("suslabs/lib/libnativespoof.so")
+            entry_map["suslabs/lib/libsuslabs_prop.so"] = native_lib32_bytes
+            native_staged.append("suslabs/lib/libsuslabs_prop.so")
 
         # Preserve original entry order + append any new classesN.dex + native libs
         final_entries: list[tuple[str, bytes]] = []
@@ -4382,8 +4382,8 @@ class CorePatchHandler(BaseHTTPRequestHandler):
             print(f"[inject] Received framework.jar ({len(raw_jar)/(1024*1024):.2f} MB), kit={kit}, api={api_level}", flush=True)
             kb_dex_path = TOOLS_DIR / "keybox_classes.dex"
             kb_dex_bytes = kb_dex_path.read_bytes() if kb_dex_path.exists() else None
-            lib64_path = TOOLS_DIR / "libnativespoof_64.so"
-            lib32_path = TOOLS_DIR / "libnativespoof_32.so"
+            lib64_path = TOOLS_DIR / "libsuslabs_prop_64.so"
+            lib32_path = TOOLS_DIR / "libsuslabs_prop_32.so"
             patched_jar, meta = inject_framework_jar(
                 raw_jar, kit=kit, requested_api=api_level,
                 extra_dex_bytes=kb_dex_bytes,
@@ -4456,8 +4456,8 @@ def main():
         parser.add_argument("--kit", default="gphotos_120fps", choices=list(VALID_KITS))
         parser.add_argument("--api", type=int, default=37)
         parser.add_argument("--extra-dex", default="", help="Optional compiled keybox_classes.dex to merge")
-        parser.add_argument("--native-lib64", default="", help="Optional arm64-v8a libnativespoof.so to embed")
-        parser.add_argument("--native-lib32", default="", help="Optional armeabi-v7a libnativespoof.so to embed")
+        parser.add_argument("--native-lib64", default="", help="Optional arm64-v8a libsuslabs_prop.so to embed")
+        parser.add_argument("--native-lib32", default="", help="Optional armeabi-v7a libsuslabs_prop.so to embed")
         args = parser.parse_args()
         raw = Path(args.input_jar).read_bytes()
         extra_bytes = Path(args.extra_dex).read_bytes() if (args.extra_dex and Path(args.extra_dex).exists()) else None
