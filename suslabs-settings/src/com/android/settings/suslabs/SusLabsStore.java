@@ -393,6 +393,7 @@ public final class SusLabsStore {
             JSONObject obj = new JSONObject(raw);
             String model = obj.optString("MODEL", "");
             String dev = obj.optString("DEVICE", "");
+            String bid = obj.optString("ID", "");
             String patch = obj.optString("SECURITY_PATCH", "");
             String fp = obj.optString("FINGERPRINT", "");
             StringBuilder sb = new StringBuilder();
@@ -401,8 +402,12 @@ public final class SusLabsStore {
                 if (sb.length() > 0) sb.append(" (").append(dev).append(")");
                 else sb.append(dev);
             }
+            if (!bid.isEmpty()) {
+                if (sb.length() > 0) sb.append(" • ");
+                sb.append(bid);
+            }
             if (!patch.isEmpty()) {
-                if (sb.length() > 0) sb.append("  •  ");
+                if (sb.length() > 0) sb.append(" • ");
                 sb.append(patch);
             }
             if (sb.length() == 0 && !fp.isEmpty()) {
@@ -595,13 +600,24 @@ public final class SusLabsStore {
                 return "Failed to fetch live Canary build list for " + product;
             }
 
+            String cleanJson = body.trim();
+            if (cleanJson.startsWith(")]}'")) {
+                int nl = cleanJson.indexOf('\n');
+                cleanJson = (nl >= 0) ? cleanJson.substring(nl + 1).trim() : cleanJson.substring(4).trim();
+            }
+
             String bestBuildId = "";
             String bestInc = "";
             String bestPatch = "";
+            boolean bestIsActive = false;
             long bestScore = -1L;
 
+            Pattern pCanaryYm = Pattern.compile("canary-(\\d{4})(\\d{2})", Pattern.CASE_INSENSITIVE);
+            Pattern pBuildIdPat = Pattern.compile("([A-Z]{2}\\d{2}\\.\\d{6}\\.\\d{3}(?:\\.[A-Z0-9]+)?)");
+
+            // 1. Primary path: structured JSON parsing of previewMetadata
             try {
-                JSONObject root = new JSONObject(body);
+                JSONObject root = new JSONObject(cleanJson);
                 org.json.JSONArray builds = root.optJSONArray("flashstationBuild");
                 if (builds == null) builds = root.optJSONArray("builds");
                 if (builds == null) {
@@ -615,43 +631,36 @@ public final class SusLabsStore {
                     }
                 }
                 if (builds != null) {
-                    Pattern pCanaryFlag = Pattern.compile("\"canary\"\\s*:\\s*true", Pattern.CASE_INSENSITIVE);
-                    Pattern pRc = Pattern.compile("\"releaseCandidateName\"\\s*:\\s*\"([^\"]+)\"");
-                    Pattern pInc = Pattern.compile("\"buildId\"\\s*:\\s*\"([^\"]+)\"");
-                    Pattern pCanaryYm = Pattern.compile("canary-(\\d{4})(\\d{2})", Pattern.CASE_INSENSITIVE);
-                    Pattern pBuildIdPat = Pattern.compile("([A-Z]{2}\\d{2}\\.\\d{6}\\.\\d{3}(?:\\.[A-Z0-9]+)?)");
-
                     for (int i = 0; i < builds.length(); i++) {
                         JSONObject b = builds.optJSONObject(i);
                         if (b == null) continue;
-                        String rawObj = b.toString();
+
+                        JSONObject pm = b.optJSONObject("previewMetadata");
+                        String pmId = (pm != null) ? pm.optString("id", "").trim() : "";
                         boolean isCanary = b.optBoolean("canary", false)
-                                || pCanaryFlag.matcher(rawObj).find()
-                                || rawObj.toLowerCase(Locale.ROOT).contains("canary-");
+                                || (pm != null && pm.optBoolean("canary", false))
+                                || pmId.toLowerCase(Locale.ROOT).startsWith("canary-");
                         if (!isCanary) continue;
 
+                        boolean isActive = (pm != null && pm.optBoolean("active", false));
                         String bid = b.optString("releaseCandidateName", "").trim();
-                        if (bid.isEmpty()) {
-                            Matcher mRc = pRc.matcher(rawObj);
-                            if (mRc.find()) bid = mRc.group(1).trim();
-                        }
                         String inc = b.optString("buildId", "").trim();
-                        if (inc.isEmpty()) {
-                            Matcher mInc = pInc.matcher(rawObj);
-                            if (mInc.find()) inc = mInc.group(1).trim();
-                        }
                         if (bid.isEmpty() || bid.matches("\\d+")) {
-                            Matcher mId = pBuildIdPat.matcher(rawObj.toUpperCase(Locale.ROOT));
+                            String dlUrl = b.optString("factoryImageDownloadUrl", "").toUpperCase(Locale.ROOT);
+                            Matcher mId = pBuildIdPat.matcher(dlUrl);
                             if (mId.find()) bid = mId.group(1);
                         }
                         if (bid.isEmpty() || inc.isEmpty() || bid.matches("\\d+")) continue;
 
                         long score = computeBuildRecencyScore(bid, inc);
-                        if (score >= bestScore) {
+                        boolean better = (score > bestScore)
+                                || (score == bestScore && (isActive || !bestIsActive));
+                        if (better) {
                             bestScore = score;
+                            bestIsActive = isActive;
                             bestBuildId = bid;
                             bestInc = inc;
-                            Matcher mYm = pCanaryYm.matcher(rawObj);
+                            Matcher mYm = pCanaryYm.matcher(pmId);
                             if (mYm.find()) {
                                 bestPatch = mYm.group(1) + "-" + mYm.group(2) + "-05";
                             } else {
@@ -663,33 +672,34 @@ public final class SusLabsStore {
             } catch (Throwable ignored) {
             }
 
+            // 2. Fallback path: strip huge licenseText arrays so buildId/releaseCandidateName sit right next to previewMetadata
             if (bestBuildId.isEmpty() || bestInc.isEmpty()) {
-                Matcher mc = Pattern.compile("\"canary\"\\s*:\\s*true", Pattern.CASE_INSENSITIVE).matcher(body);
+                String compact = cleanJson.replaceAll("\"licenseText\"\\s*:\\s*\\[[\\s\\S]*?\\]\\s*,?", "");
+                Matcher mc = Pattern.compile("\"canary\"\\s*:\\s*true", Pattern.CASE_INSENSITIVE).matcher(compact);
                 Pattern pRc = Pattern.compile("\"releaseCandidateName\"\\s*:\\s*\"([^\"]+)\"");
                 Pattern pInc = Pattern.compile("\"buildId\"\\s*:\\s*\"([^\"]+)\"");
-                Pattern pYm = Pattern.compile("canary-(\\d{4})(\\d{2})", Pattern.CASE_INSENSITIVE);
                 while (mc.find()) {
-                    int s = Math.max(0, mc.start() - 700);
-                    int e = Math.min(body.length(), mc.end() + 700);
-                    String seg = body.substring(s, e);
+                    int s = Math.max(0, mc.start() - 1200);
+                    int e = Math.min(compact.length(), mc.end() + 200);
+                    String seg = compact.substring(s, e);
                     Matcher m1 = pRc.matcher(seg);
                     Matcher m2 = pInc.matcher(seg);
                     String bid = "";
                     String inc = "";
-                    while (m1.find()) bid = m1.group(1);
-                    while (m2.find()) inc = m2.group(1);
-                    if (!bid.isEmpty() && !inc.isEmpty()) {
+                    while (m1.find()) bid = m1.group(1).trim();
+                    while (m2.find()) inc = m2.group(1).trim();
+                    if (!bid.isEmpty() && !inc.isEmpty() && !bid.matches("\\d+")) {
                         long score = computeBuildRecencyScore(bid, inc);
                         if (score >= bestScore) {
                             bestScore = score;
                             bestBuildId = bid;
                             bestInc = inc;
-                            Matcher mYm = pYm.matcher(seg);
-                            if (mYm.find()) {
-                                bestPatch = mYm.group(1) + "-" + mYm.group(2) + "-05";
-                            } else {
-                                bestPatch = derivePatchFromBuildId(bid);
+                            Matcher mYm = pCanaryYm.matcher(seg);
+                            String ymPatch = "";
+                            while (mYm.find()) {
+                                ymPatch = mYm.group(1) + "-" + mYm.group(2) + "-05";
                             }
+                            bestPatch = !ymPatch.isEmpty() ? ymPatch : derivePatchFromBuildId(bid);
                         }
                     }
                 }
@@ -782,7 +792,7 @@ public final class SusLabsStore {
         if (nativeOk) {
             return "Active: libsuslabs_prop.so (C++ PLT)  •  Keybox: " + (hasKb ? "ON" : "OFF");
         }
-        return "Java-only (reflash v4.0.3 framework.jar to install libsuslabs_prop.so)";
+        return "Java-only (reflash v4.0.4 framework.jar to install libsuslabs_prop.so)";
     }
 
     public static boolean getDefaultPifProvider(Context ctx) {
@@ -799,7 +809,7 @@ public final class SusLabsStore {
             }
             return nativeOk
                     ? "Android 12 Native -> libsuslabs_prop + PIF ON + Provider ON"
-                    : "Android 12 -> PIF ON, Provider OFF (flash v4.0.3 framework.jar for C++ props)";
+                    : "Android 12 -> PIF ON, Provider OFF (flash v4.0.4 framework.jar for C++ props)";
         }
         return hasKb
                 ? "Android " + Build.VERSION.RELEASE + " + Keybox -> Keybox ON, PIF ON, Play Store ON"
