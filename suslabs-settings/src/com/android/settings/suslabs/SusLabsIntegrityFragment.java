@@ -16,7 +16,7 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 /**
- * Sus Labs v4.0.2 — Pure Native Integrity Page (Android 12–17).
+ * Sus Labs v4.0.3 — Pure Native Integrity Page (Android 12–17).
  * 100% self-contained inside Settings.apk + framework.jar + libsuslabs_prop.so (zero external modules).
  */
 public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
@@ -30,6 +30,7 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
     private Preference pifProfilePref;
 
     private CheckBoxPreference swPifEnabled;
+    private CheckBoxPreference swPifProps;
     private CheckBoxPreference swPifVending;
     private CheckBoxPreference swPifVendingSdk;
     private CheckBoxPreference swPifProvider;
@@ -162,8 +163,13 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
         swPifEnabled = addGlobalFlagSwitch(ctx, catAdv,
                 SusLabsStore.KEY_PIF_ENABLED,
                 "Enable PIF spoof",
-                "Spoof Java Build & native C++ props inside DroidGuard (gms.unstable)",
+                "Spoof Java Build & enforced SystemProperties inside DroidGuard",
                 true, false);
+        swPifProps = addGlobalFlagSwitch(ctx, catAdv,
+                SusLabsStore.KEY_PIF_PROPS,
+                "Spoof native C++ props (spoofProps)",
+                "Load libsuslabs_prop.so inside DroidGuard (leave OFF if BASIC drops to 0/3)",
+                false, false);
         swPifVending = addGlobalFlagSwitch(ctx, catAdv,
                 SusLabsStore.KEY_PIF_VENDING,
                 "Spoof Play Store",
@@ -312,6 +318,7 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
             final boolean kbOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_KEYBOX_ENABLED, true);
             final String kbSummary = SusLabsStore.getKeyboxSummary(c);
             final boolean pifOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_ENABLED, true);
+            final boolean propsOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_PROPS, false);
             final boolean vendOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_VENDING, false);
             final boolean vendSdkOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_VENDING_SDK, false);
             final boolean provOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_PROVIDER, false);
@@ -321,6 +328,7 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
                 suppressListeners = true;
                 if (swKeyboxEnabled != null) swKeyboxEnabled.setChecked(kbOn);
                 if (swPifEnabled != null) swPifEnabled.setChecked(pifOn);
+                if (swPifProps != null) swPifProps.setChecked(propsOn);
                 if (swPifVending != null) swPifVending.setChecked(vendOn);
                 if (swPifVendingSdk != null) swPifVendingSdk.setChecked(vendSdkOn);
                 if (swPifProvider != null) swPifProvider.setChecked(provOn);

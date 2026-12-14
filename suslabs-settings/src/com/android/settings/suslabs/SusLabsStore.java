@@ -44,6 +44,7 @@ public final class SusLabsStore {
     public static final String KEY_HIDDEN_APPS     = "suslabs_hidden_apps";
 
     public static final String KEY_PIF_ENABLED     = "suslabs_pif_enabled";
+    public static final String KEY_PIF_PROPS       = "suslabs_pif_props";
     public static final String KEY_PIF_PROVIDER    = "suslabs_pif_provider";
     public static final String KEY_PIF_VENDING     = "suslabs_pif_vending";
     public static final String KEY_PIF_VENDING_SDK = "suslabs_pif_vending_sdk";
@@ -738,7 +739,7 @@ public final class SusLabsStore {
         if (nativeOk) {
             return "Active: libsuslabs_prop.so (C++ PLT)  •  Keybox: " + (hasKb ? "ON" : "OFF");
         }
-        return "Java-only (reflash v4.0.2 framework.jar to install libsuslabs_prop.so)";
+        return "Java-only (reflash v4.0.3 framework.jar to install libsuslabs_prop.so)";
     }
 
     public static boolean getDefaultPifProvider(Context ctx) {
@@ -755,7 +756,7 @@ public final class SusLabsStore {
             }
             return nativeOk
                     ? "Android 12 Native -> libsuslabs_prop + PIF ON + Provider ON"
-                    : "Android 12 -> PIF ON, Provider OFF (flash v4.0.2 framework.jar for C++ props)";
+                    : "Android 12 -> PIF ON, Provider OFF (flash v4.0.3 framework.jar for C++ props)";
         }
         return hasKb
                 ? "Android " + Build.VERSION.RELEASE + " + Keybox -> Keybox ON, PIF ON, Play Store ON"

@@ -1,9 +1,8 @@
 /*
- * Sus Labs v4.0.2 — Pure Native C11 Property Spoofer (libsuslabs_prop.so)
- * Zero external dependencies (links only libc + libdl). 4KB & 16KB page-size safe.
- * Loaded only inside com.google.android.gms.unstable / com.android.vending by KeyboxEngine.
- * Hooks __system_property_read_callback, __system_property_get, dlopen, android_dlopen_ext, dlsym
- * via safe ELF PLT/GOT pointer patching (zero executable code rewriting).
+ * Sus Labs v4.0.3 — Stealth Pure-C11 Property Spoofer (libsuslabs_prop.so)
+ * Zero external dependencies (libc + libdl only). 4KB & 16KB page-size safe.
+ * Opt-in via suslabs_pif_props=1 (default OFF). Restores original RELRO PROT_READ
+ * immediately after GOT updates and skips ART/runtime/crypto/binder ELFs.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -13,6 +12,7 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/system_properties.h>
@@ -47,7 +47,7 @@ typedef Elf32_Rel ElfRel;
 #define R_ARM_GLOB_DAT 21
 #endif
 
-#define MAX_PROPS 80
+#define MAX_PROPS 32
 #define MAX_KEY_LEN 96
 #define MAX_VAL_LEN 128
 
@@ -130,10 +130,7 @@ static int hooked_system_property_get(const char *name, char *value) {
         value[len] = '\0';
         return (int)len;
     }
-    if (g_orig_prop_get) {
-        return g_orig_prop_get(name, value);
-    }
-    return 0;
+    return g_orig_prop_get ? g_orig_prop_get(name, value) : 0;
 }
 
 static void *hooked_dlopen(const char *filename, int flag) {
@@ -168,6 +165,28 @@ static void *hooked_dlsym(void *handle, const char *symbol) {
     return g_orig_dlsym ? g_orig_dlsym(handle, symbol) : NULL;
 }
 
+static int query_page_prot(uintptr_t addr) {
+    FILE *fp = fopen("/proc/self/maps", "r");
+    if (!fp) return PROT_READ;
+    char line[512];
+    int prot = PROT_READ;
+    while (fgets(line, sizeof(line), fp)) {
+        unsigned long long s = 0, e = 0;
+        char perms[8] = {0};
+        if (sscanf(line, "%llx-%llx %4s", &s, &e, perms) == 3) {
+            if (addr >= (uintptr_t)s && addr < (uintptr_t)e) {
+                prot = 0;
+                if (perms[0] == 'r') prot |= PROT_READ;
+                if (perms[1] == 'w') prot |= PROT_WRITE;
+                if (perms[2] == 'x') prot |= PROT_EXEC;
+                break;
+            }
+        }
+    }
+    fclose(fp);
+    return prot;
+}
+
 static int patch_got_slot(void **slot, void *replacement) {
     if (!slot || !replacement) return 0;
     if (*slot == replacement) return 1;
@@ -175,11 +194,18 @@ static int patch_got_slot(void **slot, void *replacement) {
     if (page_sz <= 0) page_sz = 4096;
     uintptr_t addr = (uintptr_t)slot;
     uintptr_t page_start = addr & ~(uintptr_t)(page_sz - 1);
-    if (mprotect((void *)page_start, (size_t)page_sz, PROT_READ | PROT_WRITE) != 0) {
-        return 0;
+    int orig_prot = query_page_prot(addr);
+    int need_restore = ((orig_prot & PROT_WRITE) == 0);
+    if (need_restore) {
+        if (mprotect((void *)page_start, (size_t)page_sz, orig_prot | PROT_WRITE) != 0) {
+            return 0;
+        }
     }
     *slot = replacement;
     __builtin___clear_cache((char *)slot, (char *)slot + sizeof(void *));
+    if (need_restore) {
+        mprotect((void *)page_start, (size_t)page_sz, orig_prot);
+    }
     return 1;
 }
 
@@ -222,11 +248,20 @@ static void scan_reloc_table(uintptr_t base, const ElfW(Sym) *symtab, const char
 
 static int should_skip_elf(const char *name) {
     if (!name || name[0] == '\0') return 0;
-    if (strstr(name, "libsuslabs_prop") != NULL) return 1;
-    if (strstr(name, "/libc.so") != NULL || strcmp(name, "libc.so") == 0) return 1;
-    if (strstr(name, "/libdl.so") != NULL || strcmp(name, "libdl.so") == 0) return 1;
-    if (strstr(name, "/linker") != NULL || strcmp(name, "linker64") == 0 || strcmp(name, "linker") == 0) return 1;
-    if (strstr(name, "[vdso]") != NULL) return 1;
+    const char *skip[] = {
+        "libsuslabs_prop", "/libc.so", "/libdl.so", "/libm.so", "/liblog.so",
+        "/libc++", "/linker", "[vdso]", "/libart", "/libandroid_runtime",
+        "/libcrypto", "/libssl", "/libbinder", "/libjavacore", "/libopenjdk",
+        "/libhwui", "/libvulkan", "/libEGL", "/libGLES", "/libui.so", "/libgui.so",
+        NULL
+    };
+    if (strcmp(name, "libc.so") == 0 || strcmp(name, "libdl.so") == 0 ||
+        strcmp(name, "linker64") == 0 || strcmp(name, "linker") == 0) {
+        return 1;
+    }
+    for (int i = 0; skip[i] != NULL; i++) {
+        if (strstr(name, skip[i]) != NULL) return 1;
+    }
     return 0;
 }
 

@@ -51,6 +51,7 @@ public final class KeyboxEngine {
     private static final String SETTING_KEYBOX_ENABLED = "suslabs_keybox_enabled";
     private static final String SETTING_KEYBOX_XML = "suslabs_keybox_xml";
     private static final String SETTING_PIF_JSON = "suslabs_pif_json";
+    private static final String SETTING_PIF_PROPS = "suslabs_pif_props";
 
     // Snapshot true ROM Android version BEFORE any PIF or SDK_INT=32 spoofing occurs
     private static final int REAL_SDK_INT = Build.VERSION.SDK_INT;
@@ -313,6 +314,7 @@ public final class KeyboxEngine {
             String brand = obj.optString("BRAND", "").trim();
             String product = obj.optString("PRODUCT", "").trim();
             String device = obj.optString("DEVICE", "").trim();
+            String release = obj.optString("RELEASE", "").trim();
             String id = obj.optString("ID", "").trim();
             String inc = obj.optString("INCREMENTAL", "").trim();
             String type = obj.optString("TYPE", "").trim();
@@ -331,6 +333,7 @@ public final class KeyboxEngine {
                         if (device.isEmpty()) device = left[2];
                     }
                     String[] mid = colon[1].split("/");
+                    if (mid.length >= 1 && release.isEmpty()) release = mid[0];
                     if (mid.length >= 2 && id.isEmpty()) id = mid[1];
                     if (mid.length >= 3 && inc.isEmpty()) inc = mid[2];
                     String[] right = colon[2].split("/");
@@ -351,7 +354,7 @@ public final class KeyboxEngine {
                 firstApi = 32;
             }
 
-            // 1. Spoof android.os.Build static final fields (PIFork-safe: never overwrite BOARD/HARDWARE)
+            // 1. PIFork-exact Build fields (never touch BOARD / HARDWARE)
             if (!mfr.isEmpty()) setBuildString("MANUFACTURER", mfr);
             if (!brand.isEmpty()) setBuildString("BRAND", brand);
             if (!product.isEmpty()) setBuildString("PRODUCT", product);
@@ -362,48 +365,24 @@ public final class KeyboxEngine {
             if (!type.isEmpty()) setBuildString("TYPE", type);
             if (!tags.isEmpty()) setBuildString("TAGS", tags);
 
-            // 2. Spoof android.os.Build$VERSION (never overwrite RELEASE on A12 to avoid OS mismatch)
+            // 2. PIFork-exact Build.VERSION fields (RELEASE matches FINGERPRINT; never touch RELEASE_OR_CODENAME)
+            if (!release.isEmpty()) setVersionString("RELEASE", release);
             if (!patch.isEmpty()) setVersionString("SECURITY_PATCH", patch);
             if (!inc.isEmpty()) setVersionString("INCREMENTAL", inc);
             if (firstApi > 0) setVersionInt("DEVICE_INITIAL_SDK_INT", firstApi);
 
-            // 3. Populate minimal PIFork-aligned SystemProperties map (no ro.hardware/ro.product.board/RELEASE)
-            HashMap<String, String> strMap = new HashMap<>(32);
+            // 3. PIFork v19 enforced SystemProperties ONLY (*.build.id, *.security_patch, *api_level)
+            HashMap<String, String> strMap = new HashMap<>(16);
             HashMap<String, Integer> intMap = new HashMap<>(8);
 
-            if (!fp.isEmpty()) {
-                strMap.put("ro.build.fingerprint", fp);
-            }
-            if (!model.isEmpty()) {
-                strMap.put("ro.product.model", model);
-            }
-            if (!mfr.isEmpty()) {
-                strMap.put("ro.product.manufacturer", mfr);
-            }
-            if (!brand.isEmpty()) {
-                strMap.put("ro.product.brand", brand);
-            }
-            if (!product.isEmpty()) {
-                strMap.put("ro.product.name", product);
-            }
-            if (!device.isEmpty()) {
-                strMap.put("ro.product.device", device);
-            }
             if (!id.isEmpty()) {
                 strMap.put("ro.build.id", id);
-            }
-            if (!inc.isEmpty()) {
-                strMap.put("ro.build.version.incremental", inc);
+                strMap.put("ro.system.build.id", id);
+                strMap.put("ro.vendor.build.id", id);
             }
             if (!patch.isEmpty()) {
                 strMap.put("ro.build.version.security_patch", patch);
                 strMap.put("ro.vendor.build.security_patch", patch);
-            }
-            if (!type.isEmpty()) {
-                strMap.put("ro.build.type", type);
-            }
-            if (!tags.isEmpty()) {
-                strMap.put("ro.build.tags", tags);
             }
             if (firstApi > 0) {
                 String apiStr = String.valueOf(firstApi);
@@ -420,50 +399,29 @@ public final class KeyboxEngine {
             sPifStrProps = strMap;
             sPifIntProps = intMap;
 
-            // 4. Push minimal native C++ props ONLY inside DroidGuard (com.google.android.gms.unstable)
+            // 4. Native C++ libsuslabs_prop.so hook ONLY inside gms.unstable AND ONLY when suslabs_pif_props=1
             String procName = "";
             try {
                 String pn = Application.getProcessName();
                 if (pn != null) procName = pn;
             } catch (Throwable ignored) {
             }
-            if ("com.google.android.gms.unstable".equals(procName)) {
-                HashMap<String, String> nativeMap = new HashMap<>(16);
-                if (!patch.isEmpty()) {
-                    nativeMap.put("ro.build.version.security_patch", patch);
-                    nativeMap.put("ro.vendor.build.security_patch", patch);
-                }
-                if (firstApi > 0) {
-                    String apiStr = String.valueOf(firstApi);
-                    nativeMap.put("ro.product.first_api_level", apiStr);
-                    nativeMap.put("ro.board.first_api_level", apiStr);
-                    nativeMap.put("ro.board.api_level", apiStr);
-                    nativeMap.put("ro.vendor.api_level", apiStr);
-                }
-                if (!fp.isEmpty()) nativeMap.put("ro.build.fingerprint", fp);
-                if (!model.isEmpty()) nativeMap.put("ro.product.model", model);
-                if (!device.isEmpty()) nativeMap.put("ro.product.device", device);
-                if (!product.isEmpty()) nativeMap.put("ro.product.name", product);
-                if (!brand.isEmpty()) nativeMap.put("ro.product.brand", brand);
-                if (!mfr.isEmpty()) nativeMap.put("ro.product.manufacturer", mfr);
-                if (!id.isEmpty()) nativeMap.put("ro.build.id", id);
-                if (!inc.isEmpty()) nativeMap.put("ro.build.version.incremental", inc);
-                if (!type.isEmpty()) nativeMap.put("ro.build.type", type);
-                if (!tags.isEmpty()) nativeMap.put("ro.build.tags", tags);
-
-                // Only spoof ro.boot.*=green/locked natively when keybox attestation is active,
-                // so hardware attestation (unlocked when kb=0) never contradicts native boot props.
-                if (isKeyboxActiveNow()) {
-                    nativeMap.put("ro.boot.verifiedbootstate", "green");
-                    nativeMap.put("ro.boot.flash.locked", "1");
-                    nativeMap.put("ro.boot.vbmeta.device_state", "locked");
-                    nativeMap.put("ro.boot.veritymode", "enforcing");
-                    nativeMap.put("ro.debuggable", "0");
-                    nativeMap.put("ro.secure", "1");
-                }
-                pushPropsToNative(nativeMap);
+            if ("com.google.android.gms.unstable".equals(procName) && isNativePropsEnabled() && !strMap.isEmpty()) {
+                pushPropsToNative(strMap);
             }
             return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isNativePropsEnabled() {
+        try {
+            Application app = getCurrentApplication();
+            if (app == null) return false;
+            ContentResolver cr = app.getContentResolver();
+            if (cr == null) return false;
+            return Settings.Global.getInt(cr, SETTING_PIF_PROPS, 0) != 0;
         } catch (Throwable ignored) {
             return false;
         }
