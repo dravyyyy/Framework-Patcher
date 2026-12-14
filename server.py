@@ -50,6 +50,9 @@ SETTINGS_GLOBAL_DESC = "Landroid/provider/Settings$Global;"
 SETTINGS_SECURE_DESC = "Landroid/provider/Settings$Secure;"
 PPU_DESC = "Lcom/internal/PixelPropsUtils;"
 RHU_DESC = "Lcom/internal/RootHideUtils;"
+PIU_DESC = "Lcom/internal/PlayIntegrityUtils;"
+KS2_SPI_DESC = "Landroid/security/keystore2/AndroidKeyStoreSpi;"
+KS1_SPI_DESC = "Landroid/security/keystore/AndroidKeyStoreSpi;"
 
 VALID_KITS = (
     "gphotos",
@@ -846,6 +849,7 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
 .field private static volatile sHideState:I
 .field private static volatile sBuildPatched:Z
 .field private static volatile sCustomHiddenApps:Ljava/lang/String;
+.field private static volatile sSelfPackage:Ljava/lang/String;
 
 .method public constructor <init>()V
     .locals 0
@@ -1039,6 +1043,7 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     invoke-virtual {{p0}}, Landroid/content/Context;->getPackageName()Ljava/lang/String;
     move-result-object v0
     if-eqz v0, :cond_done
+    sput-object v0, Lcom/internal/RootHideUtils;->sSelfPackage:Ljava/lang/String;
 
     invoke-static {{v0}}, Lcom/internal/RootHideUtils;->isExemptCaller(Ljava/lang/String;)Z
     move-result v0
@@ -1275,6 +1280,14 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     .locals 2
 
     if-eqz p0, :cond_root_false
+
+    sget-object v0, Lcom/internal/RootHideUtils;->sSelfPackage:Ljava/lang/String;
+    if-eqz v0, :cond_not_self
+    invoke-virtual {{p0, v0}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-nez v0, :cond_root_false
+
+    :cond_not_self
 
 {root_pkg_chain}
 
@@ -1518,6 +1531,262 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     :catch_0
     :cond_fsa_pass
     return-object p0
+.end method
+"""
+
+
+
+def build_play_integrity_smali() -> str:
+    """Lightweight pure-Java/Smali Play Integrity engine (zero native .so).
+
+    - Runs ONLY in com.google.android.gms.unstable (DroidGuard) and optionally com.android.vending.
+    - Reads standard pif.json directly from Settings.Global ('suslabs_pif_json') — zero root / SELinux issues.
+    - Optional DroidGuard KeyStore fallback hook ('suslabs_pif_provider', default OFF for Tricky Store compatibility).
+    """
+    return """.class public Lcom/internal/PlayIntegrityUtils;
+.super Ljava/lang/Object;
+
+.field private static volatile sSpoofProvider:Z
+
+.method public constructor <init>()V
+    .locals 0
+    invoke-direct {p0}, Ljava/lang/Object;-><init>()V
+    return-void
+.end method
+
+.method private static setBuildField(Ljava/lang/String;Ljava/lang/Object;)V
+    .locals 2
+
+    if-eqz p1, :cond_done
+
+    :try_start_0
+    const-class v0, Landroid/os/Build;
+    invoke-virtual {v0, p0}, Ljava/lang/Class;->getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;
+    move-result-object v0
+    const/4 v1, 0x1
+    invoke-virtual {v0, v1}, Ljava/lang/reflect/Field;->setAccessible(Z)V
+    const/4 v1, 0x0
+    invoke-virtual {v0, v1, p1}, Ljava/lang/reflect/Field;->set(Ljava/lang/Object;Ljava/lang/Object;)V
+    const/4 v1, 0x0
+    invoke-virtual {v0, v1}, Ljava/lang/reflect/Field;->setAccessible(Z)V
+    :try_end_0
+    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0
+
+    :catch_0
+    :cond_done
+    return-void
+.end method
+
+.method private static setVersionField(Ljava/lang/String;Ljava/lang/Object;)V
+    .locals 2
+
+    if-eqz p1, :cond_done
+
+    :try_start_0
+    const-class v0, Landroid/os/Build$VERSION;
+    invoke-virtual {v0, p0}, Ljava/lang/Class;->getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;
+    move-result-object v0
+    const/4 v1, 0x1
+    invoke-virtual {v0, v1}, Ljava/lang/reflect/Field;->setAccessible(Z)V
+    const/4 v1, 0x0
+    invoke-virtual {v0, v1, p1}, Ljava/lang/reflect/Field;->set(Ljava/lang/Object;Ljava/lang/Object;)V
+    const/4 v1, 0x0
+    invoke-virtual {v0, v1}, Ljava/lang/reflect/Field;->setAccessible(Z)V
+    :try_end_0
+    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0
+
+    :catch_0
+    :cond_done
+    return-void
+.end method
+
+.method private static applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
+    .locals 2
+
+    const-string v0, ""
+    invoke-virtual {p0, p1, v0}, Lorg/json/JSONObject;->optString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
+    if-eqz v0, :cond_ret
+    invoke-virtual {v0}, Ljava/lang/String;->length()I
+    move-result v1
+    if-lez v1, :cond_ret
+    invoke-static {p2, v0}, Lcom/internal/PlayIntegrityUtils;->setBuildField(Ljava/lang/String;Ljava/lang/Object;)V
+
+    :cond_ret
+    return-void
+.end method
+
+.method public static init(Landroid/content/Context;)V
+    .locals 5
+
+    :try_start_0
+    invoke-static {}, Landroid/os/Process;->myUid()I
+    move-result v0
+    const/16 v1, 0x2710
+    if-ge v0, v1, :cond_uid_ok
+    return-void
+
+    :cond_uid_ok
+    if-eqz p0, :cond_done
+    invoke-static {}, Landroid/app/Application;->getProcessName()Ljava/lang/String;
+    move-result-object v0
+    if-eqz v0, :cond_done
+
+    const-string v1, "com.google.android.gms.unstable"
+    invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :cond_chk_vending_name
+    const/4 v4, 0x1
+    goto :cond_target_ok
+
+    :cond_chk_vending_name
+    const-string v1, "com.android.vending"
+    invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :cond_done
+    const/4 v4, 0x0
+
+    :cond_target_ok
+    invoke-virtual {p0}, Landroid/content/Context;->getContentResolver()Landroid/content/ContentResolver;
+    move-result-object v1
+    if-eqz v1, :cond_done
+
+    const-string v2, "suslabs_pif_enabled"
+    const/4 v3, 0x1
+    invoke-static {v1, v2, v3}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
+    move-result v2
+    if-eqz v2, :cond_done
+
+    if-nez v4, :cond_chk_provider
+    const-string v2, "suslabs_pif_vending"
+    const/4 v3, 0x0
+    invoke-static {v1, v2, v3}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
+    move-result v2
+    if-eqz v2, :cond_done
+    goto :cond_load_json
+
+    :cond_chk_provider
+    const-string v2, "suslabs_pif_provider"
+    const/4 v3, 0x0
+    invoke-static {v1, v2, v3}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
+    move-result v2
+    if-eqz v2, :cond_load_json
+    const/4 v2, 0x1
+    sput-boolean v2, Lcom/internal/PlayIntegrityUtils;->sSpoofProvider:Z
+
+    :cond_load_json
+    const-string v2, "suslabs_pif_json"
+    invoke-static {v1, v2}, Landroid/provider/Settings$Global;->getString(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v2
+    if-eqz v2, :cond_done
+    invoke-virtual {v2}, Ljava/lang/String;->length()I
+    move-result v3
+    const/4 v4, 0x2
+    if-le v3, v4, :cond_done
+
+    new-instance v0, Lorg/json/JSONObject;
+    invoke-direct {v0, v2}, Lorg/json/JSONObject;-><init>(Ljava/lang/String;)V
+
+    const-string v1, "MANUFACTURER"
+    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
+
+    const-string v1, "BRAND"
+    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
+
+    const-string v1, "PRODUCT"
+    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
+
+    const-string v1, "DEVICE"
+    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
+
+    const-string v1, "MODEL"
+    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
+
+    const-string v1, "FINGERPRINT"
+    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
+
+    const-string v1, "ID"
+    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
+
+    const-string v1, "TYPE"
+    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
+
+    const-string v1, "TAGS"
+    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
+
+    const-string v1, "SECURITY_PATCH"
+    const-string v2, ""
+    invoke-virtual {v0, v1, v2}, Lorg/json/JSONObject;->optString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v2
+    if-eqz v2, :cond_chk_sdk
+    invoke-virtual {v2}, Ljava/lang/String;->length()I
+    move-result v3
+    if-lez v3, :cond_chk_sdk
+    invoke-static {v1, v2}, Lcom/internal/PlayIntegrityUtils;->setVersionField(Ljava/lang/String;Ljava/lang/Object;)V
+
+    :cond_chk_sdk
+    const-string v1, "DEVICE_INITIAL_SDK_INT"
+    const/4 v2, 0x0
+    invoke-virtual {v0, v1, v2}, Lorg/json/JSONObject;->optInt(Ljava/lang/String;I)I
+    move-result v2
+    if-gtz v2, :cond_set_sdk
+    const-string v3, "FIRST_API_LEVEL"
+    const/4 v2, 0x0
+    invoke-virtual {v0, v3, v2}, Lorg/json/JSONObject;->optInt(Ljava/lang/String;I)I
+    move-result v2
+    if-lez v2, :cond_done
+
+    :cond_set_sdk
+    invoke-static {v2}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
+    move-result-object v2
+    invoke-static {v1, v2}, Lcom/internal/PlayIntegrityUtils;->setVersionField(Ljava/lang/String;Ljava/lang/Object;)V
+    :try_end_0
+    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0
+
+    :catch_0
+    :cond_done
+    return-void
+.end method
+
+.method public static onGetCertificateChain()V
+    .locals 5
+
+    sget-boolean v0, Lcom/internal/PlayIntegrityUtils;->sSpoofProvider:Z
+    if-eqz v0, :cond_ok
+
+    invoke-static {}, Ljava/lang/Thread;->currentThread()Ljava/lang/Thread;
+    move-result-object v0
+    invoke-virtual {v0}, Ljava/lang/Thread;->getStackTrace()[Ljava/lang/StackTraceElement;
+    move-result-object v0
+    if-eqz v0, :cond_ok
+
+    array-length v1, v0
+    const/4 v2, 0x0
+
+    :cond_loop
+    if-ge v2, v1, :cond_ok
+    aget-object v3, v0, v2
+    if-eqz v3, :cond_next
+    invoke-virtual {v3}, Ljava/lang/StackTraceElement;->getClassName()Ljava/lang/String;
+    move-result-object v3
+    if-eqz v3, :cond_next
+    const-string v4, "DroidGuard"
+    invoke-virtual {v3, v4}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z
+    move-result v3
+    if-nez v3, :cond_throw
+
+    :cond_next
+    add-int/lit8 v2, v2, 0x1
+    goto :cond_loop
+
+    :cond_throw
+    new-instance v0, Ljava/lang/UnsupportedOperationException;
+    const-string v1, "SusLabs PIF: software fallback"
+    invoke-direct {v0, v1}, Ljava/lang/UnsupportedOperationException;-><init>(Ljava/lang/String;)V
+    throw v0
+
+    :cond_ok
+    return-void
 .end method
 """
 
@@ -1826,7 +2095,31 @@ def hook_instrumentation_smali(text: str, include_ppu: bool = True, include_root
         )
         if r2:
             rh_count += 1
+        text, _ = insert_at_method_top(
+            text,
+            "newApplication(Ljava/lang/ClassLoader;Ljava/lang/String;Landroid/content/Context;)Landroid/app/Application;",
+            "    invoke-static/range {p3 .. p3}, Lcom/internal/PlayIntegrityUtils;->init(Landroid/content/Context;)V",
+            "Lcom/internal/PlayIntegrityUtils;->init(Landroid/content/Context;)V",
+        )
+        text, _ = insert_at_method_top(
+            text,
+            "newApplication(Ljava/lang/Class;Landroid/content/Context;)Landroid/app/Application;",
+            "    invoke-static/range {p1 .. p1}, Lcom/internal/PlayIntegrityUtils;->init(Landroid/content/Context;)V",
+            "Lcom/internal/PlayIntegrityUtils;->init(Landroid/content/Context;)V",
+        )
     return text, ppu_count, rh_count
+
+
+def hook_keystore_smali(text: str) -> tuple[str, bool]:
+    ks_hook = "    invoke-static {}, Lcom/internal/PlayIntegrityUtils;->onGetCertificateChain()V"
+    return insert_at_method_top(
+        text,
+        "engineGetCertificateChain(Ljava/lang/String;)[Ljava/security/cert/Certificate;",
+        ks_hook,
+        "Lcom/internal/PlayIntegrityUtils;->onGetCertificateChain()V",
+        min_locals=0,
+        param_regs=2,
+    )
 
 
 def hook_apm_smali(text: str, include_ppu: bool = True, include_root_hide: bool = False) -> tuple[str, bool, int]:
@@ -2175,8 +2468,11 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
         sysprop_dex = next((n for n in dex_names if SYSPROP_DESC in dex_meta[n][1]), None)
         s_global_dex = next((n for n in dex_names if SETTINGS_GLOBAL_DESC in dex_meta[n][1]), None)
         s_secure_dex = next((n for n in dex_names if SETTINGS_SECURE_DESC in dex_meta[n][1]), None)
+        ks2_spi_dex = next((n for n in dex_names if KS2_SPI_DESC in dex_meta[n][1]), None)
+        ks1_spi_dex = next((n for n in dex_names if KS1_SPI_DESC in dex_meta[n][1]), None)
         existing_ppu_dex = next((n for n in dex_names if PPU_DESC in dex_meta[n][1]), None)
         existing_rhu_dex = next((n for n in dex_names if RHU_DESC in dex_meta[n][1]), None)
+        existing_piu_dex = next((n for n in dex_names if PIU_DESC in dex_meta[n][1]), None)
 
         if not inst_dex:
             raise RuntimeError("Landroid/app/Instrumentation; not found in framework.jar.")
@@ -2198,12 +2494,18 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                 dexes_to_patch.add(s_global_dex)
             if s_secure_dex:
                 dexes_to_patch.add(s_secure_dex)
+            if ks2_spi_dex:
+                dexes_to_patch.add(ks2_spi_dex)
+            elif ks1_spi_dex:
+                dexes_to_patch.add(ks1_spi_dex)
 
         # If a previously injected helper sits inside a multi-class DEX, patch it in-place to avoid duplicates
         if include_ppu and existing_ppu_dex and len(dex_meta[existing_ppu_dex][1]) > 1:
             dexes_to_patch.add(existing_ppu_dex)
         if include_root_hide and existing_rhu_dex and len(dex_meta[existing_rhu_dex][1]) > 1:
             dexes_to_patch.add(existing_rhu_dex)
+        if include_root_hide and existing_piu_dex and len(dex_meta[existing_piu_dex][1]) > 1:
+            dexes_to_patch.add(existing_piu_dex)
 
         entry_map = {name: data for name, data in entries}
         inst_hooks_applied = 0
@@ -2296,6 +2598,21 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                         ss_smali.write_text(patched_text, encoding="utf-8")
                         l_rh_set += 1
 
+            if include_root_hide and ks2_spi_dex and dex_name == ks2_spi_dex:
+                ks_smali = smali_out / "android" / "security" / "keystore2" / "AndroidKeyStoreSpi.smali"
+                if ks_smali.exists():
+                    patched_text, ok_ks = hook_keystore_smali(ks_smali.read_text(encoding="utf-8"))
+                    if ok_ks:
+                        ks_smali.write_text(patched_text, encoding="utf-8")
+                        l_rh_dbg += 1
+            elif include_root_hide and (not ks2_spi_dex) and ks1_spi_dex and dex_name == ks1_spi_dex:
+                ks_smali = smali_out / "android" / "security" / "keystore" / "AndroidKeyStoreSpi.smali"
+                if ks_smali.exists():
+                    patched_text, ok_ks = hook_keystore_smali(ks_smali.read_text(encoding="utf-8"))
+                    if ok_ks:
+                        ks_smali.write_text(patched_text, encoding="utf-8")
+                        l_rh_dbg += 1
+
             if include_ppu and dex_name == existing_ppu_dex:
                 ppu_path = smali_out / "com" / "internal" / "PixelPropsUtils.smali"
                 ppu_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2307,6 +2624,10 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                 rhu_path.parent.mkdir(parents=True, exist_ok=True)
                 rhu_path.write_text(build_root_hide_smali(requested_api), encoding="utf-8")
                 l_rhu_ip = True
+            if include_root_hide and dex_name == existing_piu_dex:
+                piu_path = smali_out / "com" / "internal" / "PlayIntegrityUtils.smali"
+                piu_path.parent.mkdir(parents=True, exist_ok=True)
+                piu_path.write_text(build_play_integrity_smali(), encoding="utf-8")
 
             dex_rebuilt = tmp_dir / f"rebuilt_{dex_name}"
             assemble_smali_dir(smali_out, dex_rebuilt, dex_api, jobs=j_per_worker)
@@ -2356,6 +2677,8 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
             (shared_dir / "com" / "internal").mkdir(parents=True, exist_ok=True)
             (shared_dir / "com" / "internal" / "PixelPropsUtils.smali").write_text(build_pixel_props_smali(include_120fps), encoding="utf-8")
             (shared_dir / "com" / "internal" / "RootHideUtils.smali").write_text(build_root_hide_smali(requested_api), encoding="utf-8")
+            if not (existing_piu_dex and existing_piu_dex in dexes_to_patch):
+                (shared_dir / "com" / "internal" / "PlayIntegrityUtils.smali").write_text(build_play_integrity_smali(), encoding="utf-8")
             shared_dex = f"classes{next_idx}.dex"
             next_idx += 1
             out_dex = tmp_dir / f"rebuilt_{shared_dex}"
@@ -2383,6 +2706,8 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                 rhu_dir = tmp_dir / "smali_rhu"
                 (rhu_dir / "com" / "internal").mkdir(parents=True, exist_ok=True)
                 (rhu_dir / "com" / "internal" / "RootHideUtils.smali").write_text(build_root_hide_smali(requested_api), encoding="utf-8")
+                if not (existing_piu_dex and existing_piu_dex in dexes_to_patch):
+                    (rhu_dir / "com" / "internal" / "PlayIntegrityUtils.smali").write_text(build_play_integrity_smali(), encoding="utf-8")
                 if can_reuse_rhu:
                     rhu_target_dex = existing_rhu_dex
                 else:

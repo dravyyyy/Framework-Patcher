@@ -1,42 +1,45 @@
 package com.android.settings.suslabs;
 
 import android.app.ActivityManager;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.os.Build;
+import android.provider.Settings;
+
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import android.os.Build;
-import android.os.IBinder;
-import android.os.Parcel;
-import android.os.PowerManager;
-import android.provider.Settings;
-
-import java.lang.reflect.Method;
 
 /**
- * SusLabsStore v3.0 — 100% Rootless (Native uid=1000 System APIs Only).
- * Never invokes 'su' — works identically for manual ROM installations and
- * KernelSU / Magisk / APatch module users without triggering root prompts.
+ * SusLabsStore v3.3 — Minimal, 100% Rootless (Native uid=1000 System APIs Only).
+ * Strictly powers Integrity (pure-Java PIF), Root Hiding, Device Spoof & System hooks.
  */
 public final class SusLabsStore {
-    public static final String KEY_GPHOTOS     = "suslabs_gphotos";
-    public static final String KEY_120FPS      = "suslabs_120fps";
-    public static final String KEY_ROOTHIDE    = "suslabs_roothide";
-    public static final String KEY_FLAG_SECURE = "suslabs_flag_secure";
-    public static final String KEY_COREPATCH   = "suslabs_corepatch";
-    public static final String KEY_CN_NOTIF    = "suslabs_cn_notif";
-    public static final String KEY_HIDDEN_APPS = "suslabs_hidden_apps";
+    public static final String KEY_GPHOTOS      = "suslabs_gphotos";
+    public static final String KEY_120FPS       = "suslabs_120fps";
+    public static final String KEY_ROOTHIDE     = "suslabs_roothide";
+    public static final String KEY_FLAG_SECURE  = "suslabs_flag_secure";
+    public static final String KEY_COREPATCH    = "suslabs_corepatch";
+    public static final String KEY_CN_NOTIF     = "suslabs_cn_notif";
+    public static final String KEY_HIDDEN_APPS  = "suslabs_hidden_apps";
 
-    public static final String[] ALL_KEYS = {
-        KEY_GPHOTOS, KEY_120FPS, KEY_ROOTHIDE,
-        KEY_FLAG_SECURE, KEY_COREPATCH, KEY_CN_NOTIF
-    };
+    // Pure-Java Play Integrity keys (read by PlayIntegrityUtils inside framework.jar)
+    public static final String KEY_PIF_ENABLED  = "suslabs_pif_enabled";
+    public static final String KEY_PIF_PROVIDER = "suslabs_pif_provider";
+    public static final String KEY_PIF_VENDING  = "suslabs_pif_vending";
+    public static final String KEY_PIF_JSON     = "suslabs_pif_json";
 
     public static final String PKG_PHOTOS = "com.google.android.apps.photos";
     public static final String[] GMS_PACKAGES = {
@@ -85,7 +88,7 @@ public final class SusLabsStore {
 
     private SusLabsStore() {}
 
-    // --- OS Detection (MIUI vs HyperOS) ---
+    // --- OS Detection ---
 
     public static boolean isHyperOs() {
         String hos = getSystemProp("ro.mi.os.version.name", "");
@@ -124,18 +127,6 @@ public final class SusLabsStore {
         }
     }
 
-    public static boolean resetAllDefaults(Context ctx) {
-        boolean allOk = true;
-        for (String key : ALL_KEYS) {
-            if (!setFlag(ctx, key, true)) {
-                allOk = false;
-            }
-        }
-        return allOk;
-    }
-
-    // --- Status Tiles & Telemetry (Pure System APIs) ---
-
     public static String getSystemProp(String key, String def) {
         try {
             Class<?> sp = Class.forName("android.os.SystemProperties");
@@ -147,57 +138,119 @@ public final class SusLabsStore {
         }
     }
 
-    public static boolean setSystemProp(String key, String val) {
+    public static String getHooksStatusSummary(Context ctx) {
+        boolean pif = getFlag(ctx, KEY_PIF_ENABLED, true);
+        boolean rh = getFlag(ctx, KEY_ROOTHIDE, true);
+        boolean cp = getFlag(ctx, KEY_COREPATCH, true);
+        boolean fs = getFlag(ctx, KEY_FLAG_SECURE, true);
+        boolean gp = getFlag(ctx, KEY_GPHOTOS, true);
+        return "PIF: " + (pif ? "ON" : "OFF")
+                + "  •  RootHide: " + (rh ? "ON" : "OFF")
+                + "  •  CorePatch: " + (cp ? "ON" : "OFF")
+                + "  •  Secure: " + (fs ? "OFF" : "ON")
+                + "  •  Photos: " + (gp ? "ON" : "OFF");
+    }
+
+    // --- Pure-Java Play Integrity Profile (pif.json stored in Settings.Global) ---
+
+    public static String getPifSummary(Context ctx) {
         try {
-            Class<?> sp = Class.forName("android.os.SystemProperties");
-            Method m = sp.getMethod("set", String.class, String.class);
-            m.invoke(null, key, val);
-            return true;
+            String raw = Settings.Global.getString(ctx.getContentResolver(), KEY_PIF_JSON);
+            if (raw == null || raw.trim().length() < 3) {
+                return "No pif.json loaded — tap Import below or push via Termux";
+            }
+            JSONObject obj = new JSONObject(raw);
+            String model = obj.optString("MODEL", "");
+            String fp = obj.optString("FINGERPRINT", "");
+            String patch = obj.optString("SECURITY_PATCH", "");
+            StringBuilder sb = new StringBuilder();
+            if (!model.isEmpty()) sb.append(model);
+            if (!patch.isEmpty()) {
+                if (sb.length() > 0) sb.append("  •  ");
+                sb.append("Patch ").append(patch);
+            }
+            if (sb.length() == 0 && !fp.isEmpty()) {
+                sb.append(fp.length() > 42 ? fp.substring(0, 42) + "..." : fp);
+            }
+            return sb.length() > 0 ? sb.toString() : "Custom pif.json loaded";
+        } catch (Throwable ignored) {
+            return "Invalid pif.json — re-import a valid profile";
+        }
+    }
+
+    public static boolean saveNormalizedPifJson(Context ctx, String rawJson) {
+        try {
+            JSONObject obj = new JSONObject(rawJson.trim());
+            String fp = obj.optString("FINGERPRINT", "");
+            // Auto-fill BRAND / PRODUCT / DEVICE / ID / TYPE / TAGS from FINGERPRINT if missing
+            if (!fp.isEmpty()) {
+                String[] colonParts = fp.split(":");
+                if (colonParts.length >= 3) {
+                    String[] left = colonParts[0].split("/");
+                    if (left.length >= 3) {
+                        if (obj.optString("BRAND", "").isEmpty()) obj.put("BRAND", left[0]);
+                        if (obj.optString("PRODUCT", "").isEmpty()) obj.put("PRODUCT", left[1]);
+                        if (obj.optString("DEVICE", "").isEmpty()) obj.put("DEVICE", left[2]);
+                    }
+                    String[] mid = colonParts[1].split("/");
+                    if (mid.length >= 2 && obj.optString("ID", "").isEmpty()) {
+                        obj.put("ID", mid[1]);
+                    }
+                    String[] right = colonParts[2].split("/");
+                    if (right.length >= 2) {
+                        if (obj.optString("TYPE", "").isEmpty()) obj.put("TYPE", right[0]);
+                        if (obj.optString("TAGS", "").isEmpty()) obj.put("TAGS", right[1]);
+                    }
+                }
+            }
+            return Settings.Global.putString(ctx.getContentResolver(), KEY_PIF_JSON, obj.toString());
         } catch (Throwable ignored) {
             return false;
         }
     }
 
-    public static String getSeLinuxMode() {
+    public static String importPifJsonFromStorage(Context ctx) {
+        String[] candidates = {
+            "/sdcard/Download/pif.json",
+            "/storage/emulated/0/Download/pif.json",
+            "/data/local/tmp/pif.json"
+        };
+        for (String path : candidates) {
+            File f = new File(path);
+            if (!f.exists() || !f.canRead() || f.length() == 0 || f.length() > 65536) continue;
+            BufferedReader br = null;
+            try {
+                br = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) {
+                    sb.append(line);
+                }
+                if (saveNormalizedPifJson(ctx, sb.toString())) {
+                    return "Loaded " + f.getName() + " from " + f.getParent();
+                }
+                return "Found " + path + " but JSON was invalid";
+            } catch (Throwable ignored) {
+            } finally {
+                if (br != null) {
+                    try { br.close(); } catch (Throwable ignored) {}
+                }
+            }
+        }
+        return "Place pif.json in Downloads (or push via Termux to suslabs_pif_json)";
+    }
+
+    public static boolean clearPifJson(Context ctx) {
         try {
-            Class<?> se = Class.forName("android.os.SELinux");
-            Method isEnf = se.getMethod("isSELinuxEnforced");
-            boolean enforced = Boolean.TRUE.equals(isEnf.invoke(null));
-            return enforced ? "Enforcing" : "Permissive";
+            return Settings.Global.putString(ctx.getContentResolver(), KEY_PIF_JSON, "");
         } catch (Throwable ignored) {
-            return "Unknown";
+            return false;
         }
     }
 
-    public static String getIntegritySummary() {
-        String vb = getSystemProp("ro.boot.verifiedbootstate", "unknown");
-        String ds = getSystemProp("ro.boot.vbmeta.device_state", "unknown");
-        String tags = Build.TAGS != null ? Build.TAGS : "unknown";
-        return "Boot: " + vb + "  •  VBMeta: " + ds + "  •  SE: " + getSeLinuxMode() + "  •  " + tags;
+    public static boolean restartGmsAndVending(Context ctx) {
+        return forceStopPackages(ctx, GMS_PACKAGES);
     }
-
-    public static String getHooksStatusSummary(Context ctx) {
-        boolean rh = getFlag(ctx, KEY_ROOTHIDE, true);
-        boolean cp = getFlag(ctx, KEY_COREPATCH, true);
-        boolean fs = getFlag(ctx, KEY_FLAG_SECURE, true);
-        boolean gp = getFlag(ctx, KEY_GPHOTOS, true);
-        boolean fps = getFlag(ctx, KEY_120FPS, true);
-        return "RootHide: " + (rh ? "ON" : "OFF")
-                + "  •  CorePatch: " + (cp ? "ON" : "OFF")
-                + "  •  Secure: " + (fs ? "OFF" : "ON")
-                + "  •  Photos: " + (gp ? "ON" : "OFF")
-                + "  •  120FPS: " + (fps ? "ON" : "OFF");
-    }
-
-    public static String getDisplayPerfSummary(Context ctx) {
-        int hz = getRefreshRateHz(ctx);
-        String hzStr = (hz == 0) ? "Auto" : (hz + "Hz");
-        String anim = isFastAnimationsEnabled(ctx) ? "0.5x" : "1.0x";
-        String perf = isPerformanceModeOn(ctx) ? "High" : "Balanced";
-        String dns = isAdGuardDnsEnabled(ctx) ? "AdGuard" : "Auto";
-        return "Rate: " + hzStr + "  •  Anim: " + anim + "  •  Perf: " + perf + "  •  DNS: " + dns;
-    }
-
 
     // --- Custom Hidden Apps (Zero Root — Stored in Settings.Global, read by RootHideUtils) ---
 
@@ -263,250 +316,6 @@ public final class SusLabsStore {
         return list;
     }
 
-    // --- Integrity Actions (Pure uid=1000) ---
-
-    public static boolean clearPlayIntegrityCaches(Context ctx) {
-        boolean anyOk = false;
-        try {
-            PackageManager pm = ctx.getPackageManager();
-            Class<?> observerCls = Class.forName("android.content.pm.IPackageDataObserver");
-            Method delCache = pm.getClass().getMethod("deleteApplicationCacheFiles", String.class, observerCls);
-            for (String pkg : GMS_PACKAGES) {
-                try {
-                    delCache.invoke(pm, pkg, null);
-                    anyOk = true;
-                } catch (Throwable ignored) {
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        if (forceStopPackages(ctx, GMS_PACKAGES)) {
-            anyOk = true;
-        }
-        return anyOk;
-    }
-
-    // --- Performance Controls (Pure uid=1000) ---
-
-    public static boolean isPerformanceModeOn(Context ctx) {
-        try {
-            return Settings.System.getInt(ctx.getContentResolver(), "POWER_PERFORMANCE_MODE_OPEN", 0) == 1;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    public static boolean setPerformanceMode(Context ctx, boolean on) {
-        boolean ok = false;
-        try {
-            ok = Settings.System.putInt(ctx.getContentResolver(), "POWER_PERFORMANCE_MODE_OPEN", on ? 1 : 0);
-            Settings.System.putInt(ctx.getContentResolver(), "speed_mode", on ? 1 : 0);
-        } catch (Throwable ignored) {
-        }
-        return ok;
-    }
-
-    public static boolean isPhantomKillerDisabled(Context ctx) {
-        try {
-            String v = Settings.Global.getString(ctx.getContentResolver(), "settings_enable_monitor_phantom_procs");
-            return "false".equalsIgnoreCase(v);
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    public static boolean setPhantomKillerDisabled(Context ctx, boolean disabled) {
-        try {
-            return Settings.Global.putString(ctx.getContentResolver(),
-                    "settings_enable_monitor_phantom_procs", disabled ? "false" : "true");
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    public static boolean isFastAnimationsEnabled(Context ctx) {
-        try {
-            float s = Settings.Global.getFloat(ctx.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1.0f);
-            return s > 0f && s <= 0.6f;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    public static boolean setFastAnimations(Context ctx, boolean fast) {
-        float scale = fast ? 0.5f : 1.0f;
-        try {
-            boolean a = Settings.Global.putFloat(ctx.getContentResolver(), Settings.Global.WINDOW_ANIMATION_SCALE, scale);
-            boolean b = Settings.Global.putFloat(ctx.getContentResolver(), Settings.Global.TRANSITION_ANIMATION_SCALE, scale);
-            boolean c = Settings.Global.putFloat(ctx.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, scale);
-            return a && b && c;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    public static boolean isMiuiOptDisabled(Context ctx) {
-        try {
-            return Settings.Secure.getInt(ctx.getContentResolver(), "miui_optimization", 1) == 0;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    public static boolean setMiuiOptDisabled(Context ctx, boolean disabled) {
-        boolean ok = false;
-        try {
-            ok = Settings.Secure.putInt(ctx.getContentResolver(), "miui_optimization", disabled ? 0 : 1);
-        } catch (Throwable ignored) {
-        }
-        if (setSystemProp("persist.sys.miui_optimization", disabled ? "false" : "true")) {
-            ok = true;
-        }
-        return ok;
-    }
-
-    // --- Display Controls (Pure SurfaceFlinger Binder + Settings) ---
-
-    public static int getRefreshRateHz(Context ctx) {
-        try {
-            float min = Settings.System.getFloat(ctx.getContentResolver(), "min_refresh_rate", 0f);
-            float peak = Settings.System.getFloat(ctx.getContentResolver(), "peak_refresh_rate", 0f);
-            if (min >= 140f) return 144;
-            if (min >= 115f) return 120;
-            if (peak > 0f && peak <= 62f) return 60;
-        } catch (Throwable ignored) {
-        }
-        return 0;
-    }
-
-    public static boolean setRefreshRateHz(Context ctx, int hz) {
-        try {
-            if (hz <= 0) {
-                Settings.System.putFloat(ctx.getContentResolver(), "min_refresh_rate", 60f);
-                Settings.System.putFloat(ctx.getContentResolver(), "peak_refresh_rate", 144f);
-                Settings.Secure.putInt(ctx.getContentResolver(), "user_refresh_rate", 120);
-                return true;
-            } else {
-                Settings.System.putFloat(ctx.getContentResolver(), "min_refresh_rate", (float) hz);
-                Settings.System.putFloat(ctx.getContentResolver(), "peak_refresh_rate", (float) hz);
-                Settings.Secure.putInt(ctx.getContentResolver(), "user_refresh_rate", hz);
-                Settings.System.putInt(ctx.getContentResolver(), "miui_refresh_rate", hz);
-                return true;
-            }
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    public static boolean isWindowBlurEnabled(Context ctx) {
-        try {
-            return Settings.Global.getInt(ctx.getContentResolver(), "disable_window_blurs", 0) == 0;
-        } catch (Throwable ignored) {
-            return true;
-        }
-    }
-
-    public static boolean setWindowBlurEnabled(Context ctx, boolean enabled) {
-        try {
-            return Settings.Global.putInt(ctx.getContentResolver(), "disable_window_blurs", enabled ? 0 : 1);
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    private static boolean transactSurfaceFlinger(int code, int value) {
-        Parcel data = null;
-        try {
-            Class<?> sm = Class.forName("android.os.ServiceManager");
-            Method getSvc = sm.getMethod("getService", String.class);
-            IBinder flinger = (IBinder) getSvc.invoke(null, "SurfaceFlinger");
-            if (flinger != null) {
-                data = Parcel.obtain();
-                data.writeInterfaceToken("android.ui.ISurfaceComposer");
-                data.writeInt(value);
-                flinger.transact(code, data, null, 0);
-                return true;
-            }
-        } catch (Throwable ignored) {
-        } finally {
-            if (data != null) {
-                try { data.recycle(); } catch (Throwable ignored) {}
-            }
-        }
-        return false;
-    }
-
-    public static boolean setShowRefreshRateOverlay(boolean show) {
-        return transactSurfaceFlinger(1034, show ? 1 : 0);
-    }
-
-    public static boolean setDisableHwOverlays(boolean disable) {
-        return transactSurfaceFlinger(1008, disable ? 1 : 0);
-    }
-
-    // --- Network & Privacy (Pure uid=1000) ---
-
-    public static boolean isAdGuardDnsEnabled(Context ctx) {
-        try {
-            String mode = Settings.Global.getString(ctx.getContentResolver(), "private_dns_mode");
-            String host = Settings.Global.getString(ctx.getContentResolver(), "private_dns_specifier");
-            return "hostname".equals(mode) && host != null && host.contains("adguard");
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    public static boolean setAdGuardDns(Context ctx, boolean enabled) {
-        try {
-            if (enabled) {
-                boolean a = Settings.Global.putString(ctx.getContentResolver(), "private_dns_mode", "hostname");
-                boolean b = Settings.Global.putString(ctx.getContentResolver(), "private_dns_specifier", "dns.adguard-dns.com");
-                return a && b;
-            } else {
-                return Settings.Global.putString(ctx.getContentResolver(), "private_dns_mode", "opportunistic");
-            }
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    public static boolean isMiuiAdsDisabled(Context ctx) {
-        try {
-            return Settings.Global.getInt(ctx.getContentResolver(), "personalized_ad_enabled", 1) == 0;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    public static boolean setMiuiAdsDisabled(Context ctx, boolean disabled) {
-        boolean ok = false;
-        try {
-            ok = Settings.Global.putInt(ctx.getContentResolver(), "personalized_ad_enabled", disabled ? 0 : 1);
-            Settings.Global.putInt(ctx.getContentResolver(), "miui_ad_enabled", disabled ? 0 : 1);
-            Settings.Secure.putInt(ctx.getContentResolver(), "upload_log_pref", disabled ? 0 : 1);
-        } catch (Throwable ignored) {
-        }
-        return ok;
-    }
-
-    public static boolean openRadioInfo(Context ctx) {
-        String[][] targets = {
-            {"com.android.phone", "com.android.phone.settings.RadioInfo"},
-            {"com.android.settings", "com.android.settings.RadioInfo"}
-        };
-        for (String[] t : targets) {
-            try {
-                Intent i = new Intent(Intent.ACTION_MAIN);
-                i.setComponent(new ComponentName(t[0], t[1]));
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(i);
-                return true;
-            } catch (Throwable ignored) {
-            }
-        }
-        return false;
-    }
-
     // --- Package & System Actions (Pure uid=1000) ---
 
     public static boolean forceStopPackage(Context ctx, String pkg) {
@@ -532,40 +341,6 @@ public final class SusLabsStore {
                         m.invoke(am, pkg);
                     } catch (Throwable ignored) {
                     }
-                }
-                return true;
-            }
-        } catch (Throwable ignored) {
-        }
-        return false;
-    }
-
-    public static boolean trimCaches(Context ctx) {
-        try {
-            PackageManager pm = ctx.getPackageManager();
-            Class<?> observerCls = Class.forName("android.content.pm.IPackageDataObserver");
-            Method freeM = pm.getClass().getMethod("freeStorageAndNotify", long.class, observerCls);
-            freeM.invoke(pm, Long.MAX_VALUE / 2L, null);
-            return true;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    public static boolean restartSystemUi(Context ctx) {
-        return forceStopPackage(ctx, "com.android.systemui");
-    }
-
-    public static boolean rebootDevice(Context ctx, String mode) {
-        try {
-            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
-            if (pm != null) {
-                if ("recovery".equals(mode)) {
-                    pm.reboot("recovery");
-                } else if ("bootloader".equals(mode)) {
-                    pm.reboot("bootloader");
-                } else {
-                    pm.reboot(null);
                 }
                 return true;
             }

@@ -10,23 +10,28 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Native MIUI / HyperOS sub-page to select any installed user app to hide
- * from other apps via RootHideUtils (zero root required).
+ * Native MIUI / HyperOS sub-page for Smali Root Hiding & Custom App Hiding (zero root required).
  */
 public class SusLabsHiddenAppsFragment extends BaseSusLabsFragment {
 
+    private CheckBoxPreference swRootHide;
     private PreferenceCategory catApps;
 
     @Override
     protected String getPageTitle() {
-        return "Hide Apps";
+        return "Root Hiding";
     }
 
     @Override
     protected void buildScreen(Context ctx, PreferenceScreen screen) {
-        PreferenceCategory catInfo = addCategory(ctx, screen, "Custom App Hiding");
-        addAction(ctx, catInfo,
-                "Clear hidden app list",
+        PreferenceCategory catHide = addCategory(ctx, screen, "Framework Root Hiding");
+        swRootHide = addGlobalFlagSwitch(ctx, catHide,
+                SusLabsStore.KEY_ROOTHIDE,
+                "Root hiding (Smali v2.4)",
+                "Hide root managers, custom apps, ADB/Dev flags & verified-boot props",
+                true, false);
+        addAction(ctx, catHide,
+                "Clear custom hidden app list",
                 "Unhide all custom-selected apps (built-in root apps stay hidden)",
                 () -> runAsync(() -> {
                     Context c = getContext();
@@ -35,7 +40,7 @@ public class SusLabsHiddenAppsFragment extends BaseSusLabsFragment {
                     refreshStates();
                 }));
 
-        catApps = addCategory(ctx, screen, "Installed User Apps");
+        catApps = addCategory(ctx, screen, "Hide Specific Apps");
     }
 
     @Override
@@ -43,13 +48,15 @@ public class SusLabsHiddenAppsFragment extends BaseSusLabsFragment {
         runAsync(() -> {
             Context c = getContext();
             if (c == null || catApps == null) return;
+            final boolean rh = SusLabsStore.getFlag(c, SusLabsStore.KEY_ROOTHIDE, true);
             final List<String[]> apps = SusLabsStore.getInstalledUserApps(c);
             final Set<String> hidden = SusLabsStore.getCustomHiddenApps(c);
             runUi(() -> {
                 Context uiCtx = getContext();
                 if (uiCtx == null || catApps == null) return;
-                catApps.removeAll();
                 suppressListeners = true;
+                if (swRootHide != null) swRootHide.setChecked(rh);
+                catApps.removeAll();
                 for (final String[] entry : apps) {
                     final String appName = entry[0];
                     final String pkgName = entry[1];
