@@ -1,5 +1,5 @@
 /*
- * Sus Labs v4.0.4 — Stealth Pure-C11 Property Spoofer (libsuslabs_prop.so)
+ * Sus Labs v4.0.5 — Stealth Pure-C11 Property Spoofer (libsuslabs_prop.so)
  * Zero external dependencies (libc + libdl only). 4KB & 16KB page-size safe.
  * Opt-in via suslabs_pif_props=1 (default OFF). Restores original RELRO PROT_READ
  * immediately after GOT updates and skips ART/runtime/crypto/binder ELFs.

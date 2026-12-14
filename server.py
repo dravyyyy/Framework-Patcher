@@ -1642,16 +1642,32 @@ def build_play_integrity_smali() -> str:
     const/4 v3, 0x0
     invoke-static {v1, v2, v3}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
     move-result v2
-    if-eqz v2, :cond_apply_pif
+    if-eqz v2, :cond_chk_props
     const/4 v2, 0x1
     sput-boolean v2, Lcom/internal/PlayIntegrityUtils;->sSpoofProvider:Z
 
+    :cond_chk_props
+    const-string v2, "suslabs_pif_props"
+    const/4 v3, 0x0
+    invoke-static {v1, v2, v3}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
+    move-result v3
+    if-eqz v3, :cond_props_off
+    const/4 v3, 0x1
+    goto :cond_apply_pif
+
+    :cond_props_off
+    const/4 v3, 0x0
+
     :cond_apply_pif
+    if-nez v4, :cond_read_pif_json
+    const/4 v3, 0x0
+
+    :cond_read_pif_json
     const-string v2, "suslabs_pif_json"
     invoke-static {v1, v2}, Landroid/provider/Settings$Global;->getString(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;
     move-result-object v2
 
-    invoke-static {v2}, Lcom/internal/KeyboxEngine;->applyPifJson(Ljava/lang/String;)Z
+    invoke-static {v2, v3}, Lcom/internal/KeyboxEngine;->applyPifJson(Ljava/lang/String;Z)Z
     move-result v3
     if-eqz v3, :cond_done
     const/4 v3, 0x1

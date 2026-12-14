@@ -22,7 +22,13 @@ import java.net.URL;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.lang.reflect.Method;
+import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import android.util.Base64;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -252,6 +258,24 @@ public final class SusLabsStore {
         }
     }
 
+    private static byte[] decodePemBytes(String pem) {
+        if (pem == null) return null;
+        String s = pem.replace("&#10;", "\n").replace("&#13;", "").replace("\\n", "\n");
+        s = s.replaceAll("-----BEGIN [A-Za-z0-9 _-]+-----", "");
+        s = s.replaceAll("-----END [A-Za-z0-9 _-]+-----", "");
+        s = s.replaceAll("\\s+", "");
+        if (s.length() < 16) return null;
+        try {
+            return Base64.decode(s, Base64.DEFAULT);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Parses and validates keybox.xml with X.509 CertificateFactory.
+     * Returns {ecValidCerts, rsaValidCerts, ecPrivOk, rsaPrivOk, invalidCerts, cert0IsCa (1/0), expired (1/0)}
+     */
     public static int[] inspectKeyboxXml(String rawXml) {
         try {
             if (rawXml == null) return null;
@@ -259,10 +283,14 @@ public final class SusLabsStore {
             if (clean.startsWith("\uFEFF")) clean = clean.substring(1).trim();
             if (clean.length() < 32) return null;
 
+            CertificateFactory cf = CertificateFactory.getInstance("X.509");
             XmlPullParser p = Xml.newPullParser();
             p.setInput(new StringReader(clean));
             String curAlg = null;
-            int ecCerts = 0, rsaCerts = 0, ecPriv = 0, rsaPriv = 0;
+            int ecCerts = 0, rsaCerts = 0, ecPriv = 0, rsaPriv = 0, badCerts = 0;
+            int cert0Ca = -1;
+            int expired = 0;
+            Date now = new Date();
 
             int ev = p.getEventType();
             while (ev != XmlPullParser.END_DOCUMENT) {
@@ -279,16 +307,39 @@ public final class SusLabsStore {
                             curAlg = null;
                         }
                     } else if ("PrivateKey".equalsIgnoreCase(tag) && curAlg != null) {
-                        String body = p.nextText();
-                        if (body != null && body.trim().length() > 32) {
+                        byte[] pk = decodePemBytes(p.nextText());
+                        if (pk != null && pk.length >= 24) {
                             if ("EC".equals(curAlg)) ecPriv = 1;
                             else if ("RSA".equals(curAlg)) rsaPriv = 1;
                         }
                     } else if ("Certificate".equalsIgnoreCase(tag) && curAlg != null) {
-                        String body = p.nextText();
-                        if (body != null && body.trim().length() > 32) {
-                            if ("EC".equals(curAlg)) ecCerts++;
-                            else if ("RSA".equals(curAlg)) rsaCerts++;
+                        byte[] der = decodePemBytes(p.nextText());
+                        if (der != null && der.length >= 64) {
+                            try {
+                                X509Certificate cert = (X509Certificate) cf.generateCertificate(new ByteArrayInputStream(der));
+                                if (cert != null) {
+                                    if ("EC".equals(curAlg)) {
+                                        if (ecCerts == 0 && cert0Ca < 0) {
+                                            cert0Ca = cert.getBasicConstraints() >= 0 ? 1 : 0;
+                                        }
+                                        ecCerts++;
+                                    } else if ("RSA".equals(curAlg)) {
+                                        if (rsaCerts == 0 && cert0Ca < 0) {
+                                            cert0Ca = cert.getBasicConstraints() >= 0 ? 1 : 0;
+                                        }
+                                        rsaCerts++;
+                                    }
+                                    if (cert.getNotAfter() != null && cert.getNotAfter().before(now)) {
+                                        expired = 1;
+                                    }
+                                } else {
+                                    badCerts++;
+                                }
+                            } catch (Throwable certErr) {
+                                badCerts++;
+                            }
+                        } else {
+                            badCerts++;
                         }
                     }
                 } else if (ev == XmlPullParser.END_TAG && "Key".equalsIgnoreCase(p.getName())) {
@@ -297,7 +348,7 @@ public final class SusLabsStore {
                 ev = p.next();
             }
             if ((ecPriv == 1 && ecCerts > 0) || (rsaPriv == 1 && rsaCerts > 0)) {
-                return new int[]{ecCerts, rsaCerts, ecPriv, rsaPriv};
+                return new int[]{ecCerts, rsaCerts, ecPriv, rsaPriv, badCerts, cert0Ca < 0 ? 0 : cert0Ca, expired};
             }
             return null;
         } catch (Throwable ignored) {
@@ -305,27 +356,68 @@ public final class SusLabsStore {
         }
     }
 
+    private static String extractKeyboxExpiryLabel(String rawXml) {
+        try {
+            CertificateFactory cf = CertificateFactory.getInstance("X.509");
+            XmlPullParser p = Xml.newPullParser();
+            p.setInput(new StringReader(rawXml.trim()));
+            Date earliest = null;
+            int ev = p.getEventType();
+            while (ev != XmlPullParser.END_DOCUMENT) {
+                if (ev == XmlPullParser.START_TAG && "Certificate".equalsIgnoreCase(p.getName())) {
+                    byte[] der = decodePemBytes(p.nextText());
+                    if (der != null && der.length >= 64) {
+                        X509Certificate cert = (X509Certificate) cf.generateCertificate(new ByteArrayInputStream(der));
+                        if (cert != null && cert.getNotAfter() != null) {
+                            if (earliest == null || cert.getNotAfter().before(earliest)) {
+                                earliest = cert.getNotAfter();
+                            }
+                        }
+                    }
+                }
+                ev = p.next();
+            }
+            if (earliest != null) {
+                return new SimpleDateFormat("MMM d, yyyy", Locale.US).format(earliest);
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
+
     public static String getKeyboxSummary(Context ctx) {
         try {
             String raw = Settings.Global.getString(ctx.getContentResolver(), KEY_KEYBOX_XML);
             if (raw == null || raw.trim().isEmpty()) {
-                return "No keybox.xml loaded — import from Downloads or paste below";
+                return "Not loaded • Tap Manage keybox to import";
             }
             int[] stats = inspectKeyboxXml(raw);
             if (stats == null) {
-                return "Invalid keybox.xml — re-import a valid XML with EC/RSA keys";
+                return "Corrupt or unreadable PEM • Re-import a valid keybox.xml";
             }
-            StringBuilder sb = new StringBuilder("Loaded (");
+            StringBuilder sb = new StringBuilder();
             boolean added = false;
             if (stats[2] == 1 && stats[0] > 0) {
-                sb.append("EC: ").append(stats[0]).append(" certs");
+                sb.append("EC (").append(stats[0]).append(" certs)");
                 added = true;
             }
             if (stats[3] == 1 && stats[1] > 0) {
-                if (added) sb.append("  •  ");
-                sb.append("RSA: ").append(stats[1]).append(" certs");
+                if (added) sb.append(" + ");
+                sb.append("RSA (").append(stats[1]).append(" certs)");
             }
-            sb.append(")");
+            if (stats[6] == 1) {
+                sb.append(" • Expired");
+            } else if (stats[5] == 0) {
+                sb.append(" • Warning: CA:FALSE");
+            } else {
+                String exp = extractKeyboxExpiryLabel(raw);
+                if (!exp.isEmpty()) {
+                    sb.append(" • Valid until ").append(exp);
+                }
+            }
+            if (stats[4] > 0) {
+                sb.append(" (").append(stats[4]).append(" bad)");
+            }
             return sb.toString();
         } catch (Throwable ignored) {
             return "Unable to read keybox state";
@@ -335,14 +427,15 @@ public final class SusLabsStore {
     public static String saveKeyboxXml(Context ctx, String rawXml) {
         int[] stats = inspectKeyboxXml(rawXml);
         if (stats == null) {
-            return "Invalid keybox.xml (missing <Key>, <PrivateKey>, or <Certificate>)";
+            return "Invalid or corrupt keybox.xml (X.509 decode failed)";
         }
         try {
             boolean ok = Settings.Global.putString(ctx.getContentResolver(), KEY_KEYBOX_XML, rawXml.trim());
-            if (!ok) return "Failed to save keybox.xml to Settings.Global";
+            if (!ok) return "Failed to save keybox.xml";
             Settings.Global.putInt(ctx.getContentResolver(), KEY_KEYBOX_ENABLED, 1);
             Settings.Global.putInt(ctx.getContentResolver(), KEY_PIF_PROVIDER, 0);
-            return "Keybox saved (EC: " + stats[0] + " certs, RSA: " + stats[1] + " certs)";
+            String warn = stats[6] == 1 ? " [EXPIRED]" : (stats[5] == 0 ? " [CA:FALSE]" : "");
+            return "Saved keybox (EC: " + stats[0] + ", RSA: " + stats[1] + ")" + warn;
         } catch (Throwable ignored) {
             return "Error saving keybox.xml";
         }
@@ -788,11 +881,10 @@ public final class SusLabsStore {
 
     public static String getNativeEngineStatus(Context ctx) {
         boolean nativeOk = isNativePropEngineInstalled();
-        boolean hasKb = hasKeyboxLoaded(ctx) && getFlag(ctx, KEY_KEYBOX_ENABLED, true);
-        if (nativeOk) {
-            return "Active: libsuslabs_prop.so (C++ PLT)  •  Keybox: " + (hasKb ? "ON" : "OFF");
-        }
-        return "Java-only (reflash v4.0.4 framework.jar to install libsuslabs_prop.so)";
+        boolean propsOn = getFlag(ctx, KEY_PIF_PROPS, false);
+        boolean kbOn = hasKeyboxLoaded(ctx) && getFlag(ctx, KEY_KEYBOX_ENABLED, true);
+        String cPart = nativeOk ? (propsOn ? "C++ props ON" : "C++ ready (OFF)") : "Java-only";
+        return cPart + " • Keybox " + (kbOn ? "ON" : "OFF");
     }
 
     public static boolean getDefaultPifProvider(Context ctx) {
@@ -800,45 +892,25 @@ public final class SusLabsStore {
     }
 
     public static String getRecommendedModeLabel(Context ctx) {
-        int sdk = Build.VERSION.SDK_INT;
         boolean hasKb = hasKeyboxLoaded(ctx);
-        boolean nativeOk = isNativePropEngineInstalled();
-        if (sdk <= 32) {
-            if (hasKb) {
-                return "Android 12 + Keybox -> Keybox ON, PIF ON, Provider OFF";
-            }
-            return nativeOk
-                    ? "Android 12 Native -> libsuslabs_prop + PIF ON + Provider ON"
-                    : "Android 12 -> PIF ON, Provider OFF (flash v4.0.4 framework.jar for C++ props)";
-        }
         return hasKb
-                ? "Android " + Build.VERSION.RELEASE + " + Keybox -> Keybox ON, PIF ON, Play Store ON"
-                : "Android " + Build.VERSION.RELEASE + " -> Load unrevoked keybox.xml for DEVICE/STRONG";
+                ? "Android " + Build.VERSION.RELEASE + " • Keybox ON, PIF ON, Provider OFF"
+                : "Android " + Build.VERSION.RELEASE + " • PIF ON, C++ props OFF, Provider OFF";
     }
 
-    /**
-     * Pure-Native one-tap preset for Android 12–17 (zero external modules).
-     */
     public static String applyRecommendedIntegrityPreset(Context ctx) {
         int sdk = Build.VERSION.SDK_INT;
         boolean hasKb = hasKeyboxLoaded(ctx);
-        boolean nativeOk = isNativePropEngineInstalled();
         setFlag(ctx, KEY_PIF_ENABLED, true);
-        if (sdk <= 32) {
-            setFlag(ctx, KEY_KEYBOX_ENABLED, hasKb);
-            setFlag(ctx, KEY_PIF_PROVIDER, false);
-            setFlag(ctx, KEY_PIF_VENDING, true);
-            setFlag(ctx, KEY_PIF_VENDING_SDK, false);
-        } else {
-            setFlag(ctx, KEY_KEYBOX_ENABLED, hasKb);
-            setFlag(ctx, KEY_PIF_PROVIDER, false);
-            setFlag(ctx, KEY_PIF_VENDING, hasKb);
-            setFlag(ctx, KEY_PIF_VENDING_SDK, !hasKb);
-        }
+        setFlag(ctx, KEY_PIF_PROPS, false);
+        setFlag(ctx, KEY_KEYBOX_ENABLED, hasKb);
+        setFlag(ctx, KEY_PIF_PROVIDER, false);
+        setFlag(ctx, KEY_PIF_VENDING, true);
+        setFlag(ctx, KEY_PIF_VENDING_SDK, sdk >= 33 && !hasKb);
         restartGmsAndVending(ctx);
         return "Applied Android " + Build.VERSION.RELEASE
-                + (hasKb ? " Native Keybox mode" : (nativeOk && sdk <= 32 ? " Native PIF + Provider mode" : " Native PIF mode"))
-                + " & restarted Play Services";
+                + (hasKb ? " Keybox + PIF preset" : " clean PIF preset")
+                + " & restarted GMS";
     }
 
     public static boolean restartGmsAndVending(Context ctx) {

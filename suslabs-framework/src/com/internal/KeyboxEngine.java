@@ -306,6 +306,10 @@ public final class KeyboxEngine {
     // -----------------------------------------------------------------------
 
     public static boolean applyPifJson(String rawJson) {
+        return applyPifJson(rawJson, false);
+    }
+
+    public static boolean applyPifJson(String rawJson, boolean spoofNativeProps) {
         try {
             String src = (rawJson != null && rawJson.trim().length() > 2) ? rawJson.trim() : DEFAULT_PIF_JSON;
             JSONObject obj = new JSONObject(src);
@@ -350,8 +354,8 @@ public final class KeyboxEngine {
 
             int firstApi = obj.optInt("DEVICE_INITIAL_SDK_INT", 0);
             if (firstApi <= 0) firstApi = obj.optInt("FIRST_API_LEVEL", 0);
-            if (REAL_SDK_INT <= 32 && firstApi > 32) {
-                firstApi = 32;
+            if (REAL_SDK_INT > 0 && firstApi > REAL_SDK_INT) {
+                firstApi = REAL_SDK_INT;
             }
 
             // 1. PIFork-exact Build fields (never touch BOARD / HARDWARE)
@@ -406,7 +410,9 @@ public final class KeyboxEngine {
                 if (pn != null) procName = pn;
             } catch (Throwable ignored) {
             }
-            if ("com.google.android.gms.unstable".equals(procName) && isNativePropsEnabled() && !strMap.isEmpty()) {
+            if ("com.google.android.gms.unstable".equals(procName)
+                    && (spoofNativeProps || isNativePropsEnabled())
+                    && !strMap.isEmpty()) {
                 pushPropsToNative(strMap);
             }
             return true;
@@ -682,15 +688,16 @@ public final class KeyboxEngine {
 
     private static byte[] decodePemBody(String pem) {
         if (pem == null) return null;
-        StringBuilder sb = new StringBuilder();
-        String[] lines = pem.split("\\r?\\n");
-        for (String line : lines) {
-            String t = line.trim();
-            if (t.isEmpty() || t.startsWith("-----")) continue;
-            sb.append(t);
+        String s = pem.replace("&#10;", "\n").replace("&#13;", "").replace("\\n", "\n");
+        s = s.replaceAll("-----BEGIN [A-Za-z0-9 _-]+-----", "");
+        s = s.replaceAll("-----END [A-Za-z0-9 _-]+-----", "");
+        s = s.replaceAll("\\s+", "");
+        if (s.length() < 16) return null;
+        try {
+            return Base64.decode(s, Base64.DEFAULT);
+        } catch (Throwable ignored) {
+            return null;
         }
-        if (sb.length() == 0) return null;
-        return Base64.decode(sb.toString(), Base64.DEFAULT);
     }
 
     private static PrivateKey parsePrivateKey(String alg, String pem) {

@@ -8,8 +8,7 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 /**
- * Sus Labs v3.3 — Clean MIUI / HyperOS Native Main Menu.
- * Strictly 4 core framework sections (zero bloated extra menus).
+ * Sus Labs v4.0.5 — Clean Native MIUI / HyperOS Main Menu.
  */
 public class SusLabsFragment extends BaseSusLabsFragment {
 
@@ -23,8 +22,7 @@ public class SusLabsFragment extends BaseSusLabsFragment {
 
     @Override
     protected void buildScreen(Context ctx, PreferenceScreen screen) {
-        String catStatusTitle = SusLabsStore.isHyperOs() ? "System status" : "Status";
-        PreferenceCategory catStatus = addCategory(ctx, screen, catStatusTitle);
+        PreferenceCategory catStatus = addCategory(ctx, screen, "Status");
 
         osTile = addAction(ctx, catStatus,
                 Build.MODEL + " (" + Build.DEVICE + ")",
@@ -35,31 +33,30 @@ public class SusLabsFragment extends BaseSusLabsFragment {
                 });
 
         hooksTile = addAction(ctx, catStatus,
-                "Active Framework Hooks",
+                "Active hooks",
                 "Checking...",
                 () -> {
                     refreshStates();
-                    postToast("Hook states refreshed");
+                    postToast("Hooks refreshed");
                 });
 
-        String catModsTitle = SusLabsStore.isHyperOs() ? "Framework Modules" : "Modules";
-        PreferenceCategory catMods = addCategory(ctx, screen, catModsTitle);
+        PreferenceCategory catMods = addCategory(ctx, screen, "Modules");
 
         addSubPage(ctx, catMods,
                 "Integrity",
-                "Keybox attestation, Pixel device PIF list & custom PIF",
+                "Keybox attestation, Pixel PIF & spoof flags",
                 "com.android.settings.suslabs.SusLabsIntegrityFragment");
         addSubPage(ctx, catMods,
-                "Root Hiding",
-                "Hide root managers, custom apps & verified-boot props",
+                "Root hiding",
+                "Hide root managers, apps & boot props",
                 "com.android.settings.suslabs.SusLabsHiddenAppsFragment");
         addSubPage(ctx, catMods,
                 "Spoof",
-                "Google Photos unlimited & 120FPS game unlock",
+                "Google Photos unlimited & 120FPS unlock",
                 "com.android.settings.suslabs.SusLabsSpoofFragment");
         addSubPage(ctx, catMods,
                 "System",
-                "FLAG_SECURE, CorePatch, DSV & CN notification fix",
+                "FLAG_SECURE, CorePatch, DSV & CN notifications",
                 "com.android.settings.suslabs.SusLabsSystemFragment");
     }
 

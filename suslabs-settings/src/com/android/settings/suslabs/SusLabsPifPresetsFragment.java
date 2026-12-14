@@ -26,7 +26,7 @@ public class SusLabsPifPresetsFragment extends BaseSusLabsFragment {
 
     @Override
     protected void buildScreen(Context ctx, PreferenceScreen screen) {
-        PreferenceCategory catAct = addCategory(ctx, screen, "Custom & Apply");
+        PreferenceCategory catAct = addCategory(ctx, screen, "Quick Actions");
         addAction(ctx, catAct,
                 "Fetch latest Pixel 6a Canary (Online)",
                 "Live-fetch newest Google Canary fingerprint directly from flash.android.com",
@@ -62,7 +62,7 @@ public class SusLabsPifPresetsFragment extends BaseSusLabsFragment {
 
         LinearLayout form = new LinearLayout(act);
         form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(48, 24, 48, 12);
+        form.setPadding(56, 28, 56, 12);
 
         final EditText etModel = new EditText(act);
         etModel.setHint("Model (e.g. Pixel 10 Pro XL)");
