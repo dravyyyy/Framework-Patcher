@@ -70,7 +70,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .suslabs-cache
-          key: suslabs-frag-dex-${{ hashFiles('suslabs-settings/src/**', 'suslabs-settings/stubs/**', 'suslabs-framework/src/**') }}
+          key: suslabs-v4-cache-${{ hashFiles('suslabs-settings/src/**', 'suslabs-settings/stubs/**', 'suslabs-framework/src/**', 'suslabs-native/**') }}
 
       - name: Resolve execution mode & Android version label
         id: ctx
@@ -305,7 +305,35 @@ jobs:
               fi
               EXTRA_DEX_ARG="--extra-dex .suslabs-cache/keybox_classes.dex"
             fi
-            python3 server.py --inject work/input_archive.bin work/out/framework.jar --kit "$KIT" --api "$API_LEVEL" $EXTRA_DEX_ARG
+            NATIVE_ARGS=""
+            if [ -f suslabs-native/nativespoof.c ]; then
+              if [ ! -s .suslabs-cache/libnativespoof_64.so ]; then
+                NDK_ROOT="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
+                if [ -z "$NDK_ROOT" ] || [ ! -d "$NDK_ROOT" ]; then
+                  NDK_ROOT=$(ls -dv "$SDK_ROOT"/ndk/* 2>/dev/null | tail -n 1 || true)
+                fi
+                if [ -n "$NDK_ROOT" ] && [ -d "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin" ]; then
+                  TC="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+                  CC64=$(ls -v "$TC"/aarch64-linux-android3*-clang "$TC"/aarch64-linux-android2*-clang 2>/dev/null | head -n 1 || true)
+                  CC32=$(ls -v "$TC"/armv7a-linux-androideabi3*-clang "$TC"/armv7a-linux-androideabi2*-clang 2>/dev/null | head -n 1 || true)
+                  if [ -n "$CC64" ]; then
+                    "$CC64" -std=c11 -shared -fPIC -O2 -Wl,-z,max-page-size=16384 -Wl,-soname,libnativespoof.so suslabs-native/nativespoof.c -o .suslabs-cache/libnativespoof_64.so -ldl
+                    echo "Compiled arm64-v8a libnativespoof.so ($(wc -c < .suslabs-cache/libnativespoof_64.so) bytes)"
+                  fi
+                  if [ -n "$CC32" ]; then
+                    "$CC32" -std=c11 -shared -fPIC -O2 -Wl,-z,max-page-size=16384 -Wl,-soname,libnativespoof.so suslabs-native/nativespoof.c -o .suslabs-cache/libnativespoof_32.so -ldl
+                    echo "Compiled armeabi-v7a libnativespoof.so ($(wc -c < .suslabs-cache/libnativespoof_32.so) bytes)"
+                  fi
+                else
+                  echo "WARN: Android NDK not found; continuing with Java-only KeyboxEngine"
+                fi
+              else
+                echo "Reusing cached libnativespoof.so"
+              fi
+              [ -s .suslabs-cache/libnativespoof_64.so ] && NATIVE_ARGS="$NATIVE_ARGS --native-lib64 .suslabs-cache/libnativespoof_64.so"
+              [ -s .suslabs-cache/libnativespoof_32.so ] && NATIVE_ARGS="$NATIVE_ARGS --native-lib32 .suslabs-cache/libnativespoof_32.so"
+            fi
+            python3 server.py --inject work/input_archive.bin work/out/framework.jar --kit "$KIT" --api "$API_LEVEL" $EXTRA_DEX_ARG $NATIVE_ARGS
             echo "out_file=work/out/framework.jar" >> "$GITHUB_OUTPUT"
           fi
           ls -lh work/out/
@@ -479,8 +507,38 @@ jobs:
               EXTRA_DEX_ARG="--extra-dex .suslabs-cache/keybox_classes.dex"
             fi
             curl -fL --retry 3 "$(normalize_url "$FW_URL")" -o work/framework.jar
-            python3 server.py --inject work/framework.jar work/batch_out/rom_files/framework.jar --kit "$EFFECTIVE_FW_KIT" --api "$API_LVL" $EXTRA_DEX_ARG
+            NATIVE_ARGS=""
+            if [ -f suslabs-native/nativespoof.c ]; then
+              if [ ! -s .suslabs-cache/libnativespoof_64.so ]; then
+                NDK_ROOT="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
+                if [ -z "$NDK_ROOT" ] || [ ! -d "$NDK_ROOT" ]; then
+                  NDK_ROOT=$(ls -dv "$SDK_ROOT"/ndk/* 2>/dev/null | tail -n 1 || true)
+                fi
+                if [ -n "$NDK_ROOT" ] && [ -d "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin" ]; then
+                  TC="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+                  CC64=$(ls -v "$TC"/aarch64-linux-android3*-clang "$TC"/aarch64-linux-android2*-clang 2>/dev/null | head -n 1 || true)
+                  CC32=$(ls -v "$TC"/armv7a-linux-androideabi3*-clang "$TC"/armv7a-linux-androideabi2*-clang 2>/dev/null | head -n 1 || true)
+                  if [ -n "$CC64" ]; then
+                    "$CC64" -std=c11 -shared -fPIC -O2 -Wl,-z,max-page-size=16384 -Wl,-soname,libnativespoof.so suslabs-native/nativespoof.c -o .suslabs-cache/libnativespoof_64.so -ldl
+                    echo "Compiled arm64-v8a libnativespoof.so ($(wc -c < .suslabs-cache/libnativespoof_64.so) bytes)"
+                  fi
+                  if [ -n "$CC32" ]; then
+                    "$CC32" -std=c11 -shared -fPIC -O2 -Wl,-z,max-page-size=16384 -Wl,-soname,libnativespoof.so suslabs-native/nativespoof.c -o .suslabs-cache/libnativespoof_32.so -ldl
+                    echo "Compiled armeabi-v7a libnativespoof.so ($(wc -c < .suslabs-cache/libnativespoof_32.so) bytes)"
+                  fi
+                else
+                  echo "WARN: Android NDK not found; continuing with Java-only KeyboxEngine"
+                fi
+              else
+                echo "Reusing cached libnativespoof.so"
+              fi
+              [ -s .suslabs-cache/libnativespoof_64.so ] && NATIVE_ARGS="$NATIVE_ARGS --native-lib64 .suslabs-cache/libnativespoof_64.so"
+              [ -s .suslabs-cache/libnativespoof_32.so ] && NATIVE_ARGS="$NATIVE_ARGS --native-lib32 .suslabs-cache/libnativespoof_32.so"
+            fi
+            python3 server.py --inject work/framework.jar work/batch_out/rom_files/framework.jar --kit "$EFFECTIVE_FW_KIT" --api "$API_LVL" $EXTRA_DEX_ARG $NATIVE_ARGS
             cp work/batch_out/rom_files/framework.jar work/mod/system/framework/framework.jar
+            if [ -s .suslabs-cache/libnativespoof_64.so ]; then mkdir -p work/mod/system/lib64; cp .suslabs-cache/libnativespoof_64.so work/mod/system/lib64/libnativespoof.so; fi
+            if [ -s .suslabs-cache/libnativespoof_32.so ]; then mkdir -p work/mod/system/lib; cp .suslabs-cache/libnativespoof_32.so work/mod/system/lib/libnativespoof.so; fi
           fi
 
           if [ -n "$SVC_URL" ]; then
@@ -519,8 +577,8 @@ jobs:
             cat > work/mod/module.prop <<EOF
           id=dsv_corepatch_module
           name=Sus Labs Integrated (Settings + Framework)
-          version=v1.0
-          versionCode=10
+          version=v4.0
+          versionCode=40
           author=susdraven
           description=Sus Labs integrated natively into Settings.apk + toggle-aware framework/services/miui-services (API ${API_LVL}). Zero extra APK.
           EOF

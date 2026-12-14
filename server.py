@@ -1639,15 +1639,7 @@ def build_play_integrity_smali() -> str:
 
     :cond_chk_provider
     const-string v2, "suslabs_pif_provider"
-    invoke-static {}, Lcom/internal/KeyboxEngine;->getRealSdkInt()I
-    move-result v3
-    const/16 v4, 0x20
-    if-gt v3, v4, :cond_prov_def_zero
-    const/4 v3, 0x1
-    goto :cond_prov_read
-    :cond_prov_def_zero
     const/4 v3, 0x0
-    :cond_prov_read
     invoke-static {v1, v2, v3}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
     move-result v2
     if-eqz v2, :cond_apply_pif
@@ -2407,7 +2399,14 @@ def dex_sort_key(name: str) -> int:
     return int(m.group(1)) if m else 9999
 
 
-def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int, extra_dex_bytes: bytes | None = None) -> tuple[bytes, dict]:
+def inject_framework_jar(
+    jar_bytes: bytes,
+    kit: str,
+    requested_api: int,
+    extra_dex_bytes: bytes | None = None,
+    native_lib64_bytes: bytes | None = None,
+    native_lib32_bytes: bytes | None = None,
+) -> tuple[bytes, dict]:
     ok, msg = ensure_tools()
     if not ok:
         raise RuntimeError(msg)
@@ -2717,13 +2716,22 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int, extra_d
                 entry_map[keybox_dex_name] = extra_dex_bytes
                 added_dexes.append(keybox_dex_name)
 
-        # Preserve original entry order + append any new classesN.dex
+        # Stage native libnativespoof.so inside framework.jar for zero-config extraction by customize.sh
+        native_staged: list[str] = []
+        if include_root_hide and native_lib64_bytes and native_lib64_bytes[:4] == b"\x7fELF":
+            entry_map["suslabs/lib64/libnativespoof.so"] = native_lib64_bytes
+            native_staged.append("suslabs/lib64/libnativespoof.so")
+        if include_root_hide and native_lib32_bytes and native_lib32_bytes[:4] == b"\x7fELF":
+            entry_map["suslabs/lib/libnativespoof.so"] = native_lib32_bytes
+            native_staged.append("suslabs/lib/libnativespoof.so")
+
+        # Preserve original entry order + append any new classesN.dex + native libs
         final_entries: list[tuple[str, bytes]] = []
         seen = set()
         for name, _ in entries:
             final_entries.append((name, entry_map[name]))
             seen.add(name)
-        for extra_dex in added_dexes:
+        for extra_dex in added_dexes + native_staged:
             if extra_dex not in seen:
                 final_entries.append((extra_dex, entry_map[extra_dex]))
                 seen.add(extra_dex)
@@ -2750,6 +2758,7 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int, extra_d
             "aligned_entries": aligned_cnt,
             "dex_api": compile_api,
             "keybox_dex": keybox_dex_name,
+            "native_libs": native_staged,
         }
         return aligned_bytes, meta
 
@@ -4373,7 +4382,14 @@ class CorePatchHandler(BaseHTTPRequestHandler):
             print(f"[inject] Received framework.jar ({len(raw_jar)/(1024*1024):.2f} MB), kit={kit}, api={api_level}", flush=True)
             kb_dex_path = TOOLS_DIR / "keybox_classes.dex"
             kb_dex_bytes = kb_dex_path.read_bytes() if kb_dex_path.exists() else None
-            patched_jar, meta = inject_framework_jar(raw_jar, kit=kit, requested_api=api_level, extra_dex_bytes=kb_dex_bytes)
+            lib64_path = TOOLS_DIR / "libnativespoof_64.so"
+            lib32_path = TOOLS_DIR / "libnativespoof_32.so"
+            patched_jar, meta = inject_framework_jar(
+                raw_jar, kit=kit, requested_api=api_level,
+                extra_dex_bytes=kb_dex_bytes,
+                native_lib64_bytes=lib64_path.read_bytes() if lib64_path.exists() else None,
+                native_lib32_bytes=lib32_path.read_bytes() if lib32_path.exists() else None,
+            )
             print(f"[inject] Success -> {meta}", flush=True)
 
             self.send_response(200)
@@ -4440,10 +4456,19 @@ def main():
         parser.add_argument("--kit", default="gphotos_120fps", choices=list(VALID_KITS))
         parser.add_argument("--api", type=int, default=37)
         parser.add_argument("--extra-dex", default="", help="Optional compiled keybox_classes.dex to merge")
+        parser.add_argument("--native-lib64", default="", help="Optional arm64-v8a libnativespoof.so to embed")
+        parser.add_argument("--native-lib32", default="", help="Optional armeabi-v7a libnativespoof.so to embed")
         args = parser.parse_args()
         raw = Path(args.input_jar).read_bytes()
         extra_bytes = Path(args.extra_dex).read_bytes() if (args.extra_dex and Path(args.extra_dex).exists()) else None
-        patched, meta = inject_framework_jar(raw, kit=args.kit, requested_api=args.api, extra_dex_bytes=extra_bytes)
+        lib64_bytes = Path(args.native_lib64).read_bytes() if (args.native_lib64 and Path(args.native_lib64).exists()) else None
+        lib32_bytes = Path(args.native_lib32).read_bytes() if (args.native_lib32 and Path(args.native_lib32).exists()) else None
+        patched, meta = inject_framework_jar(
+            raw, kit=args.kit, requested_api=args.api,
+            extra_dex_bytes=extra_bytes,
+            native_lib64_bytes=lib64_bytes,
+            native_lib32_bytes=lib32_bytes,
+        )
         Path(args.output_jar).parent.mkdir(parents=True, exist_ok=True)
         Path(args.output_jar).write_bytes(patched)
         print("INJECTION_RESULT:", json.dumps(meta, indent=2), flush=True)

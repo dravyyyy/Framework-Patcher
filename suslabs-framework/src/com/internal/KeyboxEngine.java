@@ -75,6 +75,10 @@ public final class KeyboxEngine {
     // Active PIF SystemProperties maps (populated ONLY inside gms.unstable / vending)
     private static volatile HashMap<String, String> sPifStrProps = null;
     private static volatile HashMap<String, Integer> sPifIntProps = null;
+    private static volatile boolean sNativeLoaded = false;
+    private static volatile boolean sNativeAttempted = false;
+
+    private static native boolean nativeApplyProps(String[] keys, String[] vals);
 
     // Cached Unsafe reflection handles (A12-A17: jdk.internal.misc.Unsafe + sun.misc.Unsafe)
     private static volatile boolean sUnsafeInitDone = false;
@@ -462,11 +466,60 @@ public final class KeyboxEngine {
                 intMap.put("ro.vendor.api_level", firstApi);
             }
 
+            // 4. Add verified-boot clean props & push entire map into native C++ libnativespoof.so
+            strMap.put("ro.boot.verifiedbootstate", "green");
+            strMap.put("ro.boot.flash.locked", "1");
+            strMap.put("ro.boot.vbmeta.device_state", "locked");
+            strMap.put("ro.boot.veritymode", "enforcing");
+            strMap.put("ro.debuggable", "0");
+            strMap.put("ro.secure", "1");
+
             sPifStrProps = strMap;
             sPifIntProps = intMap;
+            pushPropsToNative(strMap);
             return true;
         } catch (Throwable ignored) {
             return false;
+        }
+    }
+
+    private static void ensureNativeLoaded() {
+        if (sNativeAttempted) return;
+        sNativeAttempted = true;
+        String[] paths = {
+            "/system/lib64/libnativespoof.so",
+            "/system_ext/lib64/libnativespoof.so",
+            "/system/lib/libnativespoof.so",
+            "/system_ext/lib/libnativespoof.so"
+        };
+        for (String path : paths) {
+            try {
+                if (new java.io.File(path).exists()) {
+                    System.load(path);
+                    sNativeLoaded = true;
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static void pushPropsToNative(HashMap<String, String> map) {
+        if (map == null || map.isEmpty()) return;
+        try {
+            ensureNativeLoaded();
+            if (!sNativeLoaded) return;
+            int n = map.size();
+            String[] keys = new String[n];
+            String[] vals = new String[n];
+            int idx = 0;
+            for (Map.Entry<String, String> e : map.entrySet()) {
+                keys[idx] = e.getKey();
+                vals[idx] = e.getValue();
+                idx++;
+            }
+            nativeApplyProps(keys, vals);
+        } catch (Throwable ignored) {
         }
     }
 
@@ -712,15 +765,23 @@ public final class KeyboxEngine {
 
     private static byte[] wrapSec1EcToPkcs8(byte[] sec1Der) {
         byte[] curveOid = derOid("1.2.840.10045.3.1.7");
+        byte[] cleanSec1 = sec1Der;
         try {
             List<DerNode> outer = parseDerElements(sec1Der);
             if (!outer.isEmpty()) {
                 List<DerNode> fields = parseDerElements(outer.get(0).content);
+                ByteArrayOutputStream stripped = new ByteArrayOutputStream();
+                boolean hadParams = false;
                 for (DerNode f : fields) {
                     if (f.tagClass == 2 && f.tagNum == 0 && f.content.length > 2) {
                         curveOid = f.content;
-                        break;
+                        hadParams = true;
+                        continue; // RFC 5915: move curve OID to PKCS#8 AlgorithmIdentifier only
                     }
+                    stripped.write(f.raw, 0, f.raw.length);
+                }
+                if (hadParams && stripped.size() > 0) {
+                    cleanSec1 = derTlv(new byte[]{0x30}, stripped.toByteArray());
                 }
             }
         } catch (Throwable ignored) {
@@ -728,7 +789,7 @@ public final class KeyboxEngine {
         return derSeq(
                 derInt(0),
                 derSeq(derOid("1.2.840.10045.2.1"), curveOid),
-                derOctet(sec1Der)
+                derOctet(cleanSec1)
         );
     }
 

@@ -3,6 +3,7 @@ package com.android.settings.suslabs;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.os.Build;
 import android.text.InputType;
 import android.view.Gravity;
 import android.widget.EditText;
@@ -15,20 +16,23 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 /**
- * Native MIUI / HyperOS Integrity page — Keybox Attestation + Pixel PIF List + Custom PIF.
- * Backed by pure-Java KeyboxEngine + PlayIntegrityUtils in framework.jar (zero native .so, zero root).
+ * Sus Labs v4.0 — Pure Native Integrity Page (Android 12–17).
+ * 100% self-contained inside Settings.apk + framework.jar + libnativespoof.so (zero external modules).
  */
 public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
 
+    private Preference nativeStatusPref;
     private Preference autoModePref;
+
     private CheckBoxPreference swKeyboxEnabled;
     private Preference keyboxStatusPref;
+
+    private Preference pifProfilePref;
 
     private CheckBoxPreference swPifEnabled;
     private CheckBoxPreference swPifVending;
     private CheckBoxPreference swPifVendingSdk;
     private CheckBoxPreference swPifProvider;
-    private Preference pifProfilePref;
 
     @Override
     protected String getPageTitle() {
@@ -37,9 +41,16 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
 
     @Override
     protected void buildScreen(Context ctx, PreferenceScreen screen) {
-        PreferenceCategory catAuto = addCategory(ctx, screen, "Quick Setup (Android 12–17)");
+        PreferenceCategory catAuto = addCategory(ctx, screen, "Native Engine & Quick Setup (A12–A17)");
+        nativeStatusPref = addAction(ctx, catAuto,
+                "Native C++ Engine",
+                "Checking...",
+                () -> {
+                    refreshStates();
+                    postToast("Native engine status refreshed");
+                });
         autoModePref = addAction(ctx, catAuto,
-                "Auto-configure for Android " + android.os.Build.VERSION.RELEASE,
+                "Auto-configure for Android " + Build.VERSION.RELEASE,
                 "Checking device API & keybox...",
                 () -> runAsync(() -> {
                     Context c = getContext();
@@ -53,7 +64,7 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
         swKeyboxEnabled = addGlobalFlagSwitch(ctx, catKb,
                 SusLabsStore.KEY_KEYBOX_ENABLED,
                 "Enable Keybox attestation",
-                "Sign KeyStore attestation chains using your loaded keybox.xml",
+                "Sign KeyStore attestation chains natively using your loaded keybox.xml",
                 true, false);
         keyboxStatusPref = addAction(ctx, catKb,
                 "Active keybox",
@@ -64,7 +75,7 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
                 });
         addAction(ctx, catKb,
                 "Import keybox.xml from Downloads",
-                "Load /sdcard/Download/keybox.xml directly without root",
+                "Load /sdcard/Download/keybox.xml directly inside Settings",
                 () -> runAsync(() -> {
                     Context c = getContext();
                     if (c == null) return;
@@ -86,28 +97,6 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
                     refreshStates();
                 }));
 
-        PreferenceCategory catPif = addCategory(ctx, screen, "Play Integrity Spoof (PIF)");
-        swPifEnabled = addGlobalFlagSwitch(ctx, catPif,
-                SusLabsStore.KEY_PIF_ENABLED,
-                "Enable PIF spoof",
-                "Spoof certified Build props inside DroidGuard (gms.unstable)",
-                true, false);
-        swPifVending = addGlobalFlagSwitch(ctx, catPif,
-                SusLabsStore.KEY_PIF_VENDING,
-                "Spoof Play Store",
-                "Also apply active PIF Build props to com.android.vending",
-                false, false);
-        swPifVendingSdk = addGlobalFlagSwitch(ctx, catPif,
-                SusLabsStore.KEY_PIF_VENDING_SDK,
-                "Spoof Play Store SDK (<A13)",
-                "Spoof SDK_INT=32 in Play Store for legacy DEVICE checks (OFF with keybox)",
-                false, false);
-        swPifProvider = addGlobalFlagSwitch(ctx, catPif,
-                SusLabsStore.KEY_PIF_PROVIDER,
-                "Spoof KeyStore provider",
-                "DroidGuard software fallback when no keybox is loaded (OFF with Keybox / Tricky Store)",
-                false, false);
-
         PreferenceCategory catProfile = addCategory(ctx, screen, "PIF Profile (Pixel List & Custom)");
         pifProfilePref = addAction(ctx, catProfile,
                 "Active PIF profile",
@@ -118,9 +107,9 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
                 });
         addAction(ctx, catProfile,
                 "Fetch latest Pixel Canary PIF (Online)",
-                "Download newest Google Pixel 6a (bluejay) Canary PIF & restart GMS",
+                "Download newest Google Pixel 6a (bluejay) Canary build & restart GMS",
                 () -> {
-                    postToast("Fetching latest Pixel 6a Canary from Google...");
+                    postToast("Fetching newest Pixel 6a Canary from Google...");
                     runAsync(() -> {
                         Context c = getContext();
                         if (c == null) return;
@@ -131,7 +120,7 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
                 });
         addSubPage(ctx, catProfile,
                 "Select Pixel device PIF",
-                "14 verified ZP11.261016.008 Pixel devices (bluejay / felix / tangorpro top)",
+                "16 verified Pixel presets (bluejay, Pixel 11 cubs, yogi, felix, tangorpro)",
                 "com.android.settings.suslabs.SusLabsPifPresetsFragment");
         addAction(ctx, catProfile,
                 "Add custom PIF (Manual fields)",
@@ -143,7 +132,7 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
                 this::showPastePifDialog);
         addAction(ctx, catProfile,
                 "Import pif.json from Downloads",
-                "Load /sdcard/Download/pif.json or pif.prop without root",
+                "Load /sdcard/Download/pif.json or pif.prop directly",
                 () -> runAsync(() -> {
                     Context c = getContext();
                     if (c == null) return;
@@ -161,13 +150,35 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
                 }));
         addAction(ctx, catProfile,
                 "Clear PIF profile",
-                "Remove custom PIF from Settings.Global",
+                "Revert to built-in Pixel 6a (bluejay) ZP11.261016.008 default",
                 () -> runAsync(() -> {
                     Context c = getContext();
                     boolean ok = c != null && SusLabsStore.clearPifJson(c);
-                    postToast(ok ? "PIF profile cleared" : "Clear failed");
+                    postToast(ok ? "PIF profile reset to built-in default" : "Clear failed");
                     refreshStates();
                 }));
+
+        PreferenceCategory catAdv = addCategory(ctx, screen, "Spoof Flags");
+        swPifEnabled = addGlobalFlagSwitch(ctx, catAdv,
+                SusLabsStore.KEY_PIF_ENABLED,
+                "Enable PIF spoof",
+                "Spoof Java Build & native C++ props inside DroidGuard (gms.unstable)",
+                true, false);
+        swPifVending = addGlobalFlagSwitch(ctx, catAdv,
+                SusLabsStore.KEY_PIF_VENDING,
+                "Spoof Play Store",
+                "Also apply active PIF props to com.android.vending",
+                false, false);
+        swPifVendingSdk = addGlobalFlagSwitch(ctx, catAdv,
+                SusLabsStore.KEY_PIF_VENDING_SDK,
+                "Spoof Play Store SDK (<A13)",
+                "Spoof SDK_INT=32 in Play Store on A13+ without keybox (OFF on A12 / with keybox)",
+                false, false);
+        swPifProvider = addGlobalFlagSwitch(ctx, catAdv,
+                SusLabsStore.KEY_PIF_PROVIDER,
+                "Spoof KeyStore provider",
+                "DroidGuard software fallback on A12 when no keybox is loaded (OFF with keybox)",
+                false, false);
     }
 
     private void showPasteKeyboxDialog() {
@@ -207,7 +218,7 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
         Activity act = getActivity();
         if (act == null) return;
         EditText input = new EditText(act);
-        input.setHint("{\"MODEL\":\"Pixel 10 Pro XL\",\"FINGERPRINT\":\"google/...\",\"SECURITY_PATCH\":\"2026-09-05\"}");
+        input.setHint("{\"MODEL\":\"Pixel 6a\",\"FINGERPRINT\":\"google/bluejay_beta/...\",\"SECURITY_PATCH\":\"2026-11-05\"}");
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         input.setMinLines(6);
         input.setMaxLines(12);
@@ -245,7 +256,7 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
         form.setPadding(48, 24, 48, 12);
 
         final EditText etModel = new EditText(act);
-        etModel.setHint("Model (e.g. Pixel 10 Pro XL)");
+        etModel.setHint("Model (e.g. Pixel 11)");
         form.addView(etModel);
 
         final EditText etMfr = new EditText(act);
@@ -254,16 +265,16 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
         form.addView(etMfr);
 
         final EditText etFp = new EditText(act);
-        etFp.setHint("Fingerprint (google/mustang_beta/mustang:...)");
+        etFp.setHint("Fingerprint (google/cubs_beta/cubs:...)");
         etFp.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         form.addView(etFp);
 
         final EditText etPatch = new EditText(act);
-        etPatch.setHint("Security Patch (YYYY-MM-DD, e.g. 2026-10-05)");
+        etPatch.setHint("Security Patch (YYYY-MM-DD, e.g. 2026-11-05)");
         form.addView(etPatch);
 
         final EditText etApi = new EditText(act);
-        etApi.setHint("First API Level (optional, e.g. 32 or 36)");
+        etApi.setHint("First API Level (optional, e.g. 32)");
         etApi.setInputType(InputType.TYPE_CLASS_NUMBER);
         form.addView(etApi);
 
@@ -297,12 +308,13 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
         runAsync(() -> {
             Context c = getContext();
             if (c == null) return;
+            final String nativeStatus = SusLabsStore.getNativeEngineStatus(c);
             final boolean kbOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_KEYBOX_ENABLED, true);
             final String kbSummary = SusLabsStore.getKeyboxSummary(c);
             final boolean pifOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_ENABLED, true);
             final boolean vendOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_VENDING, false);
             final boolean vendSdkOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_VENDING_SDK, false);
-            final boolean provOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_PROVIDER, SusLabsStore.getDefaultPifProvider(c));
+            final boolean provOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_PROVIDER, false);
             final String pifSummary = SusLabsStore.getPifSummary(c);
             final String recSummary = SusLabsStore.getRecommendedModeLabel(c);
             runUi(() -> {
@@ -313,6 +325,7 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
                 if (swPifVendingSdk != null) swPifVendingSdk.setChecked(vendSdkOn);
                 if (swPifProvider != null) swPifProvider.setChecked(provOn);
                 suppressListeners = false;
+                if (nativeStatusPref != null) nativeStatusPref.setSummary(nativeStatus);
                 if (autoModePref != null) autoModePref.setSummary(recSummary);
                 if (keyboxStatusPref != null) keyboxStatusPref.setSummary(kbSummary);
                 if (pifProfilePref != null) pifProfilePref.setSummary(pifSummary);

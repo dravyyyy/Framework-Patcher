@@ -58,14 +58,23 @@ public final class SusLabsStore {
         "com.android.vending"
     };
 
-    // Verified Pixel Canary PIF Presets (ZP11.261016.008 / 16754936 / 2026-11-05):
-    // Top 3 (bluejay, felix, tangorpro) are confirmed to pass <A13 + Wallet without RKP keybox!
+    // Verified Pixel PIF Presets (Native C++ + Java Spoof):
     // { Model, Device, Product, Fingerprint, SecurityPatch, FirstApiLevel, LabelNote }
     public static final String[][] PIXEL_PIF_PRESETS = {
         {
             "Pixel 6a", "bluejay", "bluejay_beta",
             "google/bluejay_beta/bluejay:CANARY/ZP11.261016.008/16754936:user/release-keys",
             "2026-11-05", "32", "Recommended • Non-RKP • API 32"
+        },
+        {
+            "Pixel 11", "cubs", "cubs_beta",
+            "google/cubs_beta/cubs:17/DP11.261109.008.A1/17161117:user/release-keys",
+            "2026-11-05", "32", "QPR3 Beta 5.1 • Strong w/ Keybox"
+        },
+        {
+            "Pixel 11 Pro Fold", "yogi", "yogi_beta",
+            "google/yogi_beta/yogi:17/DP11.261109.008.A1/17161117:user/release-keys",
+            "2026-11-05", "32", "QPR3 Beta 5.1 • Strong w/ Keybox"
         },
         {
             "Pixel Fold", "felix", "felix_beta",
@@ -80,57 +89,57 @@ public final class SusLabsStore {
         {
             "Pixel 7a", "lynx", "lynx_beta",
             "google/lynx_beta/lynx:CANARY/ZP11.261016.008/16754936:user/release-keys",
-            "2026-11-05", "33", "Canary ZP11 • A13+ Strong • API 33"
+            "2026-11-05", "33", "Canary ZP11 • API 33"
         },
         {
             "Pixel 7 Pro", "cheetah", "cheetah_beta",
             "google/cheetah_beta/cheetah:CANARY/ZP11.261016.008/16754936:user/release-keys",
-            "2026-11-05", "33", "Canary ZP11 • A13+ Strong • API 33"
+            "2026-11-05", "33", "Canary ZP11 • API 33"
         },
         {
             "Pixel 7", "panther", "panther_beta",
             "google/panther_beta/panther:CANARY/ZP11.261016.008/16754936:user/release-keys",
-            "2026-11-05", "33", "Canary ZP11 • A13+ Strong • API 33"
+            "2026-11-05", "33", "Canary ZP11 • API 33"
         },
         {
             "Pixel 8 Pro", "husky", "husky_beta",
             "google/husky_beta/husky:CANARY/ZP11.261016.008/16754936:user/release-keys",
-            "2026-11-05", "34", "Canary ZP11 • A13+ Strong • API 34"
+            "2026-11-05", "34", "Canary ZP11 • API 34"
         },
         {
             "Pixel 8", "shiba", "shiba_beta",
             "google/shiba_beta/shiba:CANARY/ZP11.261016.008/16754936:user/release-keys",
-            "2026-11-05", "34", "Canary ZP11 • A13+ Strong • API 34"
+            "2026-11-05", "34", "Canary ZP11 • API 34"
         },
         {
             "Pixel 8a", "akita", "akita_beta",
             "google/akita_beta/akita:CANARY/ZP11.261016.008/16754936:user/release-keys",
-            "2026-11-05", "34", "Canary ZP11 • A13+ Strong • API 34"
+            "2026-11-05", "34", "Canary ZP11 • API 34"
         },
         {
             "Pixel 9 Pro XL", "komodo", "komodo_beta",
             "google/komodo_beta/komodo:CANARY/ZP11.261016.008/16754936:user/release-keys",
-            "2026-11-05", "34", "Canary ZP11 • A13+ Strong • API 34"
+            "2026-11-05", "34", "Canary ZP11 • API 34"
         },
         {
             "Pixel 9 Pro", "caiman", "caiman_beta",
             "google/caiman_beta/caiman:CANARY/ZP11.261016.008/16754936:user/release-keys",
-            "2026-11-05", "34", "Canary ZP11 • A13+ Strong • API 34"
+            "2026-11-05", "34", "Canary ZP11 • API 34"
         },
         {
             "Pixel 9", "tokay", "tokay_beta",
             "google/tokay_beta/tokay:CANARY/ZP11.261016.008/16754936:user/release-keys",
-            "2026-11-05", "34", "Canary ZP11 • A13+ Strong • API 34"
+            "2026-11-05", "34", "Canary ZP11 • API 34"
         },
         {
             "Pixel 9a", "tegu", "tegu_beta",
             "google/tegu_beta/tegu:CANARY/ZP11.261016.008/16754936:user/release-keys",
-            "2026-11-05", "35", "Canary ZP11 • A13+ Strong • API 35"
+            "2026-11-05", "35", "Canary ZP11 • API 35"
         },
         {
             "Pixel 10 Pro XL", "mustang", "mustang_beta",
             "google/mustang_beta/mustang:CANARY/ZP11.261016.008/16754936:user/release-keys",
-            "2026-11-05", "36", "Canary ZP11 • Needs RKP Keybox • API 36"
+            "2026-11-05", "36", "Canary ZP11 • Needs RKP Keybox"
         }
     };
 
@@ -595,6 +604,7 @@ public final class SusLabsStore {
             String bestBuildId = "";
             String bestInc = "";
             String bestPatch = "";
+            long bestScore = -1L;
 
             for (int i = 0; i < builds.length(); i++) {
                 JSONObject b = builds.optJSONObject(i);
@@ -611,17 +621,19 @@ public final class SusLabsStore {
                     }
                 }
                 if (!bid.isEmpty() && !inc.isEmpty()) {
-                    // Check if buildId is numeric incremental and releaseCandidateName is ZP11...
                     if (bid.matches("\\d+") && b.optString("releaseCandidateName", "").isEmpty()) {
                         String idStr = b.optString("id", "");
                         Matcher mId = Pattern.compile("([A-Z]{2}\\d{2}\\.\\d{6}\\.\\d{3}(?:\\.[A-Z0-9]+)?)").matcher(idStr.toUpperCase(Locale.ROOT));
                         if (mId.find()) bid = mId.group(1);
                     }
                     if (!bid.matches("\\d+")) {
-                        bestBuildId = bid;
-                        bestInc = inc;
-                        bestPatch = derivePatchFromBuildId(bid);
-                        break;
+                        long score = computeBuildRecencyScore(bid, inc);
+                        if (score >= bestScore) {
+                            bestScore = score;
+                            bestBuildId = bid;
+                            bestInc = inc;
+                            bestPatch = derivePatchFromBuildId(bid);
+                        }
                     }
                 }
             }
@@ -655,6 +667,24 @@ public final class SusLabsStore {
         }
     }
 
+    private static long computeBuildRecencyScore(String buildId, String inc) {
+        long datePart = 0L;
+        long incPart = 0L;
+        try {
+            Matcher m = Pattern.compile("\\.(\\d{6})\\.").matcher(buildId);
+            if (m.find()) {
+                datePart = Long.parseLong(m.group(1));
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            String digits = inc.replaceAll("[^0-9]", "");
+            if (!digits.isEmpty()) incPart = Long.parseLong(digits);
+        } catch (Throwable ignored) {
+        }
+        return datePart * 1000000000L + incPart;
+    }
+
     private static String derivePatchFromBuildId(String buildId) {
         // e.g. ZP11.261016.008 -> YY=26, MM=10 -> next month's security patch 2026-11-05
         try {
@@ -685,34 +715,64 @@ public final class SusLabsStore {
         }
     }
 
+    public static boolean isNativePropEngineInstalled() {
+        String[] paths = {
+            "/system/lib64/libnativespoof.so",
+            "/system_ext/lib64/libnativespoof.so",
+            "/system/lib/libnativespoof.so",
+            "/system_ext/lib/libnativespoof.so"
+        };
+        for (String p : paths) {
+            try {
+                File f = new File(p);
+                if (f.exists() && f.length() > 1024) return true;
+            } catch (Throwable ignored) {
+            }
+        }
+        return false;
+    }
+
+    public static String getNativeEngineStatus(Context ctx) {
+        boolean nativeOk = isNativePropEngineInstalled();
+        boolean hasKb = hasKeyboxLoaded(ctx) && getFlag(ctx, KEY_KEYBOX_ENABLED, true);
+        if (nativeOk) {
+            return "Active: libnativespoof.so (C++ PLT)  •  Keybox: " + (hasKb ? "ON" : "OFF");
+        }
+        return "Java-only (reflash v4.0 framework.jar to install libnativespoof.so)";
+    }
+
     public static boolean getDefaultPifProvider(Context ctx) {
-        return Build.VERSION.SDK_INT <= 32 && !hasKeyboxLoaded(ctx);
+        return Build.VERSION.SDK_INT <= 32 && isNativePropEngineInstalled() && !hasKeyboxLoaded(ctx);
     }
 
     public static String getRecommendedModeLabel(Context ctx) {
         int sdk = Build.VERSION.SDK_INT;
         boolean hasKb = hasKeyboxLoaded(ctx);
+        boolean nativeOk = isNativePropEngineInstalled();
         if (sdk <= 32) {
-            return hasKb
-                    ? "Android 12 (API " + sdk + ") + Keybox -> Keybox ON, PIF ON, Provider OFF"
-                    : "Android 12 (API " + sdk + ") Standalone -> PIF ON, Provider ON (passes BASIC + DEVICE)";
+            if (hasKb) {
+                return "Android 12 + Keybox -> Keybox ON, PIF ON, Provider OFF";
+            }
+            return nativeOk
+                    ? "Android 12 Native -> libnativespoof + PIF ON + Provider ON"
+                    : "Android 12 -> PIF ON, Provider OFF (flash v4.0 framework.jar for C++ props)";
         }
         return hasKb
-                ? "Android " + Build.VERSION.RELEASE + " (API " + sdk + ") + Keybox -> Keybox ON, PIF ON, Play Store SDK OFF"
-                : "Android " + Build.VERSION.RELEASE + " (API " + sdk + ") No Keybox -> Load keybox.xml for DEVICE/STRONG (or enable Play Store SDK for <A13)";
+                ? "Android " + Build.VERSION.RELEASE + " + Keybox -> Keybox ON, PIF ON, Play Store ON"
+                : "Android " + Build.VERSION.RELEASE + " -> Load unrevoked keybox.xml for DEVICE/STRONG";
     }
 
     /**
-     * Auto-applies the optimal Integrity toggle preset for Android 12 through Android 17
-     * based on the device's SDK_INT and whether a valid keybox.xml is loaded.
+     * Pure-Native one-tap preset for Android 12–17 (zero external modules).
      */
     public static String applyRecommendedIntegrityPreset(Context ctx) {
         int sdk = Build.VERSION.SDK_INT;
         boolean hasKb = hasKeyboxLoaded(ctx);
+        boolean nativeOk = isNativePropEngineInstalled();
         setFlag(ctx, KEY_PIF_ENABLED, true);
         if (sdk <= 32) {
             setFlag(ctx, KEY_KEYBOX_ENABLED, hasKb);
-            setFlag(ctx, KEY_PIF_PROVIDER, !hasKb);
+            setFlag(ctx, KEY_PIF_PROVIDER, !hasKb && nativeOk);
             setFlag(ctx, KEY_PIF_VENDING, false);
             setFlag(ctx, KEY_PIF_VENDING_SDK, false);
         } else {
@@ -723,7 +783,7 @@ public final class SusLabsStore {
         }
         restartGmsAndVending(ctx);
         return "Applied Android " + Build.VERSION.RELEASE
-                + (hasKb ? " (Keybox mode)" : (sdk <= 32 ? " (Standalone PIF)" : " (Legacy <A13 mode)"))
+                + (hasKb ? " Native Keybox mode" : (nativeOk && sdk <= 32 ? " Native PIF + Provider mode" : " Native PIF mode"))
                 + " & restarted Play Services";
     }
 
