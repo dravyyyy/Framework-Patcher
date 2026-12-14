@@ -51,6 +51,7 @@ SETTINGS_SECURE_DESC = "Landroid/provider/Settings$Secure;"
 PPU_DESC = "Lcom/internal/PixelPropsUtils;"
 RHU_DESC = "Lcom/internal/RootHideUtils;"
 PIU_DESC = "Lcom/internal/PlayIntegrityUtils;"
+KB_DESC = "Lcom/internal/KeyboxEngine;"
 KS2_SPI_DESC = "Landroid/security/keystore2/AndroidKeyStoreSpi;"
 KS1_SPI_DESC = "Landroid/security/keystore/AndroidKeyStoreSpi;"
 
@@ -1537,11 +1538,13 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
 
 
 def build_play_integrity_smali() -> str:
-    """Lightweight pure-Java/Smali Play Integrity engine (zero native .so).
+    """Pure-Java/Smali Play Integrity v2.0 + KeyboxEngine bridge (zero native .so).
 
-    - Runs ONLY in com.google.android.gms.unstable (DroidGuard) and optionally com.android.vending.
-    - Reads standard pif.json directly from Settings.Global ('suslabs_pif_json') — zero root / SELinux issues.
-    - Optional DroidGuard KeyStore fallback hook ('suslabs_pif_provider', default OFF for Tricky Store compatibility).
+    - Runs in com.google.android.gms.unstable (DroidGuard) and optionally com.android.vending.
+    - Reads pif.json from Settings.Global ('suslabs_pif_json') — zero root / SELinux issues.
+    - Optional Play Store SDK_INT=32 spoof ('suslabs_pif_vending_sdk', default OFF).
+    - Delegates AndroidKeyStoreSpi.engineGetCertificateChain() return values to KeyboxEngine
+      (when keybox.xml is loaded) or DroidGuard software fallback (when 'suslabs_pif_provider'=1).
     """
     return """.class public Lcom/internal/PlayIntegrityUtils;
 .super Ljava/lang/Object;
@@ -1616,6 +1619,22 @@ def build_play_integrity_smali() -> str:
     return-void
 .end method
 
+.method private static applyVersionStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
+    .locals 2
+
+    const-string v0, ""
+    invoke-virtual {p0, p1, v0}, Lorg/json/JSONObject;->optString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
+    if-eqz v0, :cond_ret
+    invoke-virtual {v0}, Ljava/lang/String;->length()I
+    move-result v1
+    if-lez v1, :cond_ret
+    invoke-static {p2, v0}, Lcom/internal/PlayIntegrityUtils;->setVersionField(Ljava/lang/String;Ljava/lang/Object;)V
+
+    :cond_ret
+    return-void
+.end method
+
 .method public static init(Landroid/content/Context;)V
     .locals 5
 
@@ -1658,6 +1677,18 @@ def build_play_integrity_smali() -> str:
     if-eqz v2, :cond_done
 
     if-nez v4, :cond_chk_provider
+    const-string v2, "suslabs_pif_vending_sdk"
+    const/4 v3, 0x0
+    invoke-static {v1, v2, v3}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
+    move-result v2
+    if-eqz v2, :cond_chk_vending_fp
+    const-string v2, "SDK_INT"
+    const/16 v3, 0x20
+    invoke-static {v3}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
+    move-result-object v3
+    invoke-static {v2, v3}, Lcom/internal/PlayIntegrityUtils;->setVersionField(Ljava/lang/String;Ljava/lang/Object;)V
+
+    :cond_chk_vending_fp
     const-string v2, "suslabs_pif_vending"
     const/4 v3, 0x0
     invoke-static {v1, v2, v3}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
@@ -1715,16 +1746,14 @@ def build_play_integrity_smali() -> str:
     invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyJsonStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
 
     const-string v1, "SECURITY_PATCH"
-    const-string v2, ""
-    invoke-virtual {v0, v1, v2}, Lorg/json/JSONObject;->optString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
-    move-result-object v2
-    if-eqz v2, :cond_chk_sdk
-    invoke-virtual {v2}, Ljava/lang/String;->length()I
-    move-result v3
-    if-lez v3, :cond_chk_sdk
-    invoke-static {v1, v2}, Lcom/internal/PlayIntegrityUtils;->setVersionField(Ljava/lang/String;Ljava/lang/Object;)V
+    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyVersionStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
 
-    :cond_chk_sdk
+    const-string v1, "RELEASE"
+    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyVersionStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
+
+    const-string v1, "INCREMENTAL"
+    invoke-static {v0, v1, v1}, Lcom/internal/PlayIntegrityUtils;->applyVersionStr(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;)V
+
     const-string v1, "DEVICE_INITIAL_SDK_INT"
     const/4 v2, 0x0
     invoke-virtual {v0, v1, v2}, Lorg/json/JSONObject;->optInt(Ljava/lang/String;I)I
@@ -1748,23 +1777,35 @@ def build_play_integrity_smali() -> str:
     return-void
 .end method
 
-.method public static onGetCertificateChain()V
+.method public static onGetCertificateChain([Ljava/security/cert/Certificate;)[Ljava/security/cert/Certificate;
     .locals 5
 
+    if-eqz p0, :cond_ret_orig
+
+    :try_start_kb
+    invoke-static {p0}, Lcom/internal/KeyboxEngine;->hackCertificateChain([Ljava/security/cert/Certificate;)[Ljava/security/cert/Certificate;
+    move-result-object v0
+    if-eqz v0, :cond_chk_fallback
+    if-eq v0, p0, :cond_chk_fallback
+    return-object v0
+    :try_end_kb
+    .catch Ljava/lang/Throwable; {:try_start_kb .. :try_end_kb} :cond_chk_fallback
+
+    :cond_chk_fallback
     sget-boolean v0, Lcom/internal/PlayIntegrityUtils;->sSpoofProvider:Z
-    if-eqz v0, :cond_ok
+    if-eqz v0, :cond_ret_orig
 
     invoke-static {}, Ljava/lang/Thread;->currentThread()Ljava/lang/Thread;
     move-result-object v0
     invoke-virtual {v0}, Ljava/lang/Thread;->getStackTrace()[Ljava/lang/StackTraceElement;
     move-result-object v0
-    if-eqz v0, :cond_ok
+    if-eqz v0, :cond_ret_orig
 
     array-length v1, v0
     const/4 v2, 0x0
 
     :cond_loop
-    if-ge v2, v1, :cond_ok
+    if-ge v2, v1, :cond_ret_orig
     aget-object v3, v0, v2
     if-eqz v3, :cond_next
     invoke-virtual {v3}, Ljava/lang/StackTraceElement;->getClassName()Ljava/lang/String;
@@ -1785,8 +1826,8 @@ def build_play_integrity_smali() -> str:
     invoke-direct {v0, v1}, Ljava/lang/UnsupportedOperationException;-><init>(Ljava/lang/String;)V
     throw v0
 
-    :cond_ok
-    return-void
+    :cond_ret_orig
+    return-object p0
 .end method
 """
 
@@ -2111,14 +2152,11 @@ def hook_instrumentation_smali(text: str, include_ppu: bool = True, include_root
 
 
 def hook_keystore_smali(text: str) -> tuple[str, bool]:
-    ks_hook = "    invoke-static {}, Lcom/internal/PlayIntegrityUtils;->onGetCertificateChain()V"
-    return insert_at_method_top(
+    return insert_before_return_object(
         text,
         "engineGetCertificateChain(Ljava/lang/String;)[Ljava/security/cert/Certificate;",
-        ks_hook,
-        "Lcom/internal/PlayIntegrityUtils;->onGetCertificateChain()V",
-        min_locals=0,
-        param_regs=2,
+        "Lcom/internal/PlayIntegrityUtils;->onGetCertificateChain([Ljava/security/cert/Certificate;)[Ljava/security/cert/Certificate;",
+        "Lcom/internal/PlayIntegrityUtils;->onGetCertificateChain([Ljava/security/cert/Certificate;)[Ljava/security/cert/Certificate;",
     )
 
 
@@ -2426,7 +2464,7 @@ def dex_sort_key(name: str) -> int:
     return int(m.group(1)) if m else 9999
 
 
-def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tuple[bytes, dict]:
+def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int, extra_dex_bytes: bytes | None = None) -> tuple[bytes, dict]:
     ok, msg = ensure_tools()
     if not ok:
         raise RuntimeError(msg)
@@ -2473,6 +2511,7 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
         existing_ppu_dex = next((n for n in dex_names if PPU_DESC in dex_meta[n][1]), None)
         existing_rhu_dex = next((n for n in dex_names if RHU_DESC in dex_meta[n][1]), None)
         existing_piu_dex = next((n for n in dex_names if PIU_DESC in dex_meta[n][1]), None)
+        existing_kb_dex = next((n for n in dex_names if KB_DESC in dex_meta[n][1]), None)
 
         if not inst_dex:
             raise RuntimeError("Landroid/app/Instrumentation; not found in framework.jar.")
@@ -2496,7 +2535,7 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                 dexes_to_patch.add(s_secure_dex)
             if ks2_spi_dex:
                 dexes_to_patch.add(ks2_spi_dex)
-            elif ks1_spi_dex:
+            if ks1_spi_dex:
                 dexes_to_patch.add(ks1_spi_dex)
 
         # If a previously injected helper sits inside a multi-class DEX, patch it in-place to avoid duplicates
@@ -2605,7 +2644,7 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                     if ok_ks:
                         ks_smali.write_text(patched_text, encoding="utf-8")
                         l_rh_dbg += 1
-            elif include_root_hide and (not ks2_spi_dex) and ks1_spi_dex and dex_name == ks1_spi_dex:
+            if include_root_hide and ks1_spi_dex and dex_name == ks1_spi_dex:
                 ks_smali = smali_out / "android" / "security" / "keystore" / "AndroidKeyStoreSpi.smali"
                 if ks_smali.exists():
                     patched_text, ok_ks = hook_keystore_smali(ks_smali.read_text(encoding="utf-8"))
@@ -2718,6 +2757,23 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
                 assemble_smali_dir(rhu_dir, out_dex, compile_api)
                 entry_map[rhu_target_dex] = out_dex.read_bytes()
 
+        # Merge compiled KeyboxEngine DEX if provided
+        keybox_dex_name = ""
+        if include_root_hide and extra_dex_bytes and len(extra_dex_bytes) >= 112 and extra_dex_bytes[:4] == b"dex\n":
+            can_reuse_kb = bool(
+                existing_kb_dex
+                and existing_kb_dex not in dexes_to_patch
+                and all(c.startswith("Lcom/internal/KeyboxEngine") for c in dex_meta[existing_kb_dex][1])
+            )
+            if can_reuse_kb:
+                keybox_dex_name = existing_kb_dex
+                entry_map[keybox_dex_name] = extra_dex_bytes
+            else:
+                keybox_dex_name = f"classes{next_idx}.dex"
+                next_idx += 1
+                entry_map[keybox_dex_name] = extra_dex_bytes
+                added_dexes.append(keybox_dex_name)
+
         # Preserve original entry order + append any new classesN.dex
         final_entries: list[tuple[str, bytes]] = []
         seen = set()
@@ -2750,6 +2806,7 @@ def inject_framework_jar(jar_bytes: bytes, kit: str, requested_api: int) -> tupl
             "rh_debug_hooks": rh_debug_hooks_applied,
             "aligned_entries": aligned_cnt,
             "dex_api": compile_api,
+            "keybox_dex": keybox_dex_name,
         }
         return aligned_bytes, meta
 
@@ -4371,7 +4428,9 @@ class CorePatchHandler(BaseHTTPRequestHandler):
         try:
             raw_jar = self.rfile.read(content_len)
             print(f"[inject] Received framework.jar ({len(raw_jar)/(1024*1024):.2f} MB), kit={kit}, api={api_level}", flush=True)
-            patched_jar, meta = inject_framework_jar(raw_jar, kit=kit, requested_api=api_level)
+            kb_dex_path = TOOLS_DIR / "keybox_classes.dex"
+            kb_dex_bytes = kb_dex_path.read_bytes() if kb_dex_path.exists() else None
+            patched_jar, meta = inject_framework_jar(raw_jar, kit=kit, requested_api=api_level, extra_dex_bytes=kb_dex_bytes)
             print(f"[inject] Success -> {meta}", flush=True)
 
             self.send_response(200)
@@ -4437,9 +4496,11 @@ def main():
         parser.add_argument("output_jar", help="Path to write patched framework.jar")
         parser.add_argument("--kit", default="gphotos_120fps", choices=list(VALID_KITS))
         parser.add_argument("--api", type=int, default=37)
+        parser.add_argument("--extra-dex", default="", help="Optional compiled keybox_classes.dex to merge")
         args = parser.parse_args()
         raw = Path(args.input_jar).read_bytes()
-        patched, meta = inject_framework_jar(raw, kit=args.kit, requested_api=args.api)
+        extra_bytes = Path(args.extra_dex).read_bytes() if (args.extra_dex and Path(args.extra_dex).exists()) else None
+        patched, meta = inject_framework_jar(raw, kit=args.kit, requested_api=args.api, extra_dex_bytes=extra_bytes)
         Path(args.output_jar).parent.mkdir(parents=True, exist_ok=True)
         Path(args.output_jar).write_bytes(patched)
         print("INJECTION_RESULT:", json.dumps(meta, indent=2), flush=True)

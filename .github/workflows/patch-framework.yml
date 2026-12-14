@@ -70,7 +70,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .suslabs-cache
-          key: suslabs-frag-dex-${{ hashFiles('suslabs-settings/src/**', 'suslabs-settings/stubs/**') }}
+          key: suslabs-frag-dex-${{ hashFiles('suslabs-settings/src/**', 'suslabs-settings/stubs/**', 'suslabs-framework/src/**') }}
 
       - name: Resolve execution mode & Android version label
         id: ctx
@@ -290,7 +290,22 @@ jobs:
             python3 server.py --patch-miui-services work/input_archive.bin work/out/miui-services.jar --api "$API_LEVEL"
             echo "out_file=work/out/miui-services.jar" >> "$GITHUB_OUTPUT"
           else
-            python3 server.py --inject work/input_archive.bin work/out/framework.jar --kit "$KIT" --api "$API_LEVEL"
+            SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+            ANDROID_JAR=$(ls -v "$SDK_ROOT"/platforms/android-*/android.jar | tail -n 1)
+            BUILD_TOOLS=$(ls -dv "$SDK_ROOT"/build-tools/* | tail -n 1)
+            EXTRA_DEX_ARG=""
+            if [ -f suslabs-framework/src/com/internal/KeyboxEngine.java ]; then
+              if [ ! -s .suslabs-cache/keybox_classes.dex ]; then
+                mkdir -p work/kb_classes work/kb_dex
+                javac --release 11 -cp "$ANDROID_JAR" -d work/kb_classes suslabs-framework/src/com/internal/KeyboxEngine.java
+                "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --output work/kb_dex work/kb_classes/com/internal/*.class
+                cp work/kb_dex/classes.dex .suslabs-cache/keybox_classes.dex
+              else
+                echo "Reusing cached keybox_classes.dex"
+              fi
+              EXTRA_DEX_ARG="--extra-dex .suslabs-cache/keybox_classes.dex"
+            fi
+            python3 server.py --inject work/input_archive.bin work/out/framework.jar --kit "$KIT" --api "$API_LEVEL" $EXTRA_DEX_ARG
             echo "out_file=work/out/framework.jar" >> "$GITHUB_OUTPUT"
           fi
           ls -lh work/out/
@@ -451,8 +466,20 @@ jobs:
           esac
 
           if [ -n "$FW_URL" ]; then
+            EXTRA_DEX_ARG=""
+            if [ -f suslabs-framework/src/com/internal/KeyboxEngine.java ]; then
+              if [ ! -s .suslabs-cache/keybox_classes.dex ]; then
+                mkdir -p work/kb_classes work/kb_dex
+                javac --release 11 -cp "$ANDROID_JAR" -d work/kb_classes suslabs-framework/src/com/internal/KeyboxEngine.java
+                "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --output work/kb_dex work/kb_classes/com/internal/*.class
+                cp work/kb_dex/classes.dex .suslabs-cache/keybox_classes.dex
+              else
+                echo "Reusing cached keybox_classes.dex"
+              fi
+              EXTRA_DEX_ARG="--extra-dex .suslabs-cache/keybox_classes.dex"
+            fi
             curl -fL --retry 3 "$(normalize_url "$FW_URL")" -o work/framework.jar
-            python3 server.py --inject work/framework.jar work/batch_out/rom_files/framework.jar --kit "$EFFECTIVE_FW_KIT" --api "$API_LVL"
+            python3 server.py --inject work/framework.jar work/batch_out/rom_files/framework.jar --kit "$EFFECTIVE_FW_KIT" --api "$API_LVL" $EXTRA_DEX_ARG
             cp work/batch_out/rom_files/framework.jar work/mod/system/framework/framework.jar
           fi
 

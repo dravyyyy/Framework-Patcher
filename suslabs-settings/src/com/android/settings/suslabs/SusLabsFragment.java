@@ -47,7 +47,7 @@ public class SusLabsFragment extends BaseSusLabsFragment {
 
         addSubPage(ctx, catMods,
                 "Integrity",
-                "Pure-Java PIF spoof, KeyStore fallback & pif.json profile",
+                "Keybox attestation, Pixel device PIF list & custom PIF",
                 "com.android.settings.suslabs.SusLabsIntegrityFragment");
         addSubPage(ctx, catMods,
                 "Root Hiding",
