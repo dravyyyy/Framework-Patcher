@@ -1,5 +1,5 @@
 /*
- * Sus Labs v4.0.1 — Pure Native C11 Property Spoofer (libsuslabs_prop.so)
+ * Sus Labs v4.0.2 — Pure Native C11 Property Spoofer (libsuslabs_prop.so)
  * Zero external dependencies (links only libc + libdl). 4KB & 16KB page-size safe.
  * Loaded only inside com.google.android.gms.unstable / com.android.vending by KeyboxEngine.
  * Hooks __system_property_read_callback, __system_property_get, dlopen, android_dlopen_ext, dlsym

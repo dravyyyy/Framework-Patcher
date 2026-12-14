@@ -738,11 +738,11 @@ public final class SusLabsStore {
         if (nativeOk) {
             return "Active: libsuslabs_prop.so (C++ PLT)  •  Keybox: " + (hasKb ? "ON" : "OFF");
         }
-        return "Java-only (reflash v4.0.1 framework.jar to install libsuslabs_prop.so)";
+        return "Java-only (reflash v4.0.2 framework.jar to install libsuslabs_prop.so)";
     }
 
     public static boolean getDefaultPifProvider(Context ctx) {
-        return Build.VERSION.SDK_INT <= 32 && isNativePropEngineInstalled() && !hasKeyboxLoaded(ctx);
+        return false;
     }
 
     public static String getRecommendedModeLabel(Context ctx) {
@@ -755,7 +755,7 @@ public final class SusLabsStore {
             }
             return nativeOk
                     ? "Android 12 Native -> libsuslabs_prop + PIF ON + Provider ON"
-                    : "Android 12 -> PIF ON, Provider OFF (flash v4.0.1 framework.jar for C++ props)";
+                    : "Android 12 -> PIF ON, Provider OFF (flash v4.0.2 framework.jar for C++ props)";
         }
         return hasKb
                 ? "Android " + Build.VERSION.RELEASE + " + Keybox -> Keybox ON, PIF ON, Play Store ON"
@@ -772,8 +772,8 @@ public final class SusLabsStore {
         setFlag(ctx, KEY_PIF_ENABLED, true);
         if (sdk <= 32) {
             setFlag(ctx, KEY_KEYBOX_ENABLED, hasKb);
-            setFlag(ctx, KEY_PIF_PROVIDER, !hasKb && nativeOk);
-            setFlag(ctx, KEY_PIF_VENDING, false);
+            setFlag(ctx, KEY_PIF_PROVIDER, false);
+            setFlag(ctx, KEY_PIF_VENDING, true);
             setFlag(ctx, KEY_PIF_VENDING_SDK, false);
         } else {
             setFlag(ctx, KEY_KEYBOX_ENABLED, hasKb);

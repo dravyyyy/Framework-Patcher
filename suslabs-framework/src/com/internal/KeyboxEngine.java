@@ -313,7 +313,6 @@ public final class KeyboxEngine {
             String brand = obj.optString("BRAND", "").trim();
             String product = obj.optString("PRODUCT", "").trim();
             String device = obj.optString("DEVICE", "").trim();
-            String release = obj.optString("RELEASE", "").trim();
             String id = obj.optString("ID", "").trim();
             String inc = obj.optString("INCREMENTAL", "").trim();
             String type = obj.optString("TYPE", "").trim();
@@ -332,7 +331,6 @@ public final class KeyboxEngine {
                         if (device.isEmpty()) device = left[2];
                     }
                     String[] mid = colon[1].split("/");
-                    if (mid.length >= 1 && release.isEmpty()) release = mid[0];
                     if (mid.length >= 2 && id.isEmpty()) id = mid[1];
                     if (mid.length >= 3 && inc.isEmpty()) inc = mid[2];
                     String[] right = colon[2].split("/");
@@ -349,96 +347,53 @@ public final class KeyboxEngine {
 
             int firstApi = obj.optInt("DEVICE_INITIAL_SDK_INT", 0);
             if (firstApi <= 0) firstApi = obj.optInt("FIRST_API_LEVEL", 0);
+            if (REAL_SDK_INT <= 32 && firstApi > 32) {
+                firstApi = 32;
+            }
 
-            // 1. Spoof android.os.Build static final fields (A12-A17 universal)
+            // 1. Spoof android.os.Build static final fields (PIFork-safe: never overwrite BOARD/HARDWARE)
             if (!mfr.isEmpty()) setBuildString("MANUFACTURER", mfr);
             if (!brand.isEmpty()) setBuildString("BRAND", brand);
             if (!product.isEmpty()) setBuildString("PRODUCT", product);
-            if (!device.isEmpty()) {
-                setBuildString("DEVICE", device);
-                setBuildString("BOARD", device);
-                setBuildString("HARDWARE", device);
-            }
+            if (!device.isEmpty()) setBuildString("DEVICE", device);
             if (!model.isEmpty()) setBuildString("MODEL", model);
             if (!fp.isEmpty()) setBuildString("FINGERPRINT", fp);
-            if (!id.isEmpty()) {
-                setBuildString("ID", id);
-                setBuildString("DISPLAY", id);
-            }
+            if (!id.isEmpty()) setBuildString("ID", id);
             if (!type.isEmpty()) setBuildString("TYPE", type);
             if (!tags.isEmpty()) setBuildString("TAGS", tags);
 
-            // 2. Spoof android.os.Build$VERSION static final fields
+            // 2. Spoof android.os.Build$VERSION (never overwrite RELEASE on A12 to avoid OS mismatch)
             if (!patch.isEmpty()) setVersionString("SECURITY_PATCH", patch);
-            if (!release.isEmpty()) {
-                setVersionString("RELEASE", release);
-                setVersionString("RELEASE_OR_CODENAME", release);
-            }
             if (!inc.isEmpty()) setVersionString("INCREMENTAL", inc);
             if (firstApi > 0) setVersionInt("DEVICE_INITIAL_SDK_INT", firstApi);
 
-            // 3. Populate SystemProperties spoof maps for enforced prop checks
-            HashMap<String, String> strMap = new HashMap<>(48);
+            // 3. Populate minimal PIFork-aligned SystemProperties map (no ro.hardware/ro.product.board/RELEASE)
+            HashMap<String, String> strMap = new HashMap<>(32);
             HashMap<String, Integer> intMap = new HashMap<>(8);
 
             if (!fp.isEmpty()) {
                 strMap.put("ro.build.fingerprint", fp);
-                strMap.put("ro.system.build.fingerprint", fp);
-                strMap.put("ro.system_ext.build.fingerprint", fp);
-                strMap.put("ro.vendor.build.fingerprint", fp);
-                strMap.put("ro.product.build.fingerprint", fp);
-                strMap.put("ro.odm.build.fingerprint", fp);
-                strMap.put("ro.bootimage.build.fingerprint", fp);
             }
             if (!model.isEmpty()) {
                 strMap.put("ro.product.model", model);
-                strMap.put("ro.product.system.model", model);
-                strMap.put("ro.product.vendor.model", model);
-                strMap.put("ro.product.product.model", model);
-                strMap.put("ro.product.odm.model", model);
             }
             if (!mfr.isEmpty()) {
                 strMap.put("ro.product.manufacturer", mfr);
-                strMap.put("ro.product.system.manufacturer", mfr);
-                strMap.put("ro.product.vendor.manufacturer", mfr);
-                strMap.put("ro.product.product.manufacturer", mfr);
             }
             if (!brand.isEmpty()) {
                 strMap.put("ro.product.brand", brand);
-                strMap.put("ro.product.system.brand", brand);
-                strMap.put("ro.product.vendor.brand", brand);
-                strMap.put("ro.product.product.brand", brand);
             }
             if (!product.isEmpty()) {
                 strMap.put("ro.product.name", product);
-                strMap.put("ro.product.system.name", product);
-                strMap.put("ro.product.vendor.name", product);
-                strMap.put("ro.product.product.name", product);
-                strMap.put("ro.build.product", device.isEmpty() ? product : device);
             }
             if (!device.isEmpty()) {
                 strMap.put("ro.product.device", device);
-                strMap.put("ro.product.system.device", device);
-                strMap.put("ro.product.vendor.device", device);
-                strMap.put("ro.product.product.device", device);
-                strMap.put("ro.product.board", device);
-                strMap.put("ro.hardware", device);
             }
             if (!id.isEmpty()) {
                 strMap.put("ro.build.id", id);
-                strMap.put("ro.system.build.id", id);
-                strMap.put("ro.vendor.build.id", id);
-                strMap.put("ro.build.display.id", id);
             }
             if (!inc.isEmpty()) {
                 strMap.put("ro.build.version.incremental", inc);
-                strMap.put("ro.system.build.version.incremental", inc);
-                strMap.put("ro.vendor.build.version.incremental", inc);
-            }
-            if (!release.isEmpty()) {
-                strMap.put("ro.build.version.release", release);
-                strMap.put("ro.build.version.release_or_codename", release);
-                strMap.put("ro.vendor.build.version.release", release);
             }
             if (!patch.isEmpty()) {
                 strMap.put("ro.build.version.security_patch", patch);
@@ -446,13 +401,9 @@ public final class KeyboxEngine {
             }
             if (!type.isEmpty()) {
                 strMap.put("ro.build.type", type);
-                strMap.put("ro.system.build.type", type);
-                strMap.put("ro.vendor.build.type", type);
             }
             if (!tags.isEmpty()) {
                 strMap.put("ro.build.tags", tags);
-                strMap.put("ro.system.build.tags", tags);
-                strMap.put("ro.vendor.build.tags", tags);
             }
             if (firstApi > 0) {
                 String apiStr = String.valueOf(firstApi);
@@ -466,18 +417,67 @@ public final class KeyboxEngine {
                 intMap.put("ro.vendor.api_level", firstApi);
             }
 
-            // 4. Add verified-boot clean props & push entire map into native C++ libsuslabs_prop.so
-            strMap.put("ro.boot.verifiedbootstate", "green");
-            strMap.put("ro.boot.flash.locked", "1");
-            strMap.put("ro.boot.vbmeta.device_state", "locked");
-            strMap.put("ro.boot.veritymode", "enforcing");
-            strMap.put("ro.debuggable", "0");
-            strMap.put("ro.secure", "1");
-
             sPifStrProps = strMap;
             sPifIntProps = intMap;
-            pushPropsToNative(strMap);
+
+            // 4. Push minimal native C++ props ONLY inside DroidGuard (com.google.android.gms.unstable)
+            String procName = "";
+            try {
+                String pn = Application.getProcessName();
+                if (pn != null) procName = pn;
+            } catch (Throwable ignored) {
+            }
+            if ("com.google.android.gms.unstable".equals(procName)) {
+                HashMap<String, String> nativeMap = new HashMap<>(16);
+                if (!patch.isEmpty()) {
+                    nativeMap.put("ro.build.version.security_patch", patch);
+                    nativeMap.put("ro.vendor.build.security_patch", patch);
+                }
+                if (firstApi > 0) {
+                    String apiStr = String.valueOf(firstApi);
+                    nativeMap.put("ro.product.first_api_level", apiStr);
+                    nativeMap.put("ro.board.first_api_level", apiStr);
+                    nativeMap.put("ro.board.api_level", apiStr);
+                    nativeMap.put("ro.vendor.api_level", apiStr);
+                }
+                if (!fp.isEmpty()) nativeMap.put("ro.build.fingerprint", fp);
+                if (!model.isEmpty()) nativeMap.put("ro.product.model", model);
+                if (!device.isEmpty()) nativeMap.put("ro.product.device", device);
+                if (!product.isEmpty()) nativeMap.put("ro.product.name", product);
+                if (!brand.isEmpty()) nativeMap.put("ro.product.brand", brand);
+                if (!mfr.isEmpty()) nativeMap.put("ro.product.manufacturer", mfr);
+                if (!id.isEmpty()) nativeMap.put("ro.build.id", id);
+                if (!inc.isEmpty()) nativeMap.put("ro.build.version.incremental", inc);
+                if (!type.isEmpty()) nativeMap.put("ro.build.type", type);
+                if (!tags.isEmpty()) nativeMap.put("ro.build.tags", tags);
+
+                // Only spoof ro.boot.*=green/locked natively when keybox attestation is active,
+                // so hardware attestation (unlocked when kb=0) never contradicts native boot props.
+                if (isKeyboxActiveNow()) {
+                    nativeMap.put("ro.boot.verifiedbootstate", "green");
+                    nativeMap.put("ro.boot.flash.locked", "1");
+                    nativeMap.put("ro.boot.vbmeta.device_state", "locked");
+                    nativeMap.put("ro.boot.veritymode", "enforcing");
+                    nativeMap.put("ro.debuggable", "0");
+                    nativeMap.put("ro.secure", "1");
+                }
+                pushPropsToNative(nativeMap);
+            }
             return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isKeyboxActiveNow() {
+        try {
+            Application app = getCurrentApplication();
+            if (app == null) return false;
+            ContentResolver cr = app.getContentResolver();
+            if (cr == null) return false;
+            if (Settings.Global.getInt(cr, SETTING_KEYBOX_ENABLED, 1) == 0) return false;
+            String raw = Settings.Global.getString(cr, SETTING_KEYBOX_XML);
+            return raw != null && raw.trim().length() >= 32;
         } catch (Throwable ignored) {
             return false;
         }
@@ -578,7 +578,7 @@ public final class KeyboxEngine {
             }
 
             String pifPatch = extractPifSecurityPatch(cr);
-            byte[] patchedKeyDesc = patchKeyDescription(origAttestExt, pifPatch);
+            byte[] patchedKeyDesc = patchKeyDescription(origAttestExt, pifPatch, kb);
             if (patchedKeyDesc == null) {
                 return chain;
             }
@@ -810,7 +810,44 @@ public final class KeyboxEngine {
         }
     }
 
-    private static byte[] patchKeyDescription(byte[] extValueDer, String securityPatch) {
+    private static boolean isStrongBoxChain(KeyboxEntry kb) {
+        if (kb == null || kb.chain == null) return false;
+        for (X509Certificate cert : kb.chain) {
+            if (cert == null) continue;
+            try {
+                String subj = cert.getSubjectX500Principal() != null ? cert.getSubjectX500Principal().getName() : "";
+                String iss = cert.getIssuerX500Principal() != null ? cert.getIssuerX500Principal().getName() : "";
+                if (subj.contains("StrongBox") || iss.contains("StrongBox")) {
+                    return true;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return false;
+    }
+
+    private static byte[] forceLockedRootOfTrust(byte[] rotOuter, int attestVer) {
+        try {
+            List<DerNode> seq = parseDerElements(rotOuter);
+            if (seq.isEmpty()) return null;
+            List<DerNode> fields = parseDerElements(seq.get(0).content);
+            if (fields.size() < 3) return null;
+            byte[] vbKey = fields.get(0).content;
+            if (vbKey == null || vbKey.length != 32) return null;
+            if (attestVer <= 2 || fields.size() < 4) {
+                return derSeq(derOctet(vbKey), derBool(true), derEnum(0));
+            }
+            byte[] vbHash = fields.get(3).content;
+            if (vbHash == null || vbHash.length != 32) {
+                vbHash = resolveVerifiedBootHash();
+            }
+            return derSeq(derOctet(vbKey), derBool(true), derEnum(0), derOctet(vbHash));
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static byte[] patchKeyDescription(byte[] extValueDer, String securityPatch, KeyboxEntry kb) {
         try {
             List<DerNode> extWrap = parseDerElements(extValueDer);
             if (extWrap.isEmpty()) return null;
@@ -821,7 +858,65 @@ public final class KeyboxEngine {
             List<DerNode> kdFields = parseDerElements(kdOuter.get(0).content);
             if (kdFields.size() < 8) return null;
 
-            int attestVer = parseDerIntValue(kdFields.get(0).content, 100);
+            // Check if kb.chain[0] is an RKP ATTEST_KEY (contains its own 1.3.6.1.4.1.11129.2.1.17 extension).
+            // When present, inherit its version, SecurityLevel (StrongBox=2 / TEE=1), RootOfTrust, osVersion
+            // and patch levels so the forged leaf matches the donor StrongBox/TEE ATTEST_KEY exactly.
+            boolean strongBox = isStrongBoxChain(kb);
+            byte[] outAttestVerRaw = kdFields.get(0).raw;
+            byte[] outKmVerRaw = kdFields.get(2).raw;
+            int outAttestVer = parseDerIntValue(kdFields.get(0).content, 100);
+            int outSecLevel = strongBox ? 2 : 1;
+            int outKmSecLevel = strongBox ? 2 : 1;
+
+            byte[] parentRotRaw = null;
+            byte[] parentOsVerRaw = null;
+            byte[] parentOsPatchRaw = null;
+            byte[] parentVendorPatchRaw = null;
+            byte[] parentBootPatchRaw = null;
+
+            if (kb != null && kb.chain != null && kb.chain.length > 0 && kb.chain[0] != null) {
+                byte[] parentExt = kb.chain[0].getExtensionValue(ATTESTATION_OID);
+                if (parentExt != null && parentExt.length >= 8) {
+                    try {
+                        List<DerNode> pWrap = parseDerElements(parentExt);
+                        if (!pWrap.isEmpty()) {
+                            List<DerNode> pOuter = parseDerElements(pWrap.get(0).content);
+                            if (!pOuter.isEmpty()) {
+                                List<DerNode> pFields = parseDerElements(pOuter.get(0).content);
+                                if (pFields.size() >= 8) {
+                                    outAttestVerRaw = pFields.get(0).raw;
+                                    outAttestVer = parseDerIntValue(pFields.get(0).content, outAttestVer);
+                                    int pAttSec = parseDerIntValue(pFields.get(1).content, outSecLevel);
+                                    outKmVerRaw = pFields.get(2).raw;
+                                    int pKmSec = parseDerIntValue(pFields.get(3).content, outKmSecLevel);
+                                    if (pAttSec >= 1 && pAttSec <= 2) outSecLevel = pAttSec;
+                                    if (pKmSec >= 1 && pKmSec <= 2) outKmSecLevel = pKmSec;
+
+                                    List<DerNode> pTeeNodes = parseDerElements(pFields.get(7).content);
+                                    for (DerNode pn : pTeeNodes) {
+                                        if (pn.tagClass != 2) continue;
+                                        if (pn.tagNum == 704) {
+                                            byte[] cleanRot = forceLockedRootOfTrust(pn.content, outAttestVer);
+                                            if (cleanRot != null) {
+                                                parentRotRaw = derCtxExplicit(704, cleanRot);
+                                            }
+                                        } else if (pn.tagNum == 705) {
+                                            parentOsVerRaw = pn.raw;
+                                        } else if (pn.tagNum == 706) {
+                                            parentOsPatchRaw = pn.raw;
+                                        } else if (pn.tagNum == 718) {
+                                            parentVendorPatchRaw = pn.raw;
+                                        } else if (pn.tagNum == 719) {
+                                            parentBootPatchRaw = pn.raw;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
 
             TreeMap<Integer, byte[]> teeMap = new TreeMap<>();
             List<DerNode> teeNodes = parseDerElements(kdFields.get(7).content);
@@ -835,30 +930,46 @@ public final class KeyboxEngine {
                 }
             }
 
-            byte[] vbKey = (existingVbKey != null) ? existingVbKey : sha256("suslabs_vbkey_" + Build.FINGERPRINT);
-            byte[] patchedRot;
-            if (attestVer <= 2) {
-                // Legacy Keymaster 3 RootOfTrust (3 fields, no verifiedBootHash)
-                patchedRot = derSeq(derOctet(vbKey), derBool(true), derEnum(0));
+            if (parentRotRaw != null) {
+                teeMap.put(704, parentRotRaw);
             } else {
-                // Keymaster 4.0 / 4.1 & KeyMint 1-4 RootOfTrust (4 fields)
-                byte[] vbHash = resolveVerifiedBootHash();
-                patchedRot = derSeq(derOctet(vbKey), derBool(true), derEnum(0), derOctet(vbHash));
-            }
-            teeMap.put(704, derCtxExplicit(704, patchedRot));
-
-            int osVer = resolveRealOsVersionInt();
-            if (osVer > 0) {
-                teeMap.put(705, derCtxExplicit(705, derInt(osVer)));
-            }
-            int[] patchLevels = parsePatchLevels(securityPatch);
-            if (patchLevels != null) {
-                teeMap.put(706, derCtxExplicit(706, derInt(patchLevels[0])));
-                // Set vendorPatchLevel (718) & bootPatchLevel (719) on KM4.1+/KeyMint or A13+
-                if (attestVer >= 4 || REAL_SDK_INT >= 33 || teeMap.containsKey(718) || teeMap.containsKey(719)) {
-                    teeMap.put(718, derCtxExplicit(718, derInt(patchLevels[1])));
-                    teeMap.put(719, derCtxExplicit(719, derInt(patchLevels[1])));
+                byte[] vbKey = (existingVbKey != null) ? existingVbKey : sha256("suslabs_vbkey_" + Build.FINGERPRINT);
+                byte[] patchedRot;
+                if (outAttestVer <= 2) {
+                    patchedRot = derSeq(derOctet(vbKey), derBool(true), derEnum(0));
+                } else {
+                    byte[] vbHash = resolveVerifiedBootHash();
+                    patchedRot = derSeq(derOctet(vbKey), derBool(true), derEnum(0), derOctet(vbHash));
                 }
+                teeMap.put(704, derCtxExplicit(704, patchedRot));
+            }
+
+            if (parentOsVerRaw != null) {
+                teeMap.put(705, parentOsVerRaw);
+            } else {
+                int osVer = resolveRealOsVersionInt();
+                if (osVer > 0) {
+                    teeMap.put(705, derCtxExplicit(705, derInt(osVer)));
+                }
+            }
+
+            int[] patchLevels = parsePatchLevels(securityPatch);
+            if (parentOsPatchRaw != null) {
+                teeMap.put(706, parentOsPatchRaw);
+            } else if (patchLevels != null) {
+                teeMap.put(706, derCtxExplicit(706, derInt(patchLevels[0])));
+            }
+
+            if (parentVendorPatchRaw != null) {
+                teeMap.put(718, parentVendorPatchRaw);
+            } else if (patchLevels != null && (outAttestVer >= 4 || REAL_SDK_INT >= 33 || teeMap.containsKey(718))) {
+                teeMap.put(718, derCtxExplicit(718, derInt(patchLevels[1])));
+            }
+
+            if (parentBootPatchRaw != null) {
+                teeMap.put(719, parentBootPatchRaw);
+            } else if (patchLevels != null && (outAttestVer >= 4 || REAL_SDK_INT >= 33 || teeMap.containsKey(719))) {
+                teeMap.put(719, derCtxExplicit(719, derInt(patchLevels[1])));
             }
 
             ByteArrayOutputStream teeOut = new ByteArrayOutputStream();
@@ -869,10 +980,10 @@ public final class KeyboxEngine {
             byte[] newTeeSeq = derTlv(new byte[]{0x30}, teeOut.toByteArray());
 
             return derSeq(
-                    kdFields.get(0).raw,
-                    derEnum(1),
-                    kdFields.get(2).raw,
-                    derEnum(1),
+                    outAttestVerRaw,
+                    derEnum(outSecLevel),
+                    outKmVerRaw,
+                    derEnum(outKmSecLevel),
                     kdFields.get(4).raw,
                     kdFields.get(5).raw,
                     kdFields.get(6).raw,
@@ -998,15 +1109,34 @@ public final class KeyboxEngine {
             if (serial == null || serial.signum() <= 0) {
                 serial = BigInteger.ONE;
             }
+            BigInteger parentSerial = kb.chain[0].getSerialNumber();
+            if (parentSerial != null && serial.equals(parentSerial)) {
+                serial = BigInteger.valueOf((System.currentTimeMillis() & 0x7FFFFFFFL) | 2L);
+            }
 
             byte[] issuerDer = kb.chain[0].getSubjectX500Principal().getEncoded();
             byte[] subjectDer = origLeaf.getSubjectX500Principal().getEncoded();
             byte[] spkiDer = origLeaf.getPublicKey().getEncoded();
 
+            Date parentNb = kb.chain[0].getNotBefore();
+            Date parentNa = kb.chain[0].getNotAfter();
             Date notBefore = origLeaf.getNotBefore();
             Date notAfter = origLeaf.getNotAfter();
-            if (notBefore == null) notBefore = new Date(System.currentTimeMillis() - 86400000L);
-            if (notAfter == null) notAfter = new Date(System.currentTimeMillis() + 31536000000L);
+            long nowMs = System.currentTimeMillis();
+            if (notBefore == null) notBefore = new Date(nowMs - 60000L);
+            if (parentNb != null && notBefore.before(parentNb)) {
+                notBefore = parentNb;
+            }
+            if (notAfter == null) {
+                notAfter = parentNa != null ? parentNa : new Date(nowMs + 31536000000L);
+            }
+            if (parentNa != null && notAfter.after(parentNa)) {
+                notAfter = parentNa;
+            }
+            if (notAfter.before(notBefore)) {
+                notBefore = parentNb != null ? parentNb : new Date(nowMs - 60000L);
+                notAfter = parentNa != null ? parentNa : new Date(nowMs + 86400000L);
+            }
             byte[] validity = derSeq(derTime(notBefore), derTime(notAfter));
 
             byte[] kuVal = origLeaf.getExtensionValue(KEY_USAGE_OID);
