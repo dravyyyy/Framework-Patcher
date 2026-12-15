@@ -5,6 +5,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.os.Build;
 import android.os.Process;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Base64;
 import android.util.Xml;
@@ -81,6 +82,7 @@ public final class KeyboxEngine {
     private static volatile HashMap<String, Integer> sPifIntProps = null;
     private static volatile boolean sNativeLoaded = false;
     private static volatile boolean sNativeAttempted = false;
+    private static volatile long sLastNativeRescanMs = 0L;
 
     private static native boolean nativeApplyProps(String[] keys, String[] vals);
     private static native boolean nativeRescanProps();
@@ -400,25 +402,50 @@ public final class KeyboxEngine {
             if (!inc.isEmpty()) setVersionString("INCREMENTAL", inc);
             if (firstApi > 0) setVersionInt("DEVICE_INITIAL_SDK_INT", firstApi);
 
-            // 3. Full Play Integrity SystemProperties (fingerprint, id, device, name, patch, split first_api_level)
-            HashMap<String, String> strMap = new HashMap<>(32);
+            // 3. Full Play Integrity SystemProperties (all partition fingerprints, product props, patch, split first_api_level)
+            HashMap<String, String> strMap = new HashMap<>(64);
             HashMap<String, Integer> intMap = new HashMap<>(8);
 
             if (!fp.isEmpty()) {
                 strMap.put("ro.build.fingerprint", fp);
                 strMap.put("ro.system.build.fingerprint", fp);
+                strMap.put("ro.system_ext.build.fingerprint", fp);
+                strMap.put("ro.product.build.fingerprint", fp);
                 strMap.put("ro.vendor.build.fingerprint", fp);
+                strMap.put("ro.odm.build.fingerprint", fp);
+                strMap.put("ro.bootimage.build.fingerprint", fp);
             }
             if (!id.isEmpty()) {
                 strMap.put("ro.build.id", id);
                 strMap.put("ro.system.build.id", id);
                 strMap.put("ro.vendor.build.id", id);
             }
-            if (!device.isEmpty()) strMap.put("ro.product.device", device);
-            if (!product.isEmpty()) strMap.put("ro.product.name", product);
-            if (!model.isEmpty()) strMap.put("ro.product.model", model);
-            if (!brand.isEmpty()) strMap.put("ro.product.brand", brand);
-            if (!mfr.isEmpty()) strMap.put("ro.product.manufacturer", mfr);
+            if (!device.isEmpty()) {
+                strMap.put("ro.product.device", device);
+                strMap.put("ro.product.system.device", device);
+                strMap.put("ro.product.vendor.device", device);
+                strMap.put("ro.build.product", device);
+            }
+            if (!product.isEmpty()) {
+                strMap.put("ro.product.name", product);
+                strMap.put("ro.product.system.name", product);
+                strMap.put("ro.product.vendor.name", product);
+            }
+            if (!model.isEmpty()) {
+                strMap.put("ro.product.model", model);
+                strMap.put("ro.product.system.model", model);
+                strMap.put("ro.product.vendor.model", model);
+            }
+            if (!brand.isEmpty()) {
+                strMap.put("ro.product.brand", brand);
+                strMap.put("ro.product.system.brand", brand);
+                strMap.put("ro.product.vendor.brand", brand);
+            }
+            if (!mfr.isEmpty()) {
+                strMap.put("ro.product.manufacturer", mfr);
+                strMap.put("ro.product.system.manufacturer", mfr);
+                strMap.put("ro.product.vendor.manufacturer", mfr);
+            }
             if (!release.isEmpty()) strMap.put("ro.build.version.release", release);
             if (!inc.isEmpty()) strMap.put("ro.build.version.incremental", inc);
             if (!type.isEmpty()) strMap.put("ro.build.type", type);
@@ -506,9 +533,20 @@ public final class KeyboxEngine {
         }
     }
 
+    public static void rescanNativeProps() {
+        rescanNativePropsIfLoaded(true);
+    }
+
     private static void rescanNativePropsIfLoaded() {
+        rescanNativePropsIfLoaded(true);
+    }
+
+    private static void rescanNativePropsIfLoaded(boolean force) {
         if (!sNativeLoaded) return;
         try {
+            long now = SystemClock.uptimeMillis();
+            if (!force && (now - sLastNativeRescanMs) < 500L) return;
+            sLastNativeRescanMs = now;
             nativeRescanProps();
         } catch (Throwable ignored) {
         }
@@ -557,12 +595,14 @@ public final class KeyboxEngine {
     public static String spoofPifProp(String key) {
         HashMap<String, String> map = sPifStrProps;
         if (map == null || key == null) return null;
+        rescanNativePropsIfLoaded(false);
         return map.get(key);
     }
 
     public static int spoofPifPropInt(String key) {
         HashMap<String, Integer> map = sPifIntProps;
         if (map == null || key == null) return -1;
+        rescanNativePropsIfLoaded(false);
         Integer v = map.get(key);
         return v != null ? v.intValue() : -1;
     }

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#010102">
-    <title>CorePatch Studio v1.0.3</title>
+    <title>CorePatch Studio v1.0.5</title>
     <meta name="description" content="CorePatch Studio — Browser-based Android Framework, CorePatch, DSV, Secure Flag, HyperOS CN Notification & PixelPropsUtils Smali Patcher.">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cdefs%3E%3ClinearGradient id=%27g%27 x1=%270%27 y1=%270%27 x2=%270%27 y2=%271%27%3E%3Cstop offset=%270%25%27 stop-color=%27%23FFFFFF%27/%3E%3Cstop offset=%27100%25%27 stop-color=%27%23CFCFD6%27/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27url(%23g)%27/%3E%3Cg fill=%27none%27 stroke=%27%2309090B%27 stroke-width=%272.1%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpolygon points=%2716 6 6 11 16 16 26 11 16 6%27/%3E%3Cpolyline points=%276 21 16 26 26 21%27/%3E%3Cpolyline points=%276 16 16 21 26 16%27/%3E%3C/g%3E%3C/svg%3E">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -2483,7 +2483,7 @@
             to { opacity: 1; transform: translateY(0) scale(1); }
         }
 
-        /* v1.0.3 Lightweight 120/144Hz GPU-Only Effects & HyperOS 4 Background Glow */
+        /* v1.0.5 Lightweight 120/144Hz GPU-Only Effects & HyperOS 4 Background Glow */
         .topbar {
             transition: box-shadow 0.2s ease, border-color 0.2s ease;
         }
@@ -2831,7 +2831,7 @@
                 <div class="brand-text">
                     <div class="brand-title-row">
                         <span class="brand-title">CorePatch Studio</span>
-                        <span class="version-tag">v1.0.3</span>
+                        <span class="version-tag">v1.0.5</span>
                     </div>
                 </div>
             </div>
@@ -3216,7 +3216,7 @@
         Local DEX patcher &bull; Tap a queued path to toggle <code>system/</code> and <code>system_ext/</code>
     </footer>
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';document.head.appendChild(s);"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.2/jszip.min.js" onerror="window.__jszipFallbackPromise=new Promise(function(res){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jszip@3.10.2/dist/jszip.min.js';s.onload=function(){res(true);};s.onerror=function(){res(false);};document.head.appendChild(s);});"></script>
     <script>
         // Complete 256-entry Dalvik opcode width table (in 16-bit code units)
         const OPCODE_WIDTHS = [
@@ -3744,7 +3744,7 @@
                 id: 'suslabs_settings',
                 title: 'Sus Labs',
                 badge: 'Universal',
-                sub: 'v1.0.3 Pure Native — Settings.apk + framework.jar + stealth GOT-only libsuslabs_prop.so + KeyboxEngine (zero external modules)',
+                sub: 'v1.0.5 Pure Native — Settings.apk + framework.jar + late-ELF DroidGuard GOT libsuslabs_prop.so + KeyboxEngine',
                 targets: ['Settings.apk', 'framework.jar', 'services.jar', 'miui-services.jar'],
                 group: 'extras',
                 default: false,
@@ -4161,8 +4161,15 @@
                 runBtn.disabled = true;
                 runBtn.textContent = 'Starting...';
             }
-            setGhResult('', `Dispatching ${kit} (Android ${androidVer}) to GitHub Actions...`);
-            log(`[TARGET] framework.jar -> ${formatSmaliKitLabel(kit)} (Android ${androidVer})`);
+            const ghTargetName = kit === 'suslabs_settings'
+                ? 'Settings.apk'
+                : kit === 'suslabs_miui_services'
+                    ? 'miui-services.jar'
+                    : kit === 'suslabs_services'
+                        ? 'services.jar'
+                        : 'framework.jar';
+            setGhResult('', `Dispatching ${ghTargetName} (${kit}, Android ${androidVer}) to GitHub Actions...`);
+            log(`[TARGET] ${ghTargetName} -> ${formatSmaliKitLabel(kit)} (Android ${androidVer})`);
 
             try {
                 const res = await fetch('/api/github-workflow', {
@@ -4200,12 +4207,12 @@
                             if (!sd.found) {
                                 setGhResult('', `Waiting for GitHub runner to start (${elapsed}s)...`, `<a class="direct-jar-chip" href="${escapeHtml(runUrl)}" target="_blank" rel="noopener">Open Actions</a>${stopBtnHtml}`);
                             } else if (sd.status !== 'completed') {
-                                setGhResult('', `GitHub runner: ${sd.status.replace('_', ' ')} (${elapsed}s)...`, `<a class="direct-jar-chip" href="${escapeHtml(runUrl)}" target="_blank" rel="noopener">View Live Run</a>${stopBtnHtml}`);
+                                setGhResult('', `GitHub runner: ${String(sd.status || 'running').replace(/_/g, ' ')} (${elapsed}s)...`, `<a class="direct-jar-chip" href="${escapeHtml(runUrl)}" target="_blank" rel="noopener">View Live Run</a>${stopBtnHtml}`);
                             } else {
                                 stopGithubPolling(true);
                                 if (sd.conclusion === 'success' && sd.artifact) {
                                     const sz = formatBytes(sd.artifact.size_in_bytes);
-                                    log(`[PATCH] framework.jar -> ${formatSmaliKitLabel(kit)} (${sd.artifact.name})`);
+                                    log(`[PATCH] ${ghTargetName} -> ${formatSmaliKitLabel(kit)} (${sd.artifact.name})`);
                                     showToast('GitHub Actions build finished', 'ok');
                                     setGhResult(
                                         'ok',
@@ -4214,11 +4221,11 @@
                                         `<a class="direct-jar-chip" href="${escapeHtml(runUrl)}" target="_blank" rel="noopener">View Run</a>`
                                     );
                                 } else if (sd.conclusion === 'success') {
-                                    log(`[PATCH] framework.jar -> ${formatSmaliKitLabel(kit)}`);
+                                    log(`[PATCH] ${ghTargetName} -> ${formatSmaliKitLabel(kit)}`);
                                     showToast('Workflow completed', 'ok');
                                     setGhResult('ok', 'Workflow succeeded! Open the run to download your artifact.', `<a class="direct-jar-chip" href="${escapeHtml(runUrl)}" target="_blank" rel="noopener">Open Run</a>`);
                                 } else {
-                                    log(`[ERROR] framework.jar -> ${formatSmaliKitLabel(kit)} (${sd.conclusion || 'failed'})`);
+                                    log(`[ERROR] ${ghTargetName} -> ${formatSmaliKitLabel(kit)} (${sd.conclusion || 'failed'})`);
                                     showToast(`Workflow ${sd.conclusion || 'failed'}`, 'err');
                                     setGhResult('err', `Workflow ended with status: ${sd.conclusion || 'failed'}.`, `<a class="direct-jar-chip" href="${escapeHtml(runUrl)}" target="_blank" rel="noopener">Inspect Logs</a>`);
                                 }
@@ -4227,7 +4234,7 @@
                         }
                     } catch (_) {}
 
-                    if (polls >= 65) {
+                    if (polls >= 90) {
                         stopGithubPolling(true);
                         setGhResult('', 'Still running on GitHub — check the Actions tab directly.', `<a class="direct-jar-chip" href="${escapeHtml(actionsUrl)}" target="_blank" rel="noopener">Open Actions</a>`);
                         return;
@@ -4237,7 +4244,7 @@
 
                 ghPollTimeout = setTimeout(pollNext, 3500);
             } catch (err) {
-                log(`[ERROR] framework.jar -> ${err.message}`);
+                log(`[ERROR] ${ghTargetName} -> ${err.message}`);
                 setGhResult('err', err.message);
                 showToast('GitHub Actions dispatch failed', 'err');
                 stopGithubPolling(true);
@@ -6180,18 +6187,31 @@
             `).join('');
         }
 
+        function clearDownloadOutput() {
+            revokeAllDownloadUrls();
+            const dlContainer = document.getElementById('download-container');
+            if (dlContainer) dlContainer.style.display = 'none';
+            const step03 = document.getElementById('step-badge-03');
+            if (step03) step03.classList.remove('step-done');
+            hideProgress();
+        }
+
         function removeFile(idx) {
             if (isBuilding) return;
             loadedFiles.splice(idx, 1);
+            if (loadedFiles.length === 0) clearDownloadOutput();
             renderQueue();
         }
 
         function clearAllFiles() {
             if (isBuilding) return;
             loadedFiles = [];
+            clearDownloadOutput();
             renderQueue();
             showToast('File queue cleared');
         }
+
+        window.addEventListener('beforeunload', revokeAllDownloadUrls);
 
         function toggleTargetPath(idx) {
             if (isBuilding) return;
@@ -6248,8 +6268,10 @@
             { inputId: 'cloud-url-settings',      btnId: 'url-fetch-settings',      name: 'Settings.apk' }
         ];
 
+        let isFetchingCloud = false;
+
         async function importCloudUrl(singleTargetName = '') {
-            if (isBuilding) return;
+            if (isBuilding || isFetchingCloud) return;
             const importBtn = document.getElementById('cloud-import-btn');
             const targetSlots = singleTargetName
                 ? CLOUD_URL_SLOTS.filter(s => s.name === singleTargetName)
@@ -6282,6 +6304,7 @@
             let okCount = 0;
             let failCount = 0;
             let lastOkName = '';
+            isFetchingCloud = true;
 
             try {
                 for (let i = 0; i < pending.length; i++) {
@@ -6307,7 +6330,14 @@
                     const url = normalizeCloudUrl(item.raw);
 
                     try {
-                        const res = await fetch(url);
+                        const ctrl = new AbortController();
+                        const fetchTimer = setTimeout(() => ctrl.abort(), 90000);
+                        let res;
+                        try {
+                            res = await fetch(url, { signal: ctrl.signal });
+                        } finally {
+                            clearTimeout(fetchTimer);
+                        }
                         if (!res.ok) throw new Error(`HTTP ${res.status}`);
                         const buf = await (await res.blob()).arrayBuffer();
                         const head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
@@ -6338,7 +6368,8 @@
                             failCount++;
                         }
                     } catch (e) {
-                        log(`[ERROR] ${item.name} -> Fetch failed (${e.message})`);
+                        const reason = (e && e.name === 'AbortError') ? 'Timed out (90s)' : (e && e.message ? e.message : 'Network/CORS error');
+                        log(`[ERROR] ${item.name} -> Fetch failed (${reason})`);
                         failCount++;
                     } finally {
                         if (item.btn) item.btn.textContent = 'Fetch';
@@ -6354,6 +6385,7 @@
                     showToast('Fetch failed — check console', 'err');
                 }
             } finally {
+                isFetchingCloud = false;
                 if (importBtn) {
                     importBtn.disabled = false;
                     importBtn.textContent = 'Fetch All Links';
@@ -7491,6 +7523,9 @@
 
         async function buildSingleModule() {
             if (loadedFiles.length === 0 || isBuilding) return;
+            if (typeof JSZip === 'undefined' && window.__jszipFallbackPromise) {
+                await window.__jszipFallbackPromise;
+            }
             if (typeof JSZip === 'undefined') {
                 log('ERROR: JSZip library did not load. Check internet connection and reload.');
                 showToast('JSZip library unavailable — reload page', 'err');
@@ -7537,7 +7572,7 @@
                 const safeAuthorSlug = modAuthor.replace(/[^a-zA-Z0-9_-]/g, '_') || 'susdraven';
 
                 const reportLines = [
-                    `Framework-Patcher Build Report (v1.0.3)`,
+                    `Framework-Patcher Build Report (v1.0.5)`,
                     `Author: ${modAuthor}`,
                     `Target Android: Android ${selectedAndroidVer}`,
                     `Timestamp: ${new Date().toISOString()}`,
@@ -8250,15 +8285,15 @@ persist.sys.smartpower.fz.enable=false
                 moduleZip.file('module.prop',
 `id=dsv_corepatch_module
 name=${modName}
-version=v1.0.3
-versionCode=103
+version=v1.0.5
+versionCode=105
 author=${modAuthor}
 description=4-Byte ZipAligned CorePatch, DSV, Secure Flag${wantRootHiding ? ', Smali Root Hiding' : ''} & HyperOS CN Notification Fix (Android ${selectedAndroidVer}, Bootloop Guard) by ${modAuthor}
 `);
 
                 moduleZip.file('customize.sh',
 `ui_print "*************************************************"
-ui_print "   Framework-Patcher v1.0.3 FinalFix by ${modAuthor}"
+ui_print "   Framework-Patcher v1.0.5 DroidGuardHookFix by ${modAuthor}"
 ui_print "   Target Android: Android ${selectedAndroidVer} (ZipAligned 4)"
 ui_print "   Total Patched Targets: ${totalPatchedItems}"
 ui_print "   Bootloop Auto-Disable Guard: ENABLED"

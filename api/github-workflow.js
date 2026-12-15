@@ -8,6 +8,21 @@ const GH_UPLOADS = 'https://uploads.github.com';
 const RELEASE_TAG = 'smali-staging-v1';
 const STALE_ASSET_MS = 45 * 60 * 1000; // 45 minutes
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = 25000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      throw new Error(`Upstream request timed out after ${Math.round(timeoutMs / 1000)}s`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function ghHeaders(token, extra = {}) {
   return {
     'Authorization': `Bearer ${token}`,
@@ -85,12 +100,12 @@ async function readBinaryBody(req) {
 
 async function getOrCreateStagingRelease(cfg) {
   const relUrl = `${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/tags/${encodeURIComponent(RELEASE_TAG)}`;
-  const r = await fetch(relUrl, { headers: ghHeaders(cfg.token) });
+  const r = await fetchWithTimeout(relUrl, { headers: ghHeaders(cfg.token) });
   if (r.ok) {
     return await r.json();
   }
   if (r.status === 404) {
-    const createRes = await fetch(`${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases`, {
+    const createRes = await fetchWithTimeout(`${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases`, {
       method: 'POST',
       headers: ghHeaders(cfg.token, { 'Content-Type': 'application/json' }),
       body: JSON.stringify({
@@ -117,7 +132,7 @@ async function listAllReleaseAssets(cfg, releaseId) {
   const all = [];
   for (let page = 1; page <= 10; page++) {
     const url = `${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/${releaseId}/assets?per_page=100&page=${page}`;
-    const r = await fetch(url, { headers: ghHeaders(cfg.token) });
+    const r = await fetchWithTimeout(url, { headers: ghHeaders(cfg.token) });
     if (!r.ok) {
       const txt = await r.text();
       throw new Error(`Release assets list failed (${r.status}): ${txt.slice(0, 200)}`);
@@ -131,7 +146,7 @@ async function listAllReleaseAssets(cfg, releaseId) {
 }
 
 async function deleteAssetById(cfg, assetId) {
-  await fetch(`${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/assets/${assetId}`, {
+  await fetchWithTimeout(`${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/assets/${assetId}`, {
     method: 'DELETE',
     headers: ghHeaders(cfg.token)
   }).catch(() => {});
@@ -161,7 +176,7 @@ async function pruneStaleStagingAssets(cfg, assets) {
 
 async function uploadBufferToReleaseAsset(cfg, releaseId, assetName, buf, contentType = 'application/octet-stream') {
   const uploadBase = `${GH_UPLOADS}/repos/${cfg.owner}/${cfg.repo}/releases/${releaseId}/assets?name=${encodeURIComponent(assetName)}`;
-  const upRes = await fetch(uploadBase, {
+  const upRes = await fetchWithTimeout(uploadBase, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${cfg.token}`,
@@ -182,7 +197,7 @@ async function uploadBufferToReleaseAsset(cfg, releaseId, assetName, buf, conten
 
 // Fetch release asset safely without leaking Authorization header across cross-domain redirect
 async function fetchReleaseAssetBytes(cfg, assetId) {
-  const metaRes = await fetch(
+  const metaRes = await fetchWithTimeout(
     `${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/assets/${assetId}`,
     {
       headers: {
@@ -200,7 +215,7 @@ async function fetchReleaseAssetBytes(cfg, assetId) {
     if (!loc) {
       throw new Error(`Release asset redirect (${metaRes.status}) missing Location header.`);
     }
-    const dlRes = await fetch(loc, {
+    const dlRes = await fetchWithTimeout(loc, {
       headers: { 'User-Agent': 'Framework-Patcher-Vercel' },
       redirect: 'follow'
     });
@@ -244,7 +259,7 @@ module.exports = async (req, res) => {
 
       // 1. Health check: confirm token & workflow file exist
       if (action === 'health') {
-        const r = await fetch(
+        const r = await fetchWithTimeout(
           `${GH_API}/repos/${cfg.owner}/${cfg.repo}/actions/workflows/${encodeURIComponent(cfg.workflow)}`,
           { headers: ghHeaders(cfg.token) }
         );
@@ -274,7 +289,7 @@ module.exports = async (req, res) => {
       if (action === 'status') {
         const prevRunId = Number((req.query && req.query.prev_run_id) || 0);
         const since = Number((req.query && req.query.since) || 0);
-        const r = await fetch(
+        const r = await fetchWithTimeout(
           `${GH_API}/repos/${cfg.owner}/${cfg.repo}/actions/workflows/${encodeURIComponent(cfg.workflow)}/runs?event=workflow_dispatch&per_page=10`,
           { headers: ghHeaders(cfg.token) }
         );
@@ -306,7 +321,7 @@ module.exports = async (req, res) => {
         let artifact = null;
         if (run.status === 'completed' && run.conclusion === 'success') {
           try {
-            const relRes = await fetch(
+            const relRes = await fetchWithTimeout(
               `${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/tags/run-${run.id}`,
               { headers: ghHeaders(cfg.token) }
             );
@@ -326,7 +341,7 @@ module.exports = async (req, res) => {
           } catch (_) {}
 
           if (!artifact) {
-            const ar = await fetch(
+            const ar = await fetchWithTimeout(
               `${GH_API}/repos/${cfg.owner}/${cfg.repo}/actions/runs/${run.id}/artifacts`,
               { headers: ghHeaders(cfg.token) }
             );
@@ -363,7 +378,7 @@ module.exports = async (req, res) => {
         if (!artifactId) {
           return res.status(400).json({ ok: false, error: 'Missing artifact_id' });
         }
-        const r = await fetch(
+        const r = await fetchWithTimeout(
           `${GH_API}/repos/${cfg.owner}/${cfg.repo}/actions/artifacts/${artifactId}/zip`,
           { headers: ghHeaders(cfg.token), redirect: 'manual' }
         );
@@ -536,7 +551,7 @@ module.exports = async (req, res) => {
 
       let prevRunId = 0;
       try {
-        const lr = await fetch(
+        const lr = await fetchWithTimeout(
           `${GH_API}/repos/${cfg.owner}/${cfg.repo}/actions/workflows/${encodeURIComponent(cfg.workflow)}/runs?event=workflow_dispatch&per_page=1`,
           { headers: ghHeaders(cfg.token) }
         );
@@ -548,7 +563,7 @@ module.exports = async (req, res) => {
         }
       } catch (_) {}
 
-      const ghRes = await fetch(
+      const ghRes = await fetchWithTimeout(
         `${GH_API}/repos/${cfg.owner}/${cfg.repo}/actions/workflows/${encodeURIComponent(cfg.workflow)}/dispatches`,
         {
           method: 'POST',
