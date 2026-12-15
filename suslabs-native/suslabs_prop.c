@@ -1,12 +1,13 @@
 /*
- * Sus Labs v1.0.2 — Namespace-Safe Pure-C11 Property Spoofer (libsuslabs_prop.so)
+ * Sus Labs v1.0.3 — Stealth Pure-GOT Property Spoofer (libsuslabs_prop.so)
  * Zero external dependencies (libc + libdl only). 4KB & 16KB page-size safe.
- * - Never hooks dlopen/android_dlopen_ext/dlsym (preserves GMS linker namespace).
- * - Prefers ARM64 inline trampoline on __system_property_read_callback &
- *   __system_property_get in libc.so so future dlopen'd DroidGuard libraries are
- *   automatically intercepted.
- * - Automatically falls back to safe GOT/PLT hooking of property getters only
- *   (including libandroid_runtime.so) if SELinux denies libc execmod.
+ * - ZERO anonymous rwxp mmap pages and ZERO libc.so .text inline patching
+ *   (avoids DroidGuard /proc/self/maps rwxp and libc integrity checks).
+ * - ZERO dlopen / android_dlopen_ext / dlsym hooks (preserves linker namespaces).
+ * - Pure GOT/PLT hooking of __system_property_read_callback and
+ *   __system_property_get only, immediately restoring RELRO PROT_READ.
+ * - Exports nativeRescanProps() so late-loaded ELFs (e.g. DroidGuard the.apk)
+ *   can be safely GOT-hooked on demand without intercepting dlopen.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -64,8 +65,7 @@ static pthread_mutex_t g_prop_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_hook_lock = PTHREAD_MUTEX_INITIALIZER;
 static PropEntry g_props[MAX_PROPS];
 static int g_prop_count = 0;
-static int g_inline_installed = 0;
-static int g_got_installed = 0;
+static int g_originals_ready = 0;
 
 typedef void (*prop_cb_t)(void *cookie, const char *name, const char *value, uint32_t serial);
 typedef void (*orig_read_cb_t)(const prop_info *pi, prop_cb_t callback, void *cookie);
@@ -152,124 +152,6 @@ static int query_page_prot(uintptr_t addr) {
     return prot;
 }
 
-#if defined(__aarch64__)
-static inline int64_t sign_ext(uint64_t val, int bits) {
-    uint64_t m = 1ULL << (bits - 1);
-    return (int64_t)((val ^ m) - m);
-}
-
-static void emit_u32(uint32_t **p, uint32_t v) {
-    **p = v;
-    (*p)++;
-}
-
-static void emit_u64(uint32_t **p, uint64_t v) {
-    emit_u32(p, (uint32_t)(v & 0xFFFFFFFFULL));
-    emit_u32(p, (uint32_t)(v >> 32));
-}
-
-static void emit_abs_jump(uint32_t **p, uint32_t scratch_reg, uint64_t target) {
-    emit_u32(p, 0x58000040U | (scratch_reg & 31U));        /* LDR Xr, #8 */
-    emit_u32(p, 0xD61F0000U | ((scratch_reg & 31U) << 5)); /* BR Xr */
-    emit_u64(p, target);
-}
-
-static int relocate_arm64_insn(uint32_t insn, uint64_t orig_pc, int is_last, uint32_t **out) {
-    /* Bail out if function ends before 16-byte patch window (RET / BR) */
-    if (!is_last &&
-        ((insn & 0xFFFFFC1FU) == 0xD65F0000U ||
-         (insn & 0xFFFFFC1FU) == 0xD61F0000U)) {
-        return 0;
-    }
-    /* ADRP Xd, imm */
-    if ((insn & 0x9F000000U) == 0x90000000U) {
-        uint32_t rd = insn & 31U;
-        uint64_t imm = (((insn >> 5) & 0x7FFFFU) << 2) | ((insn >> 29) & 3U);
-        uint64_t target = (orig_pc & ~0xFFFULL) + (uint64_t)(sign_ext(imm, 21) << 12);
-        emit_u32(out, 0x58000040U | rd); /* LDR Xd, #8 */
-        emit_u32(out, 0x14000003U);      /* B +12 (skip 8-byte literal) */
-        emit_u64(out, target);
-        return 1;
-    }
-    /* ADR Xd, imm */
-    if ((insn & 0x9F000000U) == 0x10000000U) {
-        uint32_t rd = insn & 31U;
-        uint64_t imm = (((insn >> 5) & 0x7FFFFU) << 2) | ((insn >> 29) & 3U);
-        uint64_t target = orig_pc + (uint64_t)sign_ext(imm, 21);
-        emit_u32(out, 0x58000040U | rd); /* LDR Xd, #8 */
-        emit_u32(out, 0x14000003U);      /* B +12 */
-        emit_u64(out, target);
-        return 1;
-    }
-    /* B imm26 */
-    if ((insn & 0xFC000000U) == 0x14000000U) {
-        uint64_t target = orig_pc + (uint64_t)(sign_ext(insn & 0x3FFFFFFU, 26) << 2);
-        emit_abs_jump(out, 17, target);
-        return 1;
-    }
-    /* BL imm26 */
-    if ((insn & 0xFC000000U) == 0x94000000U) {
-        uint64_t target = orig_pc + (uint64_t)(sign_ext(insn & 0x3FFFFFFU, 26) << 2);
-        emit_u32(out, 0x100000BEU); /* ADR X30, #20 (return right after .quad) */
-        emit_abs_jump(out, 17, target);
-        return 1;
-    }
-    /* B.cond / CBZ / CBNZ / TBZ / TBNZ / LDR literal -> bail to safe GOT fallback */
-    if ((insn & 0xFF000010U) == 0x54000000U ||
-        (insn & 0x7E000000U) == 0x34000000U ||
-        (insn & 0x7E000000U) == 0x36000000U ||
-        (insn & 0x3B000000U) == 0x18000000U) {
-        return 0;
-    }
-    emit_u32(out, insn);
-    return 1;
-}
-
-static int install_arm64_inline_hook(void *target_fn, void *hook_fn, void **trampoline_out) {
-    if (!target_fn || !hook_fn || !trampoline_out) return 0;
-    long page_sz = sysconf(_SC_PAGESIZE);
-    if (page_sz <= 0) page_sz = 4096;
-
-    const uint32_t *src = (const uint32_t *)target_fn;
-    /* Preserve leading BTI landing pad if present on ARMv8.5+ libc */
-    int skip_bti = ((src[0] & 0xFFFFFF3FU) == 0xD503241FU) ? 1 : 0;
-    const uint32_t *patch_src = src + skip_bti;
-
-    uint32_t *tramp = (uint32_t *)mmap(NULL, (size_t)page_sz,
-                                       PROT_READ | PROT_WRITE | PROT_EXEC,
-                                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (tramp == MAP_FAILED) return 0;
-
-    uint32_t *cur = tramp;
-    for (int i = 0; i < 4; i++) {
-        if (!relocate_arm64_insn(patch_src[i], (uint64_t)(uintptr_t)(patch_src + i), i == 3, &cur)) {
-            munmap(tramp, (size_t)page_sz);
-            return 0;
-        }
-    }
-    emit_abs_jump(&cur, 17, (uint64_t)(uintptr_t)(patch_src + 4));
-    __builtin___clear_cache((char *)tramp, (char *)cur);
-
-    uintptr_t patch_addr = (uintptr_t)patch_src;
-    int orig_prot = query_page_prot(patch_addr);
-    if ((orig_prot & PROT_EXEC) == 0) orig_prot |= PROT_READ | PROT_EXEC;
-    uintptr_t start = patch_addr & ~(uintptr_t)(page_sz - 1);
-    uintptr_t end = (patch_addr + 16 + (uintptr_t)page_sz - 1) & ~(uintptr_t)(page_sz - 1);
-    if (mprotect((void *)start, (size_t)(end - start), orig_prot | PROT_WRITE) != 0) {
-        munmap(tramp, (size_t)page_sz);
-        return 0;
-    }
-
-    uint32_t *patch = (uint32_t *)patch_addr;
-    emit_abs_jump(&patch, 16, (uint64_t)(uintptr_t)hook_fn);
-    __builtin___clear_cache((char *)patch_addr, (char *)patch_addr + 16);
-    mprotect((void *)start, (size_t)(end - start), orig_prot);
-
-    *trampoline_out = (void *)tramp;
-    return 1;
-}
-#endif
-
 static int patch_got_slot(void **slot, void *replacement) {
     if (!slot || !replacement) return 0;
     if (*slot == replacement) return 1;
@@ -324,8 +206,9 @@ static int should_skip_elf(const char *name) {
     if (!name || name[0] == '\0') return 0;
     const char *skip[] = {
         "libsuslabs_prop", "/libc.so", "/libdl.so", "/libm.so", "/liblog.so",
-        "/linker", "[vdso]", "/libart", "/libhwui", "/libvulkan", "/libEGL",
-        "/libGLES", NULL
+        "/libc++", "/linker", "[vdso]", "/libart", "/libcrypto", "/libssl",
+        "/libbinder", "/libjavacore", "/libopenjdk", "/libhwui", "/libvulkan",
+        "/libEGL", "/libGLES", "/libui.so", "/libgui.so", NULL
     };
     if (strcmp(name, "libc.so") == 0 || strcmp(name, "libdl.so") == 0 ||
         strcmp(name, "linker64") == 0 || strcmp(name, "linker") == 0) {
@@ -405,44 +288,23 @@ static int phdr_callback(struct dl_phdr_info *info, size_t size, void *data) {
     return 0;
 }
 
-static void install_hooks_once(void) {
+static int resolve_and_scan_got(void) {
     pthread_mutex_lock(&g_hook_lock);
-    if (g_inline_installed || g_got_installed) {
-        pthread_mutex_unlock(&g_hook_lock);
-        return;
-    }
-
-    void *libc = dlopen("libc.so", RTLD_NOW | RTLD_NOLOAD);
-    if (!libc) libc = dlopen("libc.so", RTLD_NOW);
-    if (!libc) {
-        pthread_mutex_unlock(&g_hook_lock);
-        return;
-    }
-
-    void *sym_read_cb = dlsym(libc, "__system_property_read_callback");
-    void *sym_prop_get = dlsym(libc, "__system_property_get");
-
-    g_orig_read_cb = (orig_read_cb_t)sym_read_cb;
-    g_orig_prop_get = (orig_prop_get_t)sym_prop_get;
-
-#if defined(__aarch64__)
-    void *tramp_cb = NULL;
-    if (sym_read_cb && install_arm64_inline_hook(sym_read_cb, (void *)&hooked_system_property_read_callback, &tramp_cb)) {
-        g_orig_read_cb = (orig_read_cb_t)tramp_cb;
-        g_inline_installed = 1;
-        void *tramp_get = NULL;
-        if (sym_prop_get && install_arm64_inline_hook(sym_prop_get, (void *)&hooked_system_property_get, &tramp_get)) {
-            g_orig_prop_get = (orig_prop_get_t)tramp_get;
+    if (!g_originals_ready) {
+        void *libc = dlopen("libc.so", RTLD_NOW | RTLD_NOLOAD);
+        if (!libc) libc = dlopen("libc.so", RTLD_NOW);
+        if (libc) {
+            g_orig_read_cb = (orig_read_cb_t)dlsym(libc, "__system_property_read_callback");
+            g_orig_prop_get = (orig_prop_get_t)dlsym(libc, "__system_property_get");
+            g_originals_ready = (g_orig_read_cb != NULL || g_orig_prop_get != NULL);
         }
-        pthread_mutex_unlock(&g_hook_lock);
-        return;
     }
-#endif
-
-    /* Fallback: namespace-safe GOT/PLT hook on property getters only */
-    dl_iterate_phdr(phdr_callback, NULL);
-    g_got_installed = 1;
+    if (g_originals_ready) {
+        dl_iterate_phdr(phdr_callback, NULL);
+    }
+    int ok = g_originals_ready;
     pthread_mutex_unlock(&g_hook_lock);
+    return ok;
 }
 
 JNIEXPORT jboolean JNICALL
@@ -480,6 +342,12 @@ Java_com_internal_KeyboxEngine_nativeApplyProps(JNIEnv *env, jclass clazz,
     }
     pthread_mutex_unlock(&g_prop_lock);
 
-    install_hooks_once();
-    return (g_inline_installed || g_got_installed) ? JNI_TRUE : JNI_FALSE;
+    return resolve_and_scan_got() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_internal_KeyboxEngine_nativeRescanProps(JNIEnv *env, jclass clazz) {
+    (void)env;
+    (void)clazz;
+    return resolve_and_scan_got() ? JNI_TRUE : JNI_FALSE;
 }

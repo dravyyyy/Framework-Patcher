@@ -18,7 +18,7 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 /**
- * Sus Labs v1.0.2 — Clean Native Integrity Page (Android 12–17).
+ * Sus Labs v1.0.3 — Clean Native Integrity Page (Android 12–17).
  * Groups keybox & custom PIF actions into tidy dialogs and moves advanced flags to a sub-page.
  */
 public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
@@ -120,40 +120,6 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
                 "com.android.settings.suslabs.SusLabsIntegrityAdvancedFragment");
     }
 
-    private void showManageKeyboxDialog() {
-        Activity act = getActivity();
-        if (act == null) return;
-        String[] items = {
-                "Import from Downloads (/sdcard/Download/keybox.xml)",
-                "Paste custom keybox.xml",
-                "Clear loaded keybox"
-        };
-        new AlertDialog.Builder(act)
-                .setTitle("Manage keybox")
-                .setItems(items, (d, which) -> {
-                    if (which == 0) {
-                        runAsync(() -> {
-                            Context c = getContext();
-                            if (c == null) return;
-                            String msg = SusLabsStore.importKeyboxFromStorage(c);
-                            postToast(msg);
-                            refreshStates();
-                        });
-                    } else if (which == 1) {
-                        showPasteKeyboxDialog();
-                    } else if (which == 2) {
-                        runAsync(() -> {
-                            Context c = getContext();
-                            boolean ok = c != null && SusLabsStore.clearKeyboxXml(c);
-                            postToast(ok ? "Keybox cleared" : "Clear failed");
-                            refreshStates();
-                        });
-                    }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
     private void showCustomPifMenuDialog() {
         Activity act = getActivity();
         if (act == null) return;
@@ -189,38 +155,6 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
                             refreshStates();
                         });
                     }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-    private void showPasteKeyboxDialog() {
-        Activity act = getActivity();
-        if (act == null) return;
-        EditText input = new EditText(act);
-        input.setHint("<AndroidAttestation>...</AndroidAttestation>");
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        input.setMinLines(6);
-        input.setMaxLines(12);
-        input.setGravity(Gravity.TOP | Gravity.START);
-
-        LinearLayout box = new LinearLayout(act);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(56, 28, 56, 12);
-        box.addView(input);
-
-        new AlertDialog.Builder(act)
-                .setTitle("Paste keybox.xml")
-                .setView(box)
-                .setPositiveButton("Save", (d, w) -> {
-                    final String xml = input.getText().toString();
-                    runAsync(() -> {
-                        Context c = getContext();
-                        if (c == null) return;
-                        String msg = SusLabsStore.saveKeyboxXml(c, xml);
-                        postToast(msg);
-                        refreshStates();
-                    });
                 })
                 .setNegativeButton("Cancel", null)
                 .show();

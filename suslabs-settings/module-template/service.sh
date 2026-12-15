@@ -86,15 +86,15 @@ LOG="$MODDIR/bootloop_guard.log"
     sync
   fi
 
-  # Boot-safe native property spoofing (RootHide v2 — respects suslabs_roothide flag)
+  # Boot-safe native property spoofing (RootHide + Stale Security Patch guard)
   RP_BIN=""
-  for RP_CAND in /data/adb/ksu/bin/resetprop /data/adb/ap/bin/resetprop "$(command -v resetprop 2>/dev/null)"; do
+  for RP_CAND in /data/adb/ksu/bin/resetprop /data/adb/ap/bin/resetprop /data/adb/magisk/resetprop /sbin/resetprop "$(command -v resetprop 2>/dev/null)"; do
     if [ -n "$RP_CAND" ] && [ -x "$RP_CAND" ]; then
       RP_BIN="$RP_CAND"
       break
     fi
   done
-  if [ -n "$RP_BIN" ] && [ "$(settings get global suslabs_roothide 2>/dev/null)" != "0" ]; then
+  if [ -n "$RP_BIN" ] && [ "$(settings get global suslabs_roothide 2>/dev/null | tr -d '\r\n')" != "0" ]; then
     spoof_if_unsafe() {
       CUR_VAL=$(getprop "$1" 2>/dev/null)
       [ -n "$CUR_VAL" ] && [ "$CUR_VAL" != "$2" ] && "$RP_BIN" -n "$1" "$2" >/dev/null 2>&1
@@ -133,17 +133,18 @@ LOG="$MODDIR/bootloop_guard.log"
         userdebug|eng) "$RP_BIN" -n "$P_TYPE" user >/dev/null 2>&1 ;;
       esac
     done
-    # Keep stale pre-2026 ROM security patch dates fresh for Strong Integrity when PIF is enabled
-    if [ "$(settings get global suslabs_pif_enabled 2>/dev/null)" != "0" ]; then
-      PIF_SP=$(settings get global suslabs_pif_json 2>/dev/null | sed -n 's/.*"SECURITY_PATCH"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
-      [ -z "$PIF_SP" ] && PIF_SP="2026-11-05"
-      for P_SP in ro.build.version.security_patch ro.vendor.build.security_patch; do
-        CUR_SP=$(getprop "$P_SP" 2>/dev/null)
-        case "$CUR_SP" in
-          202[0-5]-*) "$RP_BIN" -n "$P_SP" "$PIF_SP" >/dev/null 2>&1 ;;
-        esac
-      done
-    fi
+  fi
+
+  # Independent boot-time stale security_patch spoof (Toybox-safe, runs whenever PIF is enabled)
+  if [ -n "$RP_BIN" ] && [ "$(settings get global suslabs_pif_enabled 2>/dev/null | tr -d '\r\n')" != "0" ]; then
+    PIF_SP=$(settings get global suslabs_pif_json 2>/dev/null | tr -d '\r\n' | sed -n 's/.*"SECURITY_PATCH"[ \t]*:[ \t]*"\([^"]*\)".*/\1/p')
+    [ -z "$PIF_SP" ] && PIF_SP="2026-11-05"
+    for P_SP in ro.build.version.security_patch ro.vendor.build.security_patch; do
+      CUR_SP=$(getprop "$P_SP" 2>/dev/null | tr -d '\r\n')
+      case "$CUR_SP" in
+        201[0-9]-*|202[0-5]-*) "$RP_BIN" -n "$P_SP" "$PIF_SP" >/dev/null 2>&1 ;;
+      esac
+    done
   fi
 
   # Automatic CN Notification Keep-Alive (Doze + AppOps + MILLET) when suslabs_cn_notif != 0

@@ -7,7 +7,7 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 /**
- * Sus Labs v1.0.2 — Advanced Integrity Spoof Flags Sub-page.
+ * Sus Labs v1.0.3 — Advanced Integrity Spoof Flags Sub-page.
  */
 public class SusLabsIntegrityAdvancedFragment extends BaseSusLabsFragment {
 
@@ -33,7 +33,7 @@ public class SusLabsIntegrityAdvancedFragment extends BaseSusLabsFragment {
         swPifProps = addGlobalFlagSwitch(ctx, catDg,
                 SusLabsStore.KEY_PIF_PROPS,
                 "Native C++ props (spoofProps)",
-                "Load namespace-safe libsuslabs_prop.so (ON for Strong)",
+                "Stealth GOT-only property hook (toggle OFF if Basic drops)",
                 true, false);
         swPifProvider = addGlobalFlagSwitch(ctx, catDg,
                 SusLabsStore.KEY_PIF_PROVIDER,

@@ -2,6 +2,7 @@ package com.internal;
 
 import android.app.Application;
 import android.content.ContentResolver;
+import android.content.Context;
 import android.os.Build;
 import android.os.Process;
 import android.provider.Settings;
@@ -82,6 +83,7 @@ public final class KeyboxEngine {
     private static volatile boolean sNativeAttempted = false;
 
     private static native boolean nativeApplyProps(String[] keys, String[] vals);
+    private static native boolean nativeRescanProps();
 
     // Cached Unsafe reflection handles (A12-A17: jdk.internal.misc.Unsafe + sun.misc.Unsafe)
     private static volatile boolean sUnsafeInitDone = false;
@@ -308,11 +310,20 @@ public final class KeyboxEngine {
     // -----------------------------------------------------------------------
 
     public static boolean applyPifJson(String rawJson) {
-        return applyPifJson(rawJson, false);
+        return applyPifJson(null, rawJson, false);
     }
 
     public static boolean applyPifJson(String rawJson, boolean spoofNativeProps) {
+        return applyPifJson(null, rawJson, spoofNativeProps);
+    }
+
+    public static boolean applyPifJson(Context ctx, String rawJson, boolean spoofNativeProps) {
         try {
+            ContentResolver cr = (ctx != null) ? ctx.getContentResolver() : null;
+            if (cr == null) {
+                Application app = getCurrentApplication();
+                if (app != null) cr = app.getContentResolver();
+            }
             String src = (rawJson != null && rawJson.trim().length() > 2) ? rawJson.trim() : DEFAULT_PIF_JSON;
             JSONObject obj = new JSONObject(src);
 
@@ -354,10 +365,14 @@ public final class KeyboxEngine {
             if (type.isEmpty()) type = "user";
             if (tags.isEmpty()) tags = "release-keys";
 
-            boolean kbActive = isKeyboxActiveNow();
+            boolean kbActive = isKeyboxActiveNow(cr);
             int firstApi = obj.optInt("DEVICE_INITIAL_SDK_INT", 0);
             if (firstApi <= 0) firstApi = obj.optInt("FIRST_API_LEVEL", 0);
-            if (!kbActive && REAL_SDK_INT > 0 && firstApi > Math.min(REAL_SDK_INT, 32)) {
+            boolean hasExplicitApiSplit = obj.has("ro.product.first_api_level")
+                    || obj.has("RO.PRODUCT.FIRST_API_LEVEL")
+                    || obj.has("ro.board.first_api_level")
+                    || obj.has("RO.BOARD.FIRST_API_LEVEL");
+            if (!kbActive && !hasExplicitApiSplit && REAL_SDK_INT > 0 && firstApi > Math.min(REAL_SDK_INT, 32)) {
                 firstApi = Math.min(REAL_SDK_INT, 32);
             }
             int productFirstApi = obj.optInt("ro.product.first_api_level",
@@ -453,7 +468,7 @@ public final class KeyboxEngine {
             } catch (Throwable ignored) {
             }
             if ("com.google.android.gms.unstable".equals(procName)
-                    && (spoofNativeProps || isNativePropsEnabled())
+                    && (spoofNativeProps || isNativePropsEnabled(cr))
                     && !strMap.isEmpty()) {
                 pushPropsToNative(strMap);
             }
@@ -463,11 +478,12 @@ public final class KeyboxEngine {
         }
     }
 
-    private static boolean isNativePropsEnabled() {
+    private static boolean isNativePropsEnabled(ContentResolver cr) {
         try {
-            Application app = getCurrentApplication();
-            if (app == null) return false;
-            ContentResolver cr = app.getContentResolver();
+            if (cr == null) {
+                Application app = getCurrentApplication();
+                if (app != null) cr = app.getContentResolver();
+            }
             if (cr == null) return false;
             return Settings.Global.getInt(cr, SETTING_PIF_PROPS, 1) != 0;
         } catch (Throwable ignored) {
@@ -475,17 +491,26 @@ public final class KeyboxEngine {
         }
     }
 
-    private static boolean isKeyboxActiveNow() {
+    private static boolean isKeyboxActiveNow(ContentResolver cr) {
         try {
-            Application app = getCurrentApplication();
-            if (app == null) return false;
-            ContentResolver cr = app.getContentResolver();
+            if (cr == null) {
+                Application app = getCurrentApplication();
+                if (app != null) cr = app.getContentResolver();
+            }
             if (cr == null) return false;
             if (Settings.Global.getInt(cr, SETTING_KEYBOX_ENABLED, 1) == 0) return false;
             String raw = Settings.Global.getString(cr, SETTING_KEYBOX_XML);
             return raw != null && raw.trim().length() >= 32;
         } catch (Throwable ignored) {
             return false;
+        }
+    }
+
+    private static void rescanNativePropsIfLoaded() {
+        if (!sNativeLoaded) return;
+        try {
+            nativeRescanProps();
+        } catch (Throwable ignored) {
         }
     }
 
@@ -549,6 +574,7 @@ public final class KeyboxEngine {
     public static Certificate[] hackCertificateChain(Certificate[] chain) {
         try {
             if (Process.myUid() < 10000) return chain;
+            rescanNativePropsIfLoaded();
             if (chain == null || chain.length == 0) return chain;
             if (!(chain[0] instanceof X509Certificate)) return chain;
 

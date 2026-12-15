@@ -1595,7 +1595,7 @@ def build_play_integrity_smali() -> str:
     - Zero overhead outside com.google.android.gms.unstable / com.android.vending (sPifActive=false).
     - Delegates Build + Build.VERSION + SystemProperties spoofing to KeyboxEngine.applyPifJson()
       using jdk.internal.misc.Unsafe (required on Android 17 where Field.set is blocked on Build).
-    - Falls back to built-in verified Pixel 6a (bluejay) Canary ZP11.261016.008 if suslabs_pif_json is empty.
+    - Falls back to built-in verified Pixel 11 (cubs) QPR3 Beta 5.1 if suslabs_pif_json is empty.
     - Delegates AndroidKeyStoreSpi.engineGetCertificateChain() return values to KeyboxEngine.
     """
     return """.class public Lcom/internal/PlayIntegrityUtils;
@@ -1699,7 +1699,7 @@ def build_play_integrity_smali() -> str:
     invoke-static {v1, v2}, Landroid/provider/Settings$Global;->getString(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;
     move-result-object v2
 
-    invoke-static {v2, v3}, Lcom/internal/KeyboxEngine;->applyPifJson(Ljava/lang/String;Z)Z
+    invoke-static {p0, v2, v3}, Lcom/internal/KeyboxEngine;->applyPifJson(Landroid/content/Context;Ljava/lang/String;Z)Z
     move-result v3
     if-eqz v3, :cond_done
     const/4 v3, 0x1

@@ -39,7 +39,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * SusLabsStore v1.0.2 — Minimal, 100% Rootless (Native uid=1000 System APIs Only).
+ * SusLabsStore v1.0.3 — Minimal, 100% Rootless (Native uid=1000 System APIs Only).
  * Powers Keybox Attestation, Pixel PIF Presets, Custom PIF, Root Hiding, Spoof & System hooks.
  */
 public final class SusLabsStore {

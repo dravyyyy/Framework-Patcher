@@ -15,7 +15,7 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 /**
- * Sus Labs v1.0.1 — Manage Keybox Sub-page.
+ * Sus Labs v1.0.3 — Manage Keybox Sub-page.
  * Displays live X.509 validity & chain details and supports browsing keybox.xml via SAF.
  */
 public class SusLabsKeyboxFragment extends BaseSusLabsFragment {
