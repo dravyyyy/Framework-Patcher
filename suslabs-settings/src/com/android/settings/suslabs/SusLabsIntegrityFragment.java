@@ -18,7 +18,7 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 /**
- * Sus Labs v1.0.1 — Clean Native Integrity Page (Android 12–17).
+ * Sus Labs v1.0.2 — Clean Native Integrity Page (Android 12–17).
  * Groups keybox & custom PIF actions into tidy dialogs and moves advanced flags to a sub-page.
  */
 public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
@@ -185,7 +185,7 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
                         runAsync(() -> {
                             Context c = getContext();
                             boolean ok = c != null && SusLabsStore.clearPifJson(c);
-                            postToast(ok ? "Reset to Pixel 6a default" : "Reset failed");
+                            postToast(ok ? "Reset to Pixel 11 default" : "Reset failed");
                             refreshStates();
                         });
                     }

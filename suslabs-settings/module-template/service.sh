@@ -133,6 +133,17 @@ LOG="$MODDIR/bootloop_guard.log"
         userdebug|eng) "$RP_BIN" -n "$P_TYPE" user >/dev/null 2>&1 ;;
       esac
     done
+    # Keep stale pre-2026 ROM security patch dates fresh for Strong Integrity when PIF is enabled
+    if [ "$(settings get global suslabs_pif_enabled 2>/dev/null)" != "0" ]; then
+      PIF_SP=$(settings get global suslabs_pif_json 2>/dev/null | sed -n 's/.*"SECURITY_PATCH"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+      [ -z "$PIF_SP" ] && PIF_SP="2026-11-05"
+      for P_SP in ro.build.version.security_patch ro.vendor.build.security_patch; do
+        CUR_SP=$(getprop "$P_SP" 2>/dev/null)
+        case "$CUR_SP" in
+          202[0-5]-*) "$RP_BIN" -n "$P_SP" "$PIF_SP" >/dev/null 2>&1 ;;
+        esac
+      done
+    fi
   fi
 
   # Automatic CN Notification Keep-Alive (Doze + AppOps + MILLET) when suslabs_cn_notif != 0

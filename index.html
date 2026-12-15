@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#010102">
-    <title>CorePatch Studio v1.0.1</title>
+    <title>CorePatch Studio v1.0.2</title>
     <meta name="description" content="CorePatch Studio — Browser-based Android Framework, CorePatch, DSV, Secure Flag, HyperOS CN Notification & PixelPropsUtils Smali Patcher.">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cdefs%3E%3ClinearGradient id=%27g%27 x1=%270%27 y1=%270%27 x2=%270%27 y2=%271%27%3E%3Cstop offset=%270%25%27 stop-color=%27%23FFFFFF%27/%3E%3Cstop offset=%27100%25%27 stop-color=%27%23CFCFD6%27/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27url(%23g)%27/%3E%3Cg fill=%27none%27 stroke=%27%2309090B%27 stroke-width=%272.1%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpolygon points=%2716 6 6 11 16 16 26 11 16 6%27/%3E%3Cpolyline points=%276 21 16 26 26 21%27/%3E%3Cpolyline points=%276 16 16 21 26 16%27/%3E%3C/g%3E%3C/svg%3E">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -2831,7 +2831,7 @@
                 <div class="brand-text">
                     <div class="brand-title-row">
                         <span class="brand-title">CorePatch Studio</span>
-                        <span class="version-tag">v1.0.1</span>
+                        <span class="version-tag">v1.0.2</span>
                     </div>
                 </div>
             </div>
@@ -7516,7 +7516,7 @@
                 const safeAuthorSlug = modAuthor.replace(/[^a-zA-Z0-9_-]/g, '_') || 'susdraven';
 
                 const reportLines = [
-                    `Framework-Patcher Build Report (v1.0.1)`,
+                    `Framework-Patcher Build Report (v1.0.2)`,
                     `Author: ${modAuthor}`,
                     `Target Android: Android ${selectedAndroidVer}`,
                     `Timestamp: ${new Date().toISOString()}`,
@@ -7892,8 +7892,13 @@ if [ -f "$FLAG" ]; then
   exit 0
 fi
 
-# Self-heal missing OverlayFS c 0 0 whiteouts (prevents SettingsProvider.odex SIGSEGV on odexed ROMs)
-if [ -f "$MODDIR/system/framework/framework.jar" ] && [ ! -c "$MODDIR/system/priv-app/SettingsProvider/oat/arm64/SettingsProvider.odex" ]; then
+# Self-heal stale prebuilt .odex/.art masks using 0-byte regular files (HybridMount/OverlayFS/MagicMount safe)
+if [ -f "$MODDIR/system/framework/framework.jar" ] && [ ! -f "$MODDIR/.oat_masked_v2" ]; then
+  find "$MODDIR/system" -type c 2>/dev/null | while IFS= read -r CFILE; do
+    rm -f "$CFILE" 2>/dev/null
+    : > "$CFILE"
+    chmod 0644 "$CFILE" 2>/dev/null
+  done
   whiteout_file() {
     SRC="$1"
     [ -e "$SRC" ] || [ -L "$SRC" ] || return 0
@@ -7904,10 +7909,13 @@ if [ -f "$MODDIR/system/framework/framework.jar" ] && [ ! -c "$MODDIR/system/pri
     esac
     APP_DIR=$(dirname "$(dirname "$(dirname "$DST")")")
     [ -f "$APP_DIR/.replace" ] && return 0
-    [ -c "$DST" ] && return 0
+    if [ -f "$DST" ] && [ ! -s "$DST" ] && [ ! -c "$DST" ]; then
+      return 0
+    fi
     mkdir -p "$(dirname "$DST")"
     rm -f "$DST" 2>/dev/null
-    mknod "$DST" c 0 0 2>/dev/null || { : > "$DST"; chmod 0644 "$DST" 2>/dev/null; }
+    : > "$DST"
+    chmod 0644 "$DST" 2>/dev/null
   }
 
   for F in \\
@@ -7922,10 +7930,33 @@ if [ -f "$MODDIR/system/framework/framework.jar" ] && [ ! -c "$MODDIR/system/pri
     /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art \\
     /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \\
     /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \\
+    /product/framework/oat/*/*.odex /product/framework/oat/*/*.art \\
     /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \\
-    /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art; do
+    /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art \\
+    /system/operator/libs/oat/*/*.odex /system/operator/libs/oat/*/*.art; do
     whiteout_file "$F"
   done
+  touch "$MODDIR/.oat_masked_v2"
+fi
+
+# Guard against HybridMount / Zygisk Next unmounting framework overlays out of zygote/apps.
+# When framework.jar is patched, zygote compiles a new boot image in RAM; unmounting the module's
+# overlays afterward exposes stock .odex files (gson.odex, org.apache.http.legacy.odex, KeyChain.odex)
+# and causes instant SIGBUS/SIGSEGV crash loops in SystemUI, Settings, and GApps.
+if [ -f "$MODDIR/system/framework/framework.jar" ]; then
+  HM_CFG="/data/adb/hybrid-mount/config.toml"
+  if [ -f "$HM_CFG" ] && grep -qE '^[[:space:]]*disable_umount[[:space:]]*=[[:space:]]*false' "$HM_CFG" 2>/dev/null; then
+    sed -i 's/^[[:space:]]*disable_umount[[:space:]]*=[[:space:]]*false/disable_umount = true/' "$HM_CFG" 2>/dev/null
+  fi
+  for ZN_BIN in /data/adb/modules/zygisksu/bin/zygiskd /data/adb/modules/zygisksu/bin/zygiskd64 /data/adb/modules/zygisksu/bin/zygisk-ctl; do
+    if [ -x "$ZN_BIN" ]; then
+      "$ZN_BIN" enforce-denylist disabled >/dev/null 2>&1 || true
+      break
+    fi
+  done
+  if [ -f /data/adb/zygisksu/denylist_enforce ]; then
+    printf '0' > /data/adb/zygisksu/denylist_enforce 2>/dev/null || true
+  fi
 fi
 
 touch "$FLAG"
@@ -7980,6 +8011,17 @@ sync
         userdebug|eng) "$RP_BIN" -n "$P_TYPE" user >/dev/null 2>&1 ;;
       esac
     done
+    # Keep stale pre-2026 ROM security patch dates fresh for Strong Integrity when PIF is enabled
+    if [ "$(settings get global suslabs_pif_enabled 2>/dev/null)" != "0" ]; then
+      PIF_SP=$(settings get global suslabs_pif_json 2>/dev/null | sed -n 's/.*"SECURITY_PATCH"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p')
+      [ -z "$PIF_SP" ] && PIF_SP="2026-11-05"
+      for P_SP in ro.build.version.security_patch ro.vendor.build.security_patch; do
+        CUR_SP=$(getprop "$P_SP" 2>/dev/null)
+        case "$CUR_SP" in
+          202[0-5]-*) "$RP_BIN" -n "$P_SP" "$PIF_SP" >/dev/null 2>&1 ;;
+        esac
+      done
+    fi
   fi
 ` : '';
 
@@ -8185,15 +8227,15 @@ persist.sys.smartpower.fz.enable=false
                 moduleZip.file('module.prop',
 `id=dsv_corepatch_module
 name=${modName}
-version=v1.0.1
-versionCode=101
+version=v1.0.2
+versionCode=102
 author=${modAuthor}
 description=4-Byte ZipAligned CorePatch, DSV, Secure Flag${wantRootHiding ? ', Smali Root Hiding' : ''} & HyperOS CN Notification Fix (Android ${selectedAndroidVer}, Bootloop Guard) by ${modAuthor}
 `);
 
                 moduleZip.file('customize.sh',
 `ui_print "*************************************************"
-ui_print "   Framework-Patcher v1.0.1 Pure Native by ${modAuthor}"
+ui_print "   Framework-Patcher v1.0.2 StrongFix by ${modAuthor}"
 ui_print "   Target Android: Android ${selectedAndroidVer} (ZipAligned 4)"
 ui_print "   Total Patched Targets: ${totalPatchedItems}"
 ui_print "   Bootloop Auto-Disable Guard: ENABLED"
@@ -8262,6 +8304,7 @@ set_perm_recursive $MODPATH/system 0 0 0755 0644
 # SIGSEGV in system_server when framework.jar changes. Whiteout stale .odex/.art/.oat
 # AFTER set_perm_recursive while KEEPING untouched .vdex files so dex-stripped APKs
 # continue loading bytecode via ART's vdex fallback.
+# Use 0-byte regular files (0644) instead of c 0 0 whiteouts (HybridMount/OverlayFS/MagicMount safe)
 whiteout_file() {
   SRC="$1"
   [ -e "$SRC" ] || [ -L "$SRC" ] || return 0
@@ -8275,10 +8318,8 @@ whiteout_file() {
   [ -f "$APP_DIR/.replace" ] && return 0
   mkdir -p "$(dirname "$DST")"
   rm -f "$DST" 2>/dev/null
-  if ! mknod "$DST" c 0 0 2>/dev/null; then
-    : > "$DST"
-    chmod 0644 "$DST" 2>/dev/null
-  fi
+  : > "$DST"
+  chmod 0644 "$DST" 2>/dev/null
 }
 
 if [ -f "$MODPATH/system/framework/framework.jar" ]; then
@@ -8305,14 +8346,17 @@ if [ -f "$MODPATH/system/framework/framework.jar" ]; then
     /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art \\
     /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \\
     /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \\
+    /product/framework/oat/*/*.odex /product/framework/oat/*/*.art \\
     /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \\
-    /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art; do
+    /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art \\
+    /system/operator/libs/oat/*/*.odex /system/operator/libs/oat/*/*.art; do
     if [ -e "$F" ] || [ -L "$F" ]; then
       whiteout_file "$F"
       ODEX_CNT=$((ODEX_CNT + 1))
     fi
   done
-  ui_print "Disabled stale boot-*.art/.oat & $ODEX_CNT prebuilt .odex/.art files (kept .vdex)."
+  touch "$MODPATH/.oat_masked_v2"
+  ui_print "Masked stale boot-*.art/.oat & $ODEX_CNT prebuilt .odex/.art files with 0-byte stubs (kept .vdex)."
 fi
 
 if [ -f "$MODPATH/system/framework/services.jar" ]; then
@@ -8329,6 +8373,24 @@ for MIUI_BASE in /system/framework /system/system_ext/framework; do
     done
   fi
 done
+if [ -f "$MODPATH/system/framework/framework.jar" ]; then
+  HM_CFG="/data/adb/hybrid-mount/config.toml"
+  if [ -f "$HM_CFG" ] && grep -qE '^[[:space:]]*disable_umount[[:space:]]*=[[:space:]]*false' "$HM_CFG" 2>/dev/null; then
+    sed -i 's/^[[:space:]]*disable_umount[[:space:]]*=[[:space:]]*false/disable_umount = true/' "$HM_CFG" 2>/dev/null
+    ui_print "HybridMount detected: set disable_umount = true (prevents A13 SystemUI/Settings SIGBUS)."
+  fi
+  for ZN_BIN in /data/adb/modules/zygisksu/bin/zygiskd /data/adb/modules/zygisksu/bin/zygiskd64 /data/adb/modules/zygisksu/bin/zygisk-ctl; do
+    if [ -x "$ZN_BIN" ]; then
+      "$ZN_BIN" enforce-denylist disabled >/dev/null 2>&1 || true
+      ui_print "Zygisk Next detected: disabled enforce-denylist (prevents zygote overlay unmount crash)."
+      break
+    fi
+  done
+  if [ -f /data/adb/zygisksu/denylist_enforce ]; then
+    printf '0' > /data/adb/zygisksu/denylist_enforce 2>/dev/null || true
+  fi
+fi
+
 set_perm $MODPATH/post-fs-data.sh 0 0 0755
 set_perm $MODPATH/service.sh 0 0 0755
 rm -f "$MODPATH/.boot_in_progress"

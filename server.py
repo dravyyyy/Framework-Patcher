@@ -1680,7 +1680,7 @@ def build_play_integrity_smali() -> str:
 
     :cond_chk_props
     const-string v2, "suslabs_pif_props"
-    const/4 v3, 0x0
+    const/4 v3, 0x1
     invoke-static {v1, v2, v3}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
     move-result v3
     if-eqz v3, :cond_props_off

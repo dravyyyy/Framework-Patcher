@@ -1,5 +1,5 @@
 ui_print "*************************************************"
-ui_print "   Sus Labs v1.0.1 Pure Native Edition by susdraven"
+ui_print "   Sus Labs v1.0.2 StrongFix Pure Native by susdraven"
 ui_print "   Zero Extra APK (Native inside Settings.apk)"
 ui_print "   Bootloop Auto-Disable Guard: ENABLED"
 ui_print "*************************************************"
@@ -69,6 +69,9 @@ fi
 
 set_perm_recursive "$MODPATH/system" 0 0 0755 0644
 
+# Use 0-byte regular files (0644) instead of c 0 0 whiteouts:
+# Works reliably on HybridMount ext4 OverlayFS, KSU OverlayFS, APatch, and Magic Mount
+# (prevents gson.odex / KeyChain.odex / location.provider.odex SIGBUS/SIGSEGV on A13+).
 whiteout_file() {
   SRC="$1"
   [ -e "$SRC" ] || [ -L "$SRC" ] || return 0
@@ -81,10 +84,8 @@ whiteout_file() {
   [ -f "$APP_DIR/.replace" ] && return 0
   mkdir -p "$(dirname "$DST")"
   rm -f "$DST" 2>/dev/null
-  if ! mknod "$DST" c 0 0 2>/dev/null; then
-    : > "$DST"
-    chmod 0644 "$DST" 2>/dev/null
-  fi
+  : > "$DST"
+  chmod 0644 "$DST" 2>/dev/null
 }
 
 if [ -f "$MODPATH/system/framework/framework.jar" ]; then
@@ -106,14 +107,17 @@ if [ -f "$MODPATH/system/framework/framework.jar" ]; then
     /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art \
     /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \
     /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \
+    /product/framework/oat/*/*.odex /product/framework/oat/*/*.art \
     /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \
-    /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art; do
+    /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art \
+    /system/operator/libs/oat/*/*.odex /system/operator/libs/oat/*/*.art; do
     if [ -e "$F" ] || [ -L "$F" ]; then
       whiteout_file "$F"
       ODEX_CNT=$((ODEX_CNT + 1))
     fi
   done
-  ui_print "Disabled stale boot-*.art/.oat & $ODEX_CNT prebuilt .odex/.art files (kept .vdex)."
+  touch "$MODPATH/.oat_masked_v2"
+  ui_print "Masked stale boot-*.art/.oat & $ODEX_CNT prebuilt .odex/.art files with 0-byte stubs (kept .vdex)."
 fi
 
 if [ -f "$MODPATH/system/framework/services.jar" ]; then
@@ -130,6 +134,24 @@ for MIUI_BASE in /system/framework /system/system_ext/framework; do
     done
   fi
 done
+
+if [ -f "$MODPATH/system/framework/framework.jar" ]; then
+  HM_CFG="/data/adb/hybrid-mount/config.toml"
+  if [ -f "$HM_CFG" ] && grep -qE '^[[:space:]]*disable_umount[[:space:]]*=[[:space:]]*false' "$HM_CFG" 2>/dev/null; then
+    sed -i 's/^[[:space:]]*disable_umount[[:space:]]*=[[:space:]]*false/disable_umount = true/' "$HM_CFG" 2>/dev/null
+    ui_print "HybridMount detected: set disable_umount = true (prevents A13 SystemUI/Settings SIGBUS)."
+  fi
+  for ZN_BIN in /data/adb/modules/zygisksu/bin/zygiskd /data/adb/modules/zygisksu/bin/zygiskd64 /data/adb/modules/zygisksu/bin/zygisk-ctl; do
+    if [ -x "$ZN_BIN" ]; then
+      "$ZN_BIN" enforce-denylist disabled >/dev/null 2>&1 || true
+      ui_print "Zygisk Next detected: disabled enforce-denylist (prevents zygote overlay unmount crash)."
+      break
+    fi
+  done
+  if [ -f /data/adb/zygisksu/denylist_enforce ]; then
+    printf '0' > /data/adb/zygisksu/denylist_enforce 2>/dev/null || true
+  fi
+fi
 
 set_perm "$MODPATH/post-fs-data.sh" 0 0 0755
 set_perm "$MODPATH/service.sh" 0 0 0755

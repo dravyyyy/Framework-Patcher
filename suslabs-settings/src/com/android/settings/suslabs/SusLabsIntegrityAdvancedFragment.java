@@ -7,7 +7,7 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 /**
- * Sus Labs v1.0.1 — Advanced Integrity Spoof Flags Sub-page.
+ * Sus Labs v1.0.2 — Advanced Integrity Spoof Flags Sub-page.
  */
 public class SusLabsIntegrityAdvancedFragment extends BaseSusLabsFragment {
 
@@ -33,8 +33,8 @@ public class SusLabsIntegrityAdvancedFragment extends BaseSusLabsFragment {
         swPifProps = addGlobalFlagSwitch(ctx, catDg,
                 SusLabsStore.KEY_PIF_PROPS,
                 "Native C++ props (spoofProps)",
-                "Load libsuslabs_prop.so (keep OFF if BASIC drops)",
-                false, false);
+                "Load namespace-safe libsuslabs_prop.so (ON for Strong)",
+                true, false);
         swPifProvider = addGlobalFlagSwitch(ctx, catDg,
                 SusLabsStore.KEY_PIF_PROVIDER,
                 "KeyStore provider fallback",
@@ -45,8 +45,8 @@ public class SusLabsIntegrityAdvancedFragment extends BaseSusLabsFragment {
         swPifVending = addGlobalFlagSwitch(ctx, catStore,
                 SusLabsStore.KEY_PIF_VENDING,
                 "Spoof Play Store",
-                "Apply active PIF profile to com.android.vending",
-                true, false);
+                "Apply active PIF profile to com.android.vending (OFF w/ keybox)",
+                false, false);
         swPifVendingSdk = addGlobalFlagSwitch(ctx, catStore,
                 SusLabsStore.KEY_PIF_VENDING_SDK,
                 "Spoof Play Store SDK (<A13)",
@@ -70,9 +70,9 @@ public class SusLabsIntegrityAdvancedFragment extends BaseSusLabsFragment {
             Context c = getContext();
             if (c == null) return;
             final boolean pifOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_ENABLED, true);
-            final boolean propsOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_PROPS, false);
+            final boolean propsOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_PROPS, true);
             final boolean provOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_PROVIDER, false);
-            final boolean vendOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_VENDING, true);
+            final boolean vendOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_VENDING, false);
             final boolean vendSdkOn = SusLabsStore.getFlag(c, SusLabsStore.KEY_PIF_VENDING_SDK, false);
             runUi(() -> {
                 suppressListeners = true;

@@ -48,6 +48,7 @@ public final class KeyboxEngine {
 
     private static final String ATTESTATION_OID = "1.3.6.1.4.1.11129.2.1.17";
     private static final String KEY_USAGE_OID = "2.5.29.15";
+    private static final String BASIC_CONSTRAINTS_OID = "2.5.29.19";
     private static final String SETTING_KEYBOX_ENABLED = "suslabs_keybox_enabled";
     private static final String SETTING_KEYBOX_XML = "suslabs_keybox_xml";
     private static final String SETTING_PIF_JSON = "suslabs_pif_json";
@@ -58,14 +59,15 @@ public final class KeyboxEngine {
     private static final String REAL_RELEASE = Build.VERSION.RELEASE != null ? Build.VERSION.RELEASE : "";
     private static final String REAL_SECURITY_PATCH = Build.VERSION.SECURITY_PATCH != null ? Build.VERSION.SECURITY_PATCH : "";
 
-    // Verified non-RKP Pixel 6a Canary default (passes A12 standalone + A13-A17 with keybox / <A13)
+    // Verified Strong Pixel 11 QPR3 Beta 5.1 default (ro.board.first_api_level=32 + ro.product.first_api_level=37)
     private static final String DEFAULT_PIF_JSON =
-            "{\"MANUFACTURER\":\"Google\",\"BRAND\":\"google\",\"PRODUCT\":\"bluejay_beta\","
-            + "\"DEVICE\":\"bluejay\",\"MODEL\":\"Pixel 6a\",\"RELEASE\":\"CANARY\","
-            + "\"ID\":\"ZP11.261016.008\",\"INCREMENTAL\":\"16754936\",\"TYPE\":\"user\","
+            "{\"MANUFACTURER\":\"Google\",\"BRAND\":\"google\",\"PRODUCT\":\"cubs_beta\","
+            + "\"DEVICE\":\"cubs\",\"MODEL\":\"Pixel 11\",\"RELEASE\":\"17\","
+            + "\"ID\":\"DP11.261109.008.A1\",\"INCREMENTAL\":\"17161117\",\"TYPE\":\"user\","
             + "\"TAGS\":\"release-keys\",\"SECURITY_PATCH\":\"2026-11-05\","
-            + "\"DEVICE_INITIAL_SDK_INT\":32,"
-            + "\"FINGERPRINT\":\"google/bluejay_beta/bluejay:17/DP11.261109.008.A1/17161117:user/release-keys\"}";
+            + "\"DEVICE_INITIAL_SDK_INT\":37,\"ro.board.first_api_level\":32,"
+            + "\"ro.product.first_api_level\":37,"
+            + "\"FINGERPRINT\":\"google/cubs_beta/cubs:17/DP11.261109.008.A1/17161117:user/release-keys\"}";
 
     private static final Object CACHE_LOCK = new Object();
     private static int sCachedXmlHash = 0;
@@ -352,11 +354,16 @@ public final class KeyboxEngine {
             if (type.isEmpty()) type = "user";
             if (tags.isEmpty()) tags = "release-keys";
 
+            boolean kbActive = isKeyboxActiveNow();
             int firstApi = obj.optInt("DEVICE_INITIAL_SDK_INT", 0);
             if (firstApi <= 0) firstApi = obj.optInt("FIRST_API_LEVEL", 0);
-            if (REAL_SDK_INT > 0 && firstApi > REAL_SDK_INT) {
-                firstApi = REAL_SDK_INT;
+            if (!kbActive && REAL_SDK_INT > 0 && firstApi > Math.min(REAL_SDK_INT, 32)) {
+                firstApi = Math.min(REAL_SDK_INT, 32);
             }
+            int productFirstApi = obj.optInt("ro.product.first_api_level",
+                    obj.optInt("RO.PRODUCT.FIRST_API_LEVEL", firstApi));
+            int boardFirstApi = obj.optInt("ro.board.first_api_level",
+                    obj.optInt("RO.BOARD.FIRST_API_LEVEL", firstApi > 32 ? 32 : firstApi));
 
             // 1. PIFork-exact Build fields (never touch BOARD / HARDWARE)
             if (!mfr.isEmpty()) setBuildString("MANUFACTURER", mfr);
@@ -378,29 +385,61 @@ public final class KeyboxEngine {
             if (!inc.isEmpty()) setVersionString("INCREMENTAL", inc);
             if (firstApi > 0) setVersionInt("DEVICE_INITIAL_SDK_INT", firstApi);
 
-            // 3. PIFork v19 enforced SystemProperties ONLY (*.build.id, *.security_patch, *api_level)
-            HashMap<String, String> strMap = new HashMap<>(16);
+            // 3. Full Play Integrity SystemProperties (fingerprint, id, device, name, patch, split first_api_level)
+            HashMap<String, String> strMap = new HashMap<>(32);
             HashMap<String, Integer> intMap = new HashMap<>(8);
 
+            if (!fp.isEmpty()) {
+                strMap.put("ro.build.fingerprint", fp);
+                strMap.put("ro.system.build.fingerprint", fp);
+                strMap.put("ro.vendor.build.fingerprint", fp);
+            }
             if (!id.isEmpty()) {
                 strMap.put("ro.build.id", id);
                 strMap.put("ro.system.build.id", id);
                 strMap.put("ro.vendor.build.id", id);
             }
+            if (!device.isEmpty()) strMap.put("ro.product.device", device);
+            if (!product.isEmpty()) strMap.put("ro.product.name", product);
+            if (!model.isEmpty()) strMap.put("ro.product.model", model);
+            if (!brand.isEmpty()) strMap.put("ro.product.brand", brand);
+            if (!mfr.isEmpty()) strMap.put("ro.product.manufacturer", mfr);
+            if (!release.isEmpty()) strMap.put("ro.build.version.release", release);
+            if (!inc.isEmpty()) strMap.put("ro.build.version.incremental", inc);
+            if (!type.isEmpty()) strMap.put("ro.build.type", type);
+            if (!tags.isEmpty()) strMap.put("ro.build.tags", tags);
             if (!patch.isEmpty()) {
                 strMap.put("ro.build.version.security_patch", patch);
                 strMap.put("ro.vendor.build.security_patch", patch);
             }
-            if (firstApi > 0) {
-                String apiStr = String.valueOf(firstApi);
-                strMap.put("ro.product.first_api_level", apiStr);
-                strMap.put("ro.board.first_api_level", apiStr);
-                strMap.put("ro.board.api_level", apiStr);
-                strMap.put("ro.vendor.api_level", apiStr);
-                intMap.put("ro.product.first_api_level", firstApi);
-                intMap.put("ro.board.first_api_level", firstApi);
-                intMap.put("ro.board.api_level", firstApi);
-                intMap.put("ro.vendor.api_level", firstApi);
+            if (productFirstApi > 0) {
+                strMap.put("ro.product.first_api_level", String.valueOf(productFirstApi));
+                intMap.put("ro.product.first_api_level", productFirstApi);
+            }
+            if (boardFirstApi > 0) {
+                String bStr = String.valueOf(boardFirstApi);
+                strMap.put("ro.board.first_api_level", bStr);
+                strMap.put("ro.board.api_level", bStr);
+                strMap.put("ro.vendor.api_level", bStr);
+                intMap.put("ro.board.first_api_level", boardFirstApi);
+                intMap.put("ro.board.api_level", boardFirstApi);
+                intMap.put("ro.vendor.api_level", boardFirstApi);
+            }
+            // Forward any explicit ro.* entries from imported .pif.prop / JSON
+            java.util.Iterator<String> it = obj.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                if (k != null && k.toLowerCase(Locale.ROOT).startsWith("ro.")) {
+                    String lk = k.toLowerCase(Locale.ROOT);
+                    String v = obj.optString(k, "").trim();
+                    if (!v.isEmpty()) {
+                        strMap.put(lk, v);
+                        try {
+                            intMap.put(lk, Integer.parseInt(v));
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
             }
 
             sPifStrProps = strMap;
@@ -430,7 +469,7 @@ public final class KeyboxEngine {
             if (app == null) return false;
             ContentResolver cr = app.getContentResolver();
             if (cr == null) return false;
-            return Settings.Global.getInt(cr, SETTING_PIF_PROPS, 0) != 0;
+            return Settings.Global.getInt(cr, SETTING_PIF_PROPS, 1) != 0;
         } catch (Throwable ignored) {
             return false;
         }
@@ -514,6 +553,12 @@ public final class KeyboxEngine {
             if (!(chain[0] instanceof X509Certificate)) return chain;
 
             X509Certificate origLeaf = (X509Certificate) chain[0];
+            if (chain.length == 1
+                    && origLeaf.getIssuerX500Principal() != null
+                    && origLeaf.getSubjectX500Principal() != null
+                    && !origLeaf.getIssuerX500Principal().equals(origLeaf.getSubjectX500Principal())) {
+                return chain;
+            }
             byte[] origAttestExt = origLeaf.getExtensionValue(ATTESTATION_OID);
             if (origAttestExt == null || origAttestExt.length < 8) {
                 return chain;
@@ -595,7 +640,7 @@ public final class KeyboxEngine {
             }
         } catch (Throwable ignored) {
         }
-        return !REAL_SECURITY_PATCH.isEmpty() ? REAL_SECURITY_PATCH : "2026-11-05";
+        return "2026-11-05";
     }
 
     private static void ensureKeyboxLoaded(String rawXml) {
@@ -1112,8 +1157,13 @@ public final class KeyboxEngine {
                     ? derSeq(derOid(KEY_USAGE_OID), derBool(true), kuVal)
                     : derSeq(derOid(KEY_USAGE_OID), derBool(true), derOctet(derBitString(new byte[]{(byte) 0x80}, 7)));
 
+            byte[] bcVal = origLeaf.getExtensionValue(BASIC_CONSTRAINTS_OID);
+            byte[] bcExt = (bcVal != null && bcVal.length > 2)
+                    ? derSeq(derOid(BASIC_CONSTRAINTS_OID), derBool(true), bcVal)
+                    : null;
+
             byte[] attExt = derSeq(derOid(ATTESTATION_OID), derOctet(patchedKeyDesc));
-            byte[] extensions = derCtxExplicit(3, derSeq(kuExt, attExt));
+            byte[] extensions = derCtxExplicit(3, derSeq(bcExt, kuExt, attExt));
 
             byte[] tbs = derSeq(
                     derCtxExplicit(0, derInt(2)),

@@ -39,7 +39,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * SusLabsStore v1.0.1 — Minimal, 100% Rootless (Native uid=1000 System APIs Only).
+ * SusLabsStore v1.0.2 — Minimal, 100% Rootless (Native uid=1000 System APIs Only).
  * Powers Keybox Attestation, Pixel PIF Presets, Custom PIF, Root Hiding, Spoof & System hooks.
  */
 public final class SusLabsStore {
@@ -71,14 +71,14 @@ public final class SusLabsStore {
     // { Model, Device, Product, Fingerprint, SecurityPatch, FirstApiLevel, LabelNote }
     public static final String[][] PIXEL_PIF_PRESETS = {
         {
+            "Pixel 11", "cubs", "cubs_beta",
+            "google/cubs_beta/cubs:17/DP11.261109.008.A1/17161117:user/release-keys",
+            "2026-11-05", "37", "Recommended • QPR3 Beta 5.1 • Strong w/ Keybox"
+        },
+        {
             "Pixel 6a", "bluejay", "bluejay_beta",
             "google/bluejay_beta/bluejay:17/DP11.261109.008.A1/17161117:user/release-keys",
             "2026-11-05", "32", "Best for A12–A17 • QPR3 Beta 5.1 (Dec 10)"
-        },
-        {
-            "Pixel 11", "cubs", "cubs_beta",
-            "google/cubs_beta/cubs:17/DP11.261109.008.A1/17161117:user/release-keys",
-            "2026-11-05", "32", "QPR3 Beta 5.1 • Strong w/ Keybox"
         },
         {
             "Pixel 11 Pro Fold", "yogi", "yogi_beta",
@@ -576,7 +576,7 @@ public final class SusLabsStore {
         try {
             String raw = Settings.Global.getString(ctx.getContentResolver(), KEY_PIF_JSON);
             if (raw == null || raw.trim().length() < 3) {
-                return "Built-in default: Pixel 6a (bluejay) • DP11.261109.008.A1 • 2026-11-05";
+                return "Built-in default: Pixel 11 (cubs) • DP11.261109.008.A1 • 2026-11-05";
             }
             JSONObject obj = new JSONObject(raw);
             String model = obj.optString("MODEL", "");
@@ -630,7 +630,11 @@ public final class SusLabsStore {
             if (firstApiLevel != null && !firstApiLevel.trim().isEmpty()) {
                 try {
                     int api = Integer.parseInt(firstApiLevel.trim());
-                    if (api > 0) obj.put("DEVICE_INITIAL_SDK_INT", api);
+                    if (api > 0) {
+                        obj.put("DEVICE_INITIAL_SDK_INT", api);
+                        obj.put("ro.product.first_api_level", api);
+                        obj.put("ro.board.first_api_level", api > 32 ? 32 : api);
+                    }
                 } catch (Throwable ignored) {
                 }
             }
@@ -654,7 +658,10 @@ public final class SusLabsStore {
                 if (t.isEmpty() || t.startsWith("#")) continue;
                 int eq = t.indexOf('=');
                 if (eq <= 0) continue;
-                String k = t.substring(0, eq).trim().toUpperCase(Locale.ROOT);
+                String rawKey = t.substring(0, eq).trim();
+                String k = rawKey.toLowerCase(Locale.ROOT).startsWith("ro.")
+                        ? rawKey.toLowerCase(Locale.ROOT)
+                        : rawKey.toUpperCase(Locale.ROOT);
                 String v = t.substring(eq + 1).trim();
                 if (v.startsWith("\"") && v.endsWith("\"") && v.length() >= 2) {
                     v = v.substring(1, v.length() - 1);
@@ -976,7 +983,7 @@ public final class SusLabsStore {
 
     public static String getNativeEngineStatus(Context ctx) {
         boolean nativeOk = isNativePropEngineInstalled();
-        boolean propsOn = getFlag(ctx, KEY_PIF_PROPS, false);
+        boolean propsOn = getFlag(ctx, KEY_PIF_PROPS, true);
         boolean kbOn = hasKeyboxLoaded(ctx) && getFlag(ctx, KEY_KEYBOX_ENABLED, true);
         String cPart = nativeOk ? (propsOn ? "C++ props ON" : "C++ ready (OFF)") : "Java-only";
         return cPart + " • Keybox " + (kbOn ? "ON" : "OFF");
@@ -989,18 +996,18 @@ public final class SusLabsStore {
     public static String getRecommendedModeLabel(Context ctx) {
         boolean hasKb = hasKeyboxLoaded(ctx);
         return hasKb
-                ? "Android " + Build.VERSION.RELEASE + " • Keybox ON, PIF ON, Provider OFF"
-                : "Android " + Build.VERSION.RELEASE + " • PIF ON, C++ props OFF, Provider OFF";
+                ? "Android " + Build.VERSION.RELEASE + " • Keybox ON, PIF + C++ props ON, Vending OFF"
+                : "Android " + Build.VERSION.RELEASE + " • PIF + C++ props ON, Provider OFF";
     }
 
     public static String applyRecommendedIntegrityPreset(Context ctx) {
         int sdk = Build.VERSION.SDK_INT;
         boolean hasKb = hasKeyboxLoaded(ctx);
         setFlag(ctx, KEY_PIF_ENABLED, true);
-        setFlag(ctx, KEY_PIF_PROPS, false);
+        setFlag(ctx, KEY_PIF_PROPS, true);
         setFlag(ctx, KEY_KEYBOX_ENABLED, hasKb);
         setFlag(ctx, KEY_PIF_PROVIDER, false);
-        setFlag(ctx, KEY_PIF_VENDING, true);
+        setFlag(ctx, KEY_PIF_VENDING, false);
         setFlag(ctx, KEY_PIF_VENDING_SDK, sdk >= 33 && !hasKb);
         restartGmsAndVending(ctx);
         return "Applied Android " + Build.VERSION.RELEASE

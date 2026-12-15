@@ -19,8 +19,13 @@ if [ -f "$FLAG" ]; then
   exit 0
 fi
 
-# Self-heal missing OverlayFS c 0 0 whiteouts (prevents SettingsProvider.odex SIGSEGV on odexed ROMs)
-if [ -f "$MODDIR/system/framework/framework.jar" ] && [ ! -c "$MODDIR/system/priv-app/SettingsProvider/oat/arm64/SettingsProvider.odex" ]; then
+# Self-heal stale prebuilt .odex/.art masks using 0-byte regular files (HybridMount/OverlayFS/MagicMount safe)
+if [ -f "$MODDIR/system/framework/framework.jar" ] && [ ! -f "$MODDIR/.oat_masked_v2" ]; then
+  find "$MODDIR/system" -type c 2>/dev/null | while IFS= read -r CFILE; do
+    rm -f "$CFILE" 2>/dev/null
+    : > "$CFILE"
+    chmod 0644 "$CFILE" 2>/dev/null
+  done
   whiteout_file() {
     SRC="$1"
     [ -e "$SRC" ] || [ -L "$SRC" ] || return 0
@@ -31,10 +36,13 @@ if [ -f "$MODDIR/system/framework/framework.jar" ] && [ ! -c "$MODDIR/system/pri
     esac
     APP_DIR=$(dirname "$(dirname "$(dirname "$DST")")")
     [ -f "$APP_DIR/.replace" ] && return 0
-    [ -c "$DST" ] && return 0
+    if [ -f "$DST" ] && [ ! -s "$DST" ] && [ ! -c "$DST" ]; then
+      return 0
+    fi
     mkdir -p "$(dirname "$DST")"
     rm -f "$DST" 2>/dev/null
-    mknod "$DST" c 0 0 2>/dev/null || { : > "$DST"; chmod 0644 "$DST" 2>/dev/null; }
+    : > "$DST"
+    chmod 0644 "$DST" 2>/dev/null
   }
 
   for F in \
@@ -49,10 +57,33 @@ if [ -f "$MODDIR/system/framework/framework.jar" ] && [ ! -c "$MODDIR/system/pri
     /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art \
     /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \
     /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \
+    /product/framework/oat/*/*.odex /product/framework/oat/*/*.art \
     /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \
-    /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art; do
+    /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art \
+    /system/operator/libs/oat/*/*.odex /system/operator/libs/oat/*/*.art; do
     whiteout_file "$F"
   done
+  touch "$MODDIR/.oat_masked_v2"
+fi
+
+# Guard against HybridMount / Zygisk Next unmounting framework overlays out of zygote/apps.
+# When framework.jar is patched, zygote compiles a new boot image in RAM; unmounting the module's
+# overlays afterward exposes stock .odex files (gson.odex, org.apache.http.legacy.odex, KeyChain.odex)
+# and causes instant SIGBUS/SIGSEGV crash loops in SystemUI, Settings, and GApps.
+if [ -f "$MODDIR/system/framework/framework.jar" ]; then
+  HM_CFG="/data/adb/hybrid-mount/config.toml"
+  if [ -f "$HM_CFG" ] && grep -qE '^[[:space:]]*disable_umount[[:space:]]*=[[:space:]]*false' "$HM_CFG" 2>/dev/null; then
+    sed -i 's/^[[:space:]]*disable_umount[[:space:]]*=[[:space:]]*false/disable_umount = true/' "$HM_CFG" 2>/dev/null
+  fi
+  for ZN_BIN in /data/adb/modules/zygisksu/bin/zygiskd /data/adb/modules/zygisksu/bin/zygiskd64 /data/adb/modules/zygisksu/bin/zygisk-ctl; do
+    if [ -x "$ZN_BIN" ]; then
+      "$ZN_BIN" enforce-denylist disabled >/dev/null 2>&1 || true
+      break
+    fi
+  done
+  if [ -f /data/adb/zygisksu/denylist_enforce ]; then
+    printf '0' > /data/adb/zygisksu/denylist_enforce 2>/dev/null || true
+  fi
 fi
 
 touch "$FLAG"
