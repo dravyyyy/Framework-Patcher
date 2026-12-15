@@ -18,7 +18,7 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 /**
- * Sus Labs v4.0.6 — Clean Native Integrity Page (Android 12–17).
+ * Sus Labs v4.0.7 — Clean Native Integrity Page (Android 12–17).
  * Groups keybox & custom PIF actions into tidy dialogs and moves advanced flags to a sub-page.
  */
 public class SusLabsIntegrityFragment extends BaseSusLabsFragment {

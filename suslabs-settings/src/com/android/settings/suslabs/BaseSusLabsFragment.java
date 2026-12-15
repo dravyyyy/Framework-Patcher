@@ -50,7 +50,6 @@ public abstract class BaseSusLabsFragment extends MiuiSettingsPreferenceFragment
             buildScreen(ctx, screen);
             setPreferenceScreen(screen);
         }
-        refreshStates();
     }
 
     @Override
@@ -130,10 +129,17 @@ public abstract class BaseSusLabsFragment extends MiuiSettingsPreferenceFragment
         return sw;
     }
 
+    protected void setSwitchCheckedQuietly(CheckBoxPreference sw, boolean checked) {
+        if (sw != null && sw.isChecked() != checked) {
+            sw.setChecked(checked);
+        }
+    }
+
     protected CheckBoxPreference addGlobalFlagSwitch(Context ctx, PreferenceCategory cat, final String key,
                                                      final String title, String summary,
                                                      boolean defaultVal, final boolean forceStopTarget) {
-        return addSwitch(ctx, cat, title, summary, defaultVal, (checked) -> runAsync(() -> {
+        boolean initialVal = SusLabsStore.getFlag(ctx, key, defaultVal);
+        return addSwitch(ctx, cat, title, summary, initialVal, (checked) -> runAsync(() -> {
             Context c = getContext();
             if (c == null) return;
             boolean ok = SusLabsStore.setFlag(c, key, checked);

@@ -57,9 +57,9 @@ public class SusLabsSystemFragment extends BaseSusLabsFragment {
             final boolean cn = SusLabsStore.getFlag(c, SusLabsStore.KEY_CN_NOTIF, true);
             runUi(() -> {
                 suppressListeners = true;
-                if (swFlagSecure != null) swFlagSecure.setChecked(fs);
-                if (swCorePatch != null) swCorePatch.setChecked(cp);
-                if (swCnNotif != null) swCnNotif.setChecked(cn);
+                setSwitchCheckedQuietly(swFlagSecure, fs);
+                setSwitchCheckedQuietly(swCorePatch, cp);
+                setSwitchCheckedQuietly(swCnNotif, cn);
                 suppressListeners = false;
             });
         });

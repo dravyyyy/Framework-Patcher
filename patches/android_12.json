@@ -1,0 +1,249 @@
+{
+  "android_version": 12,
+  "api_min": 31,
+  "api_max": 32,
+  "dex_api": 31,
+  "notes": "Android 12 / 12L (MIUI 13 / AOSP 12): legacy int PackageManager flags, KeyStore2 + KeyStore1 fallback, safe MIUI 13 CN hooks.",
+  "framework": {
+    "hook_keystore2": true,
+    "hook_keystore1": true,
+    "hook_sysprops": true,
+    "hook_settings": true
+  },
+  "services": [
+    {
+      "class": "Lcom/android/server/wm/WindowState;",
+      "methods": [
+        "isSecureLocked"
+      ],
+      "ret": "Z",
+      "flag": "isFlagSecureDisabled",
+      "result": "false",
+      "bucket": "flag_secure"
+    },
+    {
+      "class": "Lcom/android/server/wm/WindowManagerService;",
+      "methods": [
+        "isSecureLocked"
+      ],
+      "ret": "Z",
+      "flag": "isFlagSecureDisabled",
+      "result": "false",
+      "bucket": "flag_secure"
+    },
+    {
+      "class": "Lcom/android/server/pm/PackageManagerServiceUtils;",
+      "methods": [
+        "verifySignatures"
+      ],
+      "ret": "Z",
+      "flag": "isCorePatchEnabled",
+      "result": "false",
+      "bucket": "corepatch"
+    },
+    {
+      "class": "Lcom/android/server/pm/PackageManagerServiceUtils;",
+      "methods": [
+        "checkDowngrade"
+      ],
+      "ret": "V",
+      "flag": "isCorePatchEnabled",
+      "result": "void",
+      "bucket": "corepatch"
+    },
+    {
+      "class": "Lcom/android/server/pm/PackageManagerService;",
+      "methods": [
+        "checkDowngrade"
+      ],
+      "ret": "V",
+      "flag": "isCorePatchEnabled",
+      "result": "void",
+      "bucket": "corepatch"
+    },
+    {
+      "class": "Lcom/android/server/pm/PackageManagerServiceUtils;",
+      "methods": [
+        "canJoinSharedUserId"
+      ],
+      "ret": "Z",
+      "flag": "isCorePatchEnabled",
+      "result": "true",
+      "bucket": "corepatch"
+    },
+    {
+      "class": "Lcom/android/server/pm/KeySetManagerService;",
+      "methods": [
+        "checkUpgradeKeySetLocked"
+      ],
+      "ret": "Z",
+      "flag": "isCorePatchEnabled",
+      "result": "true",
+      "bucket": "corepatch"
+    },
+    {
+      "class": "Lcom/android/server/pm/PackageManagerService;",
+      "methods": [
+        "doesSignatureMatchForPermissions"
+      ],
+      "ret": "Z",
+      "flag": "isCorePatchEnabled",
+      "result": "true",
+      "bucket": "corepatch"
+    },
+    {
+      "class": "Lcom/android/server/pm/permission/PermissionManagerService;",
+      "methods": [
+        "doesSignatureMatchForPermissions"
+      ],
+      "ret": "Z",
+      "flag": "isCorePatchEnabled",
+      "result": "true",
+      "bucket": "corepatch"
+    },
+    {
+      "class": "Lcom/android/server/pm/permission/PermissionManagerServiceImpl;",
+      "methods": [
+        "doesSignatureMatchForPermissions"
+      ],
+      "ret": "Z",
+      "flag": "isCorePatchEnabled",
+      "result": "true",
+      "bucket": "corepatch"
+    }
+  ],
+  "miui-services": [
+    {
+      "class": "Lcom/android/server/wm/WindowManagerServiceImpl;",
+      "methods": [
+        "notAllowCaptureDisplay"
+      ],
+      "ret": "Z",
+      "flag": "isFlagSecureDisabled",
+      "result": "false",
+      "bucket": "flag_secure"
+    },
+    {
+      "class": "Lcom/miui/server/security/SecurityManagerService;",
+      "methods": [
+        "checkSysAppCrack"
+      ],
+      "ret": "Z",
+      "flag": "isCorePatchEnabled",
+      "result": "false",
+      "bucket": "corepatch"
+    },
+    {
+      "class": "Lcom/android/server/am/BroadcastQueueImpl;",
+      "methods": [
+        "checkApplicationAutoStart",
+        "checkReceiverAppDealBroadcast"
+      ],
+      "ret": "Z",
+      "flag": "isCnNotifEnabled",
+      "result": "true",
+      "bucket": "cn_notif"
+    },
+    {
+      "class": "Lcom/android/server/am/MiuiBroadcastQueueImpl;",
+      "methods": [
+        "checkApplicationAutoStart",
+        "checkReceiverAppDealBroadcast"
+      ],
+      "ret": "Z",
+      "flag": "isCnNotifEnabled",
+      "result": "true",
+      "bucket": "cn_notif"
+    },
+    {
+      "class": "Lcom/android/server/am/BroadcastQueueImpl;",
+      "methods": [
+        "updateBlockBroadcast"
+      ],
+      "ret": "V",
+      "flag": "isCnNotifEnabled",
+      "result": "void",
+      "bucket": "cn_notif"
+    },
+    {
+      "class": "Lcom/android/server/am/AutoStartManagerServiceStubImpl;",
+      "methods": [
+        "isAllowStartService",
+        "canRestartServiceLocked",
+        "isAllowStartApp",
+        "isAllowStartProcess"
+      ],
+      "ret": "Z",
+      "flag": "isCnNotifEnabled",
+      "result": "true",
+      "bucket": "cn_notif"
+    },
+    {
+      "class": "Lcom/miui/server/am/AutoStartManagerServiceStubImpl;",
+      "methods": [
+        "isAllowStartService",
+        "canRestartServiceLocked",
+        "isAllowStartApp",
+        "isAllowStartProcess"
+      ],
+      "ret": "Z",
+      "flag": "isCnNotifEnabled",
+      "result": "true",
+      "bucket": "cn_notif"
+    },
+    {
+      "class": "Lcom/android/server/am/ProcessStarter;",
+      "methods": [
+        "isAllowStartService",
+        "canRestartServiceLocked",
+        "isAllowStartApp",
+        "isAllowStartProcess"
+      ],
+      "ret": "Z",
+      "flag": "isCnNotifEnabled",
+      "result": "true",
+      "bucket": "cn_notif"
+    },
+    {
+      "class": "Lcom/android/server/am/ProcessManagerService;",
+      "methods": [
+        "isForceStopEnable"
+      ],
+      "ret": "Z",
+      "flag": "isCnNotifEnabled",
+      "result": "false",
+      "bucket": "cn_notif"
+    },
+    {
+      "class": "Lcom/miui/server/greeze/GreezeManagerService;",
+      "methods": [
+        "isGmsApp"
+      ],
+      "ret": "Z",
+      "flag": "isCnNotifEnabled",
+      "result": "false",
+      "bucket": "cn_notif"
+    },
+    {
+      "class": "Lcom/miui/server/greeze/AurogonImmobulusMode;",
+      "methods": [
+        "isGmsApp"
+      ],
+      "ret": "Z",
+      "flag": "isCnNotifEnabled",
+      "result": "false",
+      "bucket": "cn_notif"
+    },
+    {
+      "class": "Lmiui/app/ActivitySecurityHelper;",
+      "methods": [
+        "getMalwareBlockingIntent",
+        "getCheckStartActivityIntent"
+      ],
+      "ret": "Landroid/content/Intent;",
+      "flag": "isCnNotifEnabled",
+      "result": "null",
+      "bucket": "cn_notif"
+    }
+  ]
+}

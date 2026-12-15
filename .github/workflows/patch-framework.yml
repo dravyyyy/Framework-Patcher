@@ -577,8 +577,8 @@ jobs:
             cat > work/mod/module.prop <<EOF
           id=dsv_corepatch_module
           name=Sus Labs Integrated (Settings + Framework)
-          version=v4.0
-          versionCode=40
+          version=v4.0.7
+          versionCode=47
           author=susdraven
           description=Sus Labs integrated natively into Settings.apk + toggle-aware framework/services/miui-services (API ${API_LVL}). Zero extra APK.
           EOF

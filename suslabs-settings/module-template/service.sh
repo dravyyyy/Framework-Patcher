@@ -134,4 +134,24 @@ LOG="$MODDIR/bootloop_guard.log"
       esac
     done
   fi
+
+  # Automatic CN Notification Keep-Alive (Doze + AppOps + MILLET) when suslabs_cn_notif != 0
+  if [ "$(settings get global suslabs_cn_notif 2>/dev/null)" != "0" ]; then
+    for G_PKG in com.google.android.gms com.google.android.gsf com.android.vending; do
+      dumpsys deviceidle whitelist "+$G_PKG" >/dev/null 2>&1
+      cmd appops set "$G_PKG" RUN_IN_BACKGROUND allow >/dev/null 2>&1
+      cmd appops set "$G_PKG" RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1
+    done
+    CUR_MILLET=$(settings get system MILLET_NO_RESTRICT_APP 2>/dev/null)
+    [ "$CUR_MILLET" = "null" ] && CUR_MILLET=""
+    NEW_MILLET="$CUR_MILLET"
+    for G_PKG in com.google.android.gms com.google.android.gsf com.android.vending; do
+      case ",$NEW_MILLET," in
+        *",$G_PKG,"*) ;;
+        *) NEW_MILLET="${NEW_MILLET:+$NEW_MILLET,}$G_PKG" ;;
+      esac
+    done
+    [ "$NEW_MILLET" != "$CUR_MILLET" ] && settings put system MILLET_NO_RESTRICT_APP "$NEW_MILLET" >/dev/null 2>&1
+    am broadcast -a com.google.android.intent.action.GCM_RECONNECT -p com.google.android.gms >/dev/null 2>&1
+  fi
 ) >/dev/null 2>&1 &

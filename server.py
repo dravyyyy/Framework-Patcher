@@ -63,6 +63,38 @@ VALID_KITS = (
     "gphotos_120fps+root_hide",
 )
 
+
+PATCH_PROFILES_DIR = BASE_DIR / "patches"
+
+
+def api_to_android_version(requested_api: int) -> int:
+    if requested_api <= 32:
+        return 12
+    if requested_api == 33:
+        return 13
+    if requested_api == 34:
+        return 14
+    if requested_api == 35:
+        return 15
+    if requested_api == 36:
+        return 16
+    return 17
+
+
+def load_android_patch_profile(requested_api: int) -> tuple[str, dict]:
+    ver = api_to_android_version(requested_api)
+    pf = PATCH_PROFILES_DIR / f"android_{ver}.json"
+    if pf.exists():
+        return pf.name, json.loads(pf.read_text(encoding="utf-8"))
+    return f"builtin_android_{ver}", {
+        "android_version": ver,
+        "dex_api": min(max(requested_api, 29), 35),
+        "framework": {"hook_keystore2": True, "hook_keystore1": ver <= 12, "hook_sysprops": True, "hook_settings": True},
+        "services": [],
+        "miui-services": [],
+    }
+
+
 DEX_VERSION_TO_API = {
     "035": 23,
     "037": 24,
@@ -2478,22 +2510,25 @@ def inject_framework_jar(
         if include_root_hide and not sysprop_dex:
             raise RuntimeError("Landroid/os/SystemProperties; not found in framework.jar.")
 
+        profile_name, profile_cfg = load_android_patch_profile(requested_api)
+        fw_cfg = profile_cfg.get("framework", {})
+        use_ks2 = bool(fw_cfg.get("hook_keystore2", True))
+        use_ks1 = bool(fw_cfg.get("hook_keystore1", requested_api <= 32))
         primary_ver = dex_meta[inst_dex][0]
-        # Android 12-17 framework DEXes often use DEX 039 headers while carrying Hidden API flags (requires API >= 29).
-        target_dex_api = min(max(requested_api, 29), 35)
+        target_dex_api = int(profile_cfg.get("dex_api", min(max(requested_api, 29), 35)))
         compile_api = max(DEX_VERSION_TO_API.get(primary_ver, target_dex_api), target_dex_api)
 
         dexes_to_patch = {inst_dex, apm_dex}
         if include_root_hide:
-            if sysprop_dex:
+            if sysprop_dex and fw_cfg.get("hook_sysprops", True):
                 dexes_to_patch.add(sysprop_dex)
-            if s_global_dex:
+            if s_global_dex and fw_cfg.get("hook_settings", True):
                 dexes_to_patch.add(s_global_dex)
-            if s_secure_dex:
+            if s_secure_dex and fw_cfg.get("hook_settings", True):
                 dexes_to_patch.add(s_secure_dex)
-            if ks2_spi_dex:
+            if ks2_spi_dex and use_ks2:
                 dexes_to_patch.add(ks2_spi_dex)
-            if ks1_spi_dex:
+            if ks1_spi_dex and use_ks1:
                 dexes_to_patch.add(ks1_spi_dex)
 
         # If a previously injected helper sits inside a multi-class DEX, patch it in-place to avoid duplicates
@@ -2595,14 +2630,14 @@ def inject_framework_jar(
                         ss_smali.write_text(patched_text, encoding="utf-8")
                         l_rh_set += 1
 
-            if include_root_hide and ks2_spi_dex and dex_name == ks2_spi_dex:
+            if include_root_hide and use_ks2 and ks2_spi_dex and dex_name == ks2_spi_dex:
                 ks_smali = smali_out / "android" / "security" / "keystore2" / "AndroidKeyStoreSpi.smali"
                 if ks_smali.exists():
                     patched_text, ok_ks = hook_keystore_smali(ks_smali.read_text(encoding="utf-8"))
                     if ok_ks:
                         ks_smali.write_text(patched_text, encoding="utf-8")
                         l_rh_dbg += 1
-            if include_root_hide and ks1_spi_dex and dex_name == ks1_spi_dex:
+            if include_root_hide and use_ks1 and ks1_spi_dex and dex_name == ks1_spi_dex:
                 ks_smali = smali_out / "android" / "security" / "keystore" / "AndroidKeyStoreSpi.smali"
                 if ks_smali.exists():
                     patched_text, ok_ks = hook_keystore_smali(ks_smali.read_text(encoding="utf-8"))
@@ -3264,42 +3299,19 @@ def patch_system_jar_suslabs(jar_bytes: bytes, mode: str, requested_api: int) ->
 
     if mode == "services":
         flags_desc = SUSLABS_SVC_FLAGS_DESC
-        rules = [
-            ("Lcom/android/server/wm/WindowState;", ["isSecureLocked"], "Z", f"{flags_desc}->isFlagSecureDisabled()Z", "false", "flag_secure"),
-            ("Lcom/android/server/wm/WindowManagerService;", ["isSecureLocked"], "Z", f"{flags_desc}->isFlagSecureDisabled()Z", "false", "flag_secure"),
-            ("Lcom/android/server/pm/PackageManagerServiceUtils;", ["verifySignatures"], "Z", f"{flags_desc}->isCorePatchEnabled()Z", "false", "corepatch"),
-            ("Lcom/android/server/pm/PackageManagerServiceUtils;", ["checkDowngrade"], "V", f"{flags_desc}->isCorePatchEnabled()Z", "void", "corepatch"),
-            ("Lcom/android/server/pm/PackageManagerService;", ["checkDowngrade"], "V", f"{flags_desc}->isCorePatchEnabled()Z", "void", "corepatch"),
-            ("Lcom/android/server/pm/PackageManagerServiceUtils;", ["canJoinSharedUserId"], "Z", f"{flags_desc}->isCorePatchEnabled()Z", "true", "corepatch"),
-            ("Lcom/android/server/pm/KeySetManagerService;", ["checkUpgradeKeySetLocked"], "Z", f"{flags_desc}->isCorePatchEnabled()Z", "true", "corepatch"),
-            ("Lcom/android/server/pm/InstallPackageHelper;", ["doesSignatureMatchForPermissions"], "Z", f"{flags_desc}->isCorePatchEnabled()Z", "true", "corepatch"),
-            ("Lcom/android/server/pm/PackageManagerService;", ["doesSignatureMatchForPermissions"], "Z", f"{flags_desc}->isCorePatchEnabled()Z", "true", "corepatch"),
-            ("Lcom/android/server/pm/permission/PermissionManagerService;", ["doesSignatureMatchForPermissions"], "Z", f"{flags_desc}->isCorePatchEnabled()Z", "true", "corepatch"),
-            ("Lcom/android/server/pm/permission/PermissionManagerServiceImpl;", ["doesSignatureMatchForPermissions"], "Z", f"{flags_desc}->isCorePatchEnabled()Z", "true", "corepatch"),
-        ]
     elif mode == "miui-services":
         flags_desc = SUSLABS_MIUI_FLAGS_DESC
-        rules = [
-            ("Lcom/android/server/wm/WindowManagerServiceImpl;", ["notAllowCaptureDisplay"], "Z", f"{flags_desc}->isFlagSecureDisabled()Z", "false", "flag_secure"),
-            ("Lcom/miui/server/security/SecurityManagerService;", ["checkSysAppCrack"], "Z", f"{flags_desc}->isCorePatchEnabled()Z", "false", "corepatch"),
-            ("Lcom/android/server/am/BroadcastQueueModernStubImpl;", ["checkApplicationAutoStart", "checkReceiverAppDealBroadcast"], "Z", f"{flags_desc}->isCnNotifEnabled()Z", "true", "cn_notif"),
-            ("Lcom/android/server/am/BroadcastQueueImpl;", ["checkApplicationAutoStart", "checkReceiverAppDealBroadcast"], "Z", f"{flags_desc}->isCnNotifEnabled()Z", "true", "cn_notif"),
-            ("Lcom/android/server/am/MiuiBroadcastQueueImpl;", ["checkApplicationAutoStart", "checkReceiverAppDealBroadcast"], "Z", f"{flags_desc}->isCnNotifEnabled()Z", "true", "cn_notif"),
-            ("Lcom/android/server/am/BroadcastQueueModernStubImpl;", ["updateBlockBroadcast"], "V", f"{flags_desc}->isCnNotifEnabled()Z", "void", "cn_notif"),
-            ("Lcom/android/server/am/BroadcastQueueImpl;", ["updateBlockBroadcast"], "V", f"{flags_desc}->isCnNotifEnabled()Z", "void", "cn_notif"),
-            ("Lcom/android/server/am/MiuiBroadcastQueueImpl;", ["updateBlockBroadcast"], "V", f"{flags_desc}->isCnNotifEnabled()Z", "void", "cn_notif"),
-            ("Lcom/android/server/am/AutoStartManagerServiceStubImpl;", ["isAllowStartService", "canRestartServiceLocked", "isAllowStartApp", "isAllowStartProcess", "isAllowRestartProcessLock"], "Z", f"{flags_desc}->isCnNotifEnabled()Z", "true", "cn_notif"),
-            ("Lcom/miui/server/am/AutoStartManagerServiceStubImpl;", ["isAllowStartService", "canRestartServiceLocked", "isAllowStartApp", "isAllowStartProcess", "isAllowRestartProcessLock"], "Z", f"{flags_desc}->isCnNotifEnabled()Z", "true", "cn_notif"),
-            ("Lcom/android/server/am/ProcessStarter;", ["isAllowStartService", "canRestartServiceLocked", "isAllowStartApp", "isAllowStartProcess", "isAllowRestartProcessLock"], "Z", f"{flags_desc}->isCnNotifEnabled()Z", "true", "cn_notif"),
-            ("Lcom/android/server/am/ProcessManagerService;", ["isForceStopEnable"], "Z", f"{flags_desc}->isCnNotifEnabled()Z", "false", "cn_notif"),
-            ("Lcom/miui/server/smartpower/SmartPowerPolicyManager;", ["shouldInterceptBroadcast", "shouldInterceptService", "shouldInterceptAlarm", "shouldInterceptProvider"], "Z", f"{flags_desc}->isCnNotifEnabled()Z", "false", "cn_notif"),
-            ("Lcom/miui/server/greeze/GreezeManagerService;", ["isEnable", "isEnabled", "isGmsApp"], "Z", f"{flags_desc}->isCnNotifEnabled()Z", "false", "cn_notif"),
-            ("Lcom/miui/server/smartpower/PowerFrozenManager;", ["isEnable", "isEnabled", "isGmsApp"], "Z", f"{flags_desc}->isCnNotifEnabled()Z", "false", "cn_notif"),
-            ("Lcom/miui/server/greeze/AurogonImmobulusMode;", ["isEnable", "isEnabled", "isGmsApp"], "Z", f"{flags_desc}->isCnNotifEnabled()Z", "false", "cn_notif"),
-            ("Lmiui/app/ActivitySecurityHelper;", ["getMalwareBlockingIntent", "getCheckStartActivityIntent"], "Landroid/content/Intent;", f"{flags_desc}->isCnNotifEnabled()Z", "null", "cn_notif"),
-        ]
     else:
         raise RuntimeError(f"Unsupported Sus Labs server mode: {mode}")
+
+    profile_name, profile_cfg = load_android_patch_profile(requested_api)
+    raw_rules = profile_cfg.get(mode, [])
+    rules = [
+        (r["class"], list(r["methods"]), r["ret"], f"{flags_desc}->{r['flag']}()Z", r["result"], r["bucket"])
+        for r in raw_rules
+    ]
+    if not rules:
+        raise RuntimeError(f"Patch profile {profile_name} has no rules for mode={mode}")
 
     with tempfile.TemporaryDirectory(prefix=f"suslabs_{mode}_") as td:
         tmp_dir = Path(td)

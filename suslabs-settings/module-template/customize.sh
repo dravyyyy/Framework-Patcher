@@ -1,5 +1,5 @@
 ui_print "*************************************************"
-ui_print "   Sus Labs v4.0.6.1 Pure Native Edition by susdraven"
+ui_print "   Sus Labs v4.0.7.1 Pure Native Edition by susdraven"
 ui_print "   Zero Extra APK (Native inside Settings.apk)"
 ui_print "   Bootloop Auto-Disable Guard: ENABLED"
 ui_print "*************************************************"
