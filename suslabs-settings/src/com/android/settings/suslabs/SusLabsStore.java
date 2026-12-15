@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import android.util.Xml;
@@ -15,6 +16,7 @@ import org.xmlpull.v1.XmlPullParser;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.StringReader;
 import java.net.HttpURLConnection;
@@ -70,8 +72,8 @@ public final class SusLabsStore {
     public static final String[][] PIXEL_PIF_PRESETS = {
         {
             "Pixel 6a", "bluejay", "bluejay_beta",
-            "google/bluejay_beta/bluejay:CANARY/ZP11.261016.008/16754936:user/release-keys",
-            "2026-11-05", "32", "Recommended • Non-RKP • API 32"
+            "google/bluejay_beta/bluejay:17/DP11.261109.008.A1/17161117:user/release-keys",
+            "2026-11-05", "32", "Best for A12–A17 • QPR3 Beta 5.1 (Dec 10)"
         },
         {
             "Pixel 11", "cubs", "cubs_beta",
@@ -441,6 +443,99 @@ public final class SusLabsStore {
         }
     }
 
+    private static String readTextFromUri(Context ctx, Uri uri) {
+        if (ctx == null || uri == null) return null;
+        InputStream is = null;
+        BufferedReader br = null;
+        try {
+            is = ctx.getContentResolver().openInputStream(uri);
+            if (is == null) return null;
+            br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) {
+                sb.append(line).append('\n');
+            }
+            return sb.toString();
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (br != null) {
+                try { br.close(); } catch (Throwable ignored) {}
+            }
+            if (is != null) {
+                try { is.close(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    public static String importKeyboxFromUri(Context ctx, Uri uri) {
+        String txt = readTextFromUri(ctx, uri);
+        if (txt == null || txt.trim().length() < 32) {
+            return "Could not read selected keybox file";
+        }
+        return saveKeyboxXml(ctx, txt);
+    }
+
+    public static String importPifFromUri(Context ctx, Uri uri) {
+        String txt = readTextFromUri(ctx, uri);
+        if (txt == null || txt.trim().length() < 3) {
+            return "Could not read selected PIF file";
+        }
+        boolean ok = saveNormalizedPifInput(ctx, txt);
+        return ok ? "Imported PIF file • Tap Apply & restart" : "Invalid PIF JSON or prop format";
+    }
+
+    public static String getKeyboxValidityTile(Context ctx) {
+        try {
+            boolean enabled = getFlag(ctx, KEY_KEYBOX_ENABLED, true);
+            String raw = Settings.Global.getString(ctx.getContentResolver(), KEY_KEYBOX_XML);
+            if (raw == null || raw.trim().isEmpty()) {
+                return "No keybox loaded";
+            }
+            int[] stats = inspectKeyboxXml(raw);
+            if (stats == null) {
+                return "Invalid or corrupt XML / PEM";
+            }
+            String state = enabled ? "Enabled" : "Disabled";
+            if (stats[6] == 1) {
+                return state + " • Expired certificate";
+            }
+            if (stats[5] == 0) {
+                return state + " • Warning: Leaf is CA:FALSE";
+            }
+            String exp = extractKeyboxExpiryLabel(raw);
+            return state + " • Valid X.509 (CA:TRUE)" + (!exp.isEmpty() ? " • Until " + exp : "");
+        } catch (Throwable ignored) {
+            return "Unable to inspect keybox";
+        }
+    }
+
+    public static String getKeyboxChainTile(Context ctx) {
+        try {
+            String raw = Settings.Global.getString(ctx.getContentResolver(), KEY_KEYBOX_XML);
+            if (raw == null || raw.trim().isEmpty()) {
+                return "Browse or import a keybox.xml below";
+            }
+            int[] stats = inspectKeyboxXml(raw);
+            if (stats == null) {
+                return "Re-import a clean XML without stray text";
+            }
+            StringBuilder sb = new StringBuilder();
+            if (stats[2] == 1 && stats[0] > 0) sb.append("EC: ").append(stats[0]).append(" certs");
+            if (stats[3] == 1 && stats[1] > 0) {
+                if (sb.length() > 0) sb.append(" • ");
+                sb.append("RSA: ").append(stats[1]).append(" certs");
+            }
+            if (stats[4] > 0) {
+                sb.append(" • ").append(stats[4]).append(" unreadable");
+            }
+            return sb.length() > 0 ? sb.toString() : "No valid certificates found";
+        } catch (Throwable ignored) {
+            return "Unable to parse certificate chain";
+        }
+    }
+
     public static String importKeyboxFromStorage(Context ctx) {
         String[] candidates = {
             "/sdcard/Download/keybox.xml",
@@ -481,7 +576,7 @@ public final class SusLabsStore {
         try {
             String raw = Settings.Global.getString(ctx.getContentResolver(), KEY_PIF_JSON);
             if (raw == null || raw.trim().length() < 3) {
-                return "Built-in default: Pixel 6a (bluejay) • ZP11.261016.008 • 2026-11-05";
+                return "Built-in default: Pixel 6a (bluejay) • DP11.261109.008.A1 • 2026-11-05";
             }
             JSONObject obj = new JSONObject(raw);
             String model = obj.optString("MODEL", "");

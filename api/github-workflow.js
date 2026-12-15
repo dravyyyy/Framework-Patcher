@@ -305,20 +305,42 @@ module.exports = async (req, res) => {
 
         let artifact = null;
         if (run.status === 'completed' && run.conclusion === 'success') {
-          const ar = await fetch(
-            `${GH_API}/repos/${cfg.owner}/${cfg.repo}/actions/runs/${run.id}/artifacts`,
-            { headers: ghHeaders(cfg.token) }
-          );
-          if (ar.ok) {
-            const ad = await ar.json();
-            const valid = (ad.artifacts || []).find(a => !a.expired);
-            if (valid) {
-              artifact = {
-                id: valid.id,
-                name: valid.name,
-                size_in_bytes: valid.size_in_bytes,
-                download_url: `/api/github-workflow?action=download&artifact_id=${valid.id}`
-              };
+          try {
+            const relRes = await fetch(
+              `${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/tags/run-${run.id}`,
+              { headers: ghHeaders(cfg.token) }
+            );
+            if (relRes.ok) {
+              const relData = await relRes.json();
+              const relAsset = (relData.assets || []).find(a => a && a.browser_download_url);
+              if (relAsset) {
+                artifact = {
+                  id: relAsset.id,
+                  name: relAsset.name,
+                  size_in_bytes: relAsset.size,
+                  download_url: relAsset.browser_download_url,
+                  release_url: relData.html_url || ''
+                };
+              }
+            }
+          } catch (_) {}
+
+          if (!artifact) {
+            const ar = await fetch(
+              `${GH_API}/repos/${cfg.owner}/${cfg.repo}/actions/runs/${run.id}/artifacts`,
+              { headers: ghHeaders(cfg.token) }
+            );
+            if (ar.ok) {
+              const ad = await ar.json();
+              const valid = (ad.artifacts || []).find(a => !a.expired);
+              if (valid) {
+                artifact = {
+                  id: valid.id,
+                  name: valid.name,
+                  size_in_bytes: valid.size_in_bytes,
+                  download_url: `/api/github-workflow?action=download&artifact_id=${valid.id}`
+                };
+              }
             }
           }
         }

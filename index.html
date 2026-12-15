@@ -3740,7 +3740,7 @@
                 id: 'suslabs_settings',
                 title: 'Sus Labs',
                 badge: 'Universal',
-                sub: 'v4.0.5 Pure Native — Settings.apk + framework.jar + built-in C++ libsuslabs_prop.so + KeyboxEngine (zero external modules)',
+                sub: 'v4.0.6 Pure Native — Settings.apk + framework.jar + built-in C++ libsuslabs_prop.so + KeyboxEngine (zero external modules)',
                 targets: ['Settings.apk', 'framework.jar', 'services.jar', 'miui-services.jar'],
                 group: 'extras',
                 default: false,
@@ -4199,7 +4199,7 @@
                                     setGhResult(
                                         'ok',
                                         `Completed in ${elapsed}s! ${sd.artifact.name} (${sz}) is ready.`,
-                                        `<a class="direct-jar-chip" href="${escapeHtml(sd.artifact.download_url)}">${ICONS.download}<span>Download framework.jar (ZIP)</span></a>` +
+                                        `<a class="direct-jar-chip" href="${escapeHtml(sd.artifact.download_url)}">${ICONS.download}<span>Download Patched ZIP (GitHub Release)</span></a>` +
                                         `<a class="direct-jar-chip" href="${escapeHtml(runUrl)}" target="_blank" rel="noopener">View Run</a>`
                                     );
                                 } else if (sd.conclusion === 'success') {
@@ -7787,7 +7787,7 @@
                             setGhResult(
                                 'ok',
                                 `Completed! ${ghResult.artifact.name} is ready.`,
-                                `<a class="direct-jar-chip" href="${escapeHtml(ghResult.artifact.download_url)}">${ICONS.download}<span>Download framework.jar (ZIP)</span></a>` +
+                                `<a class="direct-jar-chip" href="${escapeHtml(ghResult.artifact.download_url)}">${ICONS.download}<span>Download Patched ZIP (GitHub Release)</span></a>` +
                                 `<a class="direct-jar-chip" href="${escapeHtml(ghResult.runUrl)}" target="_blank" rel="noopener">View Run</a>`
                             );
                         }
@@ -8185,15 +8185,15 @@ persist.sys.smartpower.fz.enable=false
                 moduleZip.file('module.prop',
 `id=dsv_corepatch_module
 name=${modName}
-version=v4.0.5
-versionCode=45
+version=v4.0.6
+versionCode=46
 author=${modAuthor}
 description=4-Byte ZipAligned CorePatch, DSV, Secure Flag${wantRootHiding ? ', Smali Root Hiding' : ''} & HyperOS CN Notification Fix (Android ${selectedAndroidVer}, Bootloop Guard) by ${modAuthor}
 `);
 
                 moduleZip.file('customize.sh',
 `ui_print "*************************************************"
-ui_print "   Framework-Patcher v4.0.5 Pure Native by ${modAuthor}"
+ui_print "   Framework-Patcher v4.0.6 Pure Native by ${modAuthor}"
 ui_print "   Target Android: Android ${selectedAndroidVer} (ZipAligned 4)"
 ui_print "   Total Patched Targets: ${totalPatchedItems}"
 ui_print "   Bootloop Auto-Disable Guard: ENABLED"

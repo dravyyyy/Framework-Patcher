@@ -3,6 +3,8 @@ package com.android.settings.suslabs;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
 import android.text.InputType;
 import android.view.Gravity;
@@ -16,10 +18,12 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 /**
- * Sus Labs v4.0.5 — Clean Native Integrity Page (Android 12–17).
+ * Sus Labs v4.0.6 — Clean Native Integrity Page (Android 12–17).
  * Groups keybox & custom PIF actions into tidy dialogs and moves advanced flags to a sub-page.
  */
 public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
+
+    private static final int REQ_BROWSE_PIF = 4102;
 
     private Preference engineStatusPref;
     private Preference autoModePref;
@@ -62,11 +66,14 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
         keyboxStatusPref = addAction(ctx, catKb,
                 "Active keybox",
                 "Checking...",
-                this::showManageKeyboxDialog);
-        addAction(ctx, catKb,
+                () -> {
+                    refreshStates();
+                    postToast("Keybox status refreshed");
+                });
+        addSubPage(ctx, catKb,
                 "Manage keybox",
-                "Import from Downloads, paste XML, or clear",
-                this::showManageKeyboxDialog);
+                "Check validity & chain, browse file, paste, or clear",
+                "com.android.settings.suslabs.SusLabsKeyboxFragment");
 
         PreferenceCategory catProfile = addCategory(ctx, screen, "PIF Profile");
         pifProfilePref = addAction(ctx, catProfile,
@@ -95,7 +102,7 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
                 "com.android.settings.suslabs.SusLabsPifPresetsFragment");
         addAction(ctx, catProfile,
                 "Custom PIF",
-                "Manual entry, paste JSON/prop, import, or reset",
+                "Browse file, paste JSON/prop, manual entry, or reset",
                 this::showCustomPifMenuDialog);
         addAction(ctx, catProfile,
                 "Apply & restart Play Services",
@@ -151,6 +158,7 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
         Activity act = getActivity();
         if (act == null) return;
         String[] items = {
+                "Browse pif.json / pif.prop file",
                 "Enter fields manually",
                 "Paste pif.json or pif.prop",
                 "Import from Downloads",
@@ -160,10 +168,12 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
                 .setTitle("Custom PIF")
                 .setItems(items, (d, which) -> {
                     if (which == 0) {
-                        showCustomPifFormDialog();
+                        openPifBrowser();
                     } else if (which == 1) {
-                        showPastePifDialog();
+                        showCustomPifFormDialog();
                     } else if (which == 2) {
+                        showPastePifDialog();
+                    } else if (which == 3) {
                         runAsync(() -> {
                             Context c = getContext();
                             if (c == null) return;
@@ -171,11 +181,11 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
                             postToast(msg);
                             refreshStates();
                         });
-                    } else if (which == 3) {
+                    } else if (which == 4) {
                         runAsync(() -> {
                             Context c = getContext();
                             boolean ok = c != null && SusLabsStore.clearPifJson(c);
-                            postToast(ok ? "Reset to Pixel 6a Canary default" : "Reset failed");
+                            postToast(ok ? "Reset to Pixel 6a default" : "Reset failed");
                             refreshStates();
                         });
                     }
@@ -301,6 +311,34 @@ public class SusLabsIntegrityFragment extends BaseSusLabsFragment {
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private void openPifBrowser() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            startActivityForResult(intent, REQ_BROWSE_PIF);
+        } catch (Throwable t) {
+            postToast("File browser unavailable — use Import from Downloads");
+        }
+    }
+
+    @Override
+    public void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_BROWSE_PIF && resultCode == Activity.RESULT_OK && data != null) {
+            final Uri uri = data.getData();
+            if (uri != null) {
+                runAsync(() -> {
+                    Context c = getContext();
+                    if (c == null) return;
+                    String msg = SusLabsStore.importPifFromUri(c, uri);
+                    postToast(msg);
+                    refreshStates();
+                });
+            }
+        }
     }
 
     @Override

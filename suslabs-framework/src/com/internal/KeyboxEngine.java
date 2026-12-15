@@ -65,7 +65,7 @@ public final class KeyboxEngine {
             + "\"ID\":\"ZP11.261016.008\",\"INCREMENTAL\":\"16754936\",\"TYPE\":\"user\","
             + "\"TAGS\":\"release-keys\",\"SECURITY_PATCH\":\"2026-11-05\","
             + "\"DEVICE_INITIAL_SDK_INT\":32,"
-            + "\"FINGERPRINT\":\"google/bluejay_beta/bluejay:CANARY/ZP11.261016.008/16754936:user/release-keys\"}";
+            + "\"FINGERPRINT\":\"google/bluejay_beta/bluejay:17/DP11.261109.008.A1/17161117:user/release-keys\"}";
 
     private static final Object CACHE_LOCK = new Object();
     private static int sCachedXmlHash = 0;
@@ -365,7 +365,10 @@ public final class KeyboxEngine {
             if (!device.isEmpty()) setBuildString("DEVICE", device);
             if (!model.isEmpty()) setBuildString("MODEL", model);
             if (!fp.isEmpty()) setBuildString("FINGERPRINT", fp);
-            if (!id.isEmpty()) setBuildString("ID", id);
+            if (!id.isEmpty()) {
+                setBuildString("ID", id);
+                setBuildString("DISPLAY", id);
+            }
             if (!type.isEmpty()) setBuildString("TYPE", type);
             if (!tags.isEmpty()) setBuildString("TAGS", tags);
 

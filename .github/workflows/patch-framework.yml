@@ -597,3 +597,20 @@ jobs:
           name: SusLabs-Integrated-Android${{ steps.ctx.outputs.android_ver }}
           path: work/batch_out/
           retention-days: 30
+
+      - name: "[Batch] Publish direct download to GitHub Release"
+        if: steps.ctx.outputs.run_mode == 'batch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG="run-${{ github.run_id }}"
+          ZIP_FILE=$(ls work/batch_out/SusLabs_Integrated_*.zip 2>/dev/null | head -n 1 || true)
+          if [ -z "$ZIP_FILE" ]; then
+            ZIP_FILE="work/batch_out/SusLabs_Patched_Android${{ steps.ctx.outputs.android_ver }}_run${{ github.run_id }}.zip"
+            (cd work/batch_out && zip -r0 "../../$ZIP_FILE" .)
+          fi
+          gh release create "$TAG" "$ZIP_FILE" \
+            --title "Sus Labs Build #${{ github.run_number }} (Android ${{ steps.ctx.outputs.android_ver }})" \
+            --notes "Automated Sus Labs patched ROM module from workflow run ${{ github.run_id }}." \
+            --prerelease || gh release upload "$TAG" "$ZIP_FILE" --clobber
