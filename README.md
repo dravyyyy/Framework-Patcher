@@ -9,6 +9,7 @@
   <img src="https://img.shields.io/badge/Android-12%20--%2017%20(API%2031--37)-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android 12-17" />
   <img src="https://img.shields.io/badge/ROMs-MIUI%20%7C%20HyperOS-FF6900?style=for-the-badge&logo=xiaomi&logoColor=white" alt="MIUI & HyperOS" />
   <img src="https://img.shields.io/badge/Root-KernelSU%20Next%20%7C%20Magisk-7C3AED?style=for-the-badge" alt="KernelSU Next & Magisk" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=for-the-badge" alt="License: GPL-3.0" /></a>
 </p>
 
 <p>
@@ -20,7 +21,8 @@
   <a href="#-overview">Overview</a> •
   <a href="#-core-features">Features</a> •
   <a href="#-compatibility">Compatibility</a> •
-  <a href="#-how-it-works">How It Works</a>
+  <a href="#-how-it-works">How It Works</a> •
+  <a href="#-license">License</a>
 </p>
 
 </div>
@@ -100,6 +102,14 @@ Simply upload your stock system files through the web studio—GitHub Actions ap
 2. **Cloud Patch** — GitHub Actions loads the matching `patches/android_<ver>.json` profile and packages your flashable module.
 3. **Download & Flash** — Grab the direct **GitHub Release** ZIP from the studio, flash it in **KernelSU Next** or **Magisk**, and reboot.
 4. **Control Live** — Open **Settings → Sus Labs** to manage Play Integrity, Keybox, CorePatch, and CN notification fixes on the fly.
+
+---
+
+## 📄 License
+
+Copyright (C) 2026 **susdraven**
+
+This project is licensed under the **GNU General Public License v3.0** — see the [LICENSE](LICENSE) file for details.
 
 ---
 
