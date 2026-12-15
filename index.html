@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#010102">
-    <title>CorePatch Studio v1.0</title>
+    <title>CorePatch Studio v1.0.1</title>
     <meta name="description" content="CorePatch Studio — Browser-based Android Framework, CorePatch, DSV, Secure Flag, HyperOS CN Notification & PixelPropsUtils Smali Patcher.">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cdefs%3E%3ClinearGradient id=%27g%27 x1=%270%27 y1=%270%27 x2=%270%27 y2=%271%27%3E%3Cstop offset=%270%25%27 stop-color=%27%23FFFFFF%27/%3E%3Cstop offset=%27100%25%27 stop-color=%27%23CFCFD6%27/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27url(%23g)%27/%3E%3Cg fill=%27none%27 stroke=%27%2309090B%27 stroke-width=%272.1%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpolygon points=%2716 6 6 11 16 16 26 11 16 6%27/%3E%3Cpolyline points=%276 21 16 26 26 21%27/%3E%3Cpolyline points=%276 16 16 21 26 16%27/%3E%3C/g%3E%3C/svg%3E">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -2483,7 +2483,7 @@
             to { opacity: 1; transform: translateY(0) scale(1); }
         }
 
-        /* v1.0 Lightweight 120/144Hz GPU-Only Effects & HyperOS 4 Background Glow */
+        /* v1.0.1 Lightweight 120/144Hz GPU-Only Effects & HyperOS 4 Background Glow */
         .topbar {
             transition: box-shadow 0.2s ease, border-color 0.2s ease;
         }
@@ -2831,7 +2831,7 @@
                 <div class="brand-text">
                     <div class="brand-title-row">
                         <span class="brand-title">CorePatch Studio</span>
-                        <span class="version-tag">v1.0</span>
+                        <span class="version-tag">v1.0.1</span>
                     </div>
                 </div>
             </div>
@@ -3740,7 +3740,7 @@
                 id: 'suslabs_settings',
                 title: 'Sus Labs',
                 badge: 'Universal',
-                sub: 'v4.0.7 Pure Native — Settings.apk + framework.jar + built-in C++ libsuslabs_prop.so + KeyboxEngine (zero external modules)',
+                sub: 'v1.0.1 Pure Native — Settings.apk + framework.jar + built-in C++ libsuslabs_prop.so + KeyboxEngine (zero external modules)',
                 targets: ['Settings.apk', 'framework.jar', 'services.jar', 'miui-services.jar'],
                 group: 'extras',
                 default: false,
@@ -7516,7 +7516,7 @@
                 const safeAuthorSlug = modAuthor.replace(/[^a-zA-Z0-9_-]/g, '_') || 'susdraven';
 
                 const reportLines = [
-                    `Framework-Patcher Build Report (v1.0)`,
+                    `Framework-Patcher Build Report (v1.0.1)`,
                     `Author: ${modAuthor}`,
                     `Target Android: Android ${selectedAndroidVer}`,
                     `Timestamp: ${new Date().toISOString()}`,
@@ -8185,15 +8185,15 @@ persist.sys.smartpower.fz.enable=false
                 moduleZip.file('module.prop',
 `id=dsv_corepatch_module
 name=${modName}
-version=v4.0.7
-versionCode=47
+version=v1.0.1
+versionCode=101
 author=${modAuthor}
 description=4-Byte ZipAligned CorePatch, DSV, Secure Flag${wantRootHiding ? ', Smali Root Hiding' : ''} & HyperOS CN Notification Fix (Android ${selectedAndroidVer}, Bootloop Guard) by ${modAuthor}
 `);
 
                 moduleZip.file('customize.sh',
 `ui_print "*************************************************"
-ui_print "   Framework-Patcher v4.0.7 Pure Native by ${modAuthor}"
+ui_print "   Framework-Patcher v1.0.1 Pure Native by ${modAuthor}"
 ui_print "   Target Android: Android ${selectedAndroidVer} (ZipAligned 4)"
 ui_print "   Total Patched Targets: ${totalPatchedItems}"
 ui_print "   Bootloop Auto-Disable Guard: ENABLED"

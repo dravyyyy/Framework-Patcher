@@ -7,7 +7,7 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 /**
- * Sus Labs v4.0.7 — Advanced Integrity Spoof Flags Sub-page.
+ * Sus Labs v1.0.1 — Advanced Integrity Spoof Flags Sub-page.
  */
 public class SusLabsIntegrityAdvancedFragment extends BaseSusLabsFragment {
 

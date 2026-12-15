@@ -8,7 +8,7 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 /**
- * Sus Labs v4.0.7 — Clean Native MIUI / HyperOS Main Menu.
+ * Sus Labs v1.0.1 — Clean Native MIUI / HyperOS Main Menu.
  */
 public class SusLabsFragment extends BaseSusLabsFragment {
 
