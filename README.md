@@ -1,12 +1,42 @@
-# Framework-Patcher & Sus Labs v2.0.0 (Fresh Integrity — FrameworkForgePatcher Powered)
+# Framework-Patcher & Sus Labs
 
-Browser-based Android 12–17 Framework / CorePatch / DSV / Secure Flag / HyperOS CN Notification / Root Hiding patcher with **Sus Labs** integrated natively inside **`Settings.apk`** and Play Integrity powered cleanly by **[FrameworksForge/FrameworkForgePatcher](https://github.com/FrameworksForge/FrameworkForgePatcher)**.
+[![Version](https://img.shields.io/badge/version-v2.0.0-blue.svg)](https://github.com/dravyyyy/Framework-Patcher)
+[![Android](https://img.shields.io/badge/Android-12%20--%2017%20(API%2031--37)-3DDC84.svg?logo=android&logoColor=white)](https://github.com/dravyyyy/Framework-Patcher)
+[![Target](https://img.shields.io/badge/ROM-HyperOS%20%7C%20MIUI%20%7C%20AOSP-orange.svg)](https://github.com/dravyyyy/Framework-Patcher)
+[![Integrity](https://img.shields.io/badge/Integrity-FrameworkForgePatcher-6f42c1.svg)](https://github.com/FrameworksForge/FrameworkForgePatcher)
 
-## Architecture (`v2.0.0`)
-- **Play Integrity & Spoof UI (`ffp_bridge.py` → `FrameworksForge/FrameworkForgePatcher`)**: All legacy Sus Labs integrity hooks (`KeyboxEngine`, `PlayIntegrityUtils`, `libsuslabs_prop.so`, and legacy Integrity/Keybox Settings fragments) have been completely removed for a clean start. Play Integrity (`pif` — `NativeSpoofHook` + `libnativespoof.so` + KeyStore intercept) and native `spoof-ui` are powered directly by `FrameworksForge/FrameworkForgePatcher`, automatically vendored/cloned into `vendor/FrameworkForgePatcher` and staged with enforcing SELinux `u:object_r:system_lib_file:s0` labels.
-- **Sus Labs (`com.android.settings.suslabs`)**: Clean 3-page native MIUI/HyperOS Settings menu (**Root Hiding**, **Spoof**, **System**) with live `Settings.Global` toggles for `FLAG_SECURE`, CorePatch/DSV, and HyperOS CN Notification Keep-Alive.
-- **Standalone Smali Engine (`server.py`)**: Self-contained Android 12–17 reflection + `Unsafe` `Build` writer for `PixelPropsUtils` and `RootHideUtils`, 4-byte ZipAlign (`STORE`), and zero external Python dependencies.
+## What It Is Used For
 
-## Credits & License Compliance
-- **Play Integrity / NativeSpoofHook / `libnativespoof.so` / `spoof-ui`**: **[FrameworksForge / Jefino9488 — FrameworkForgePatcher](https://github.com/FrameworksForge/FrameworkForgePatcher)**. Original `LICENSE` and copyright notices are preserved verbatim inside `vendor/FrameworkForgePatcher`. Per upstream license terms, **no paid/commercial use or false authorship** is permitted.
-- **CorePatch Studio & Sus Labs**: `susdraven`.
+**Framework-Patcher & Sus Labs** is a web-based and GitHub Actions-powered Android 12–17 framework patcher for HyperOS, MIUI, and AOSP ROMs. It modifies system archives (`framework.jar`, `services.jar`, `miui-services.jar`, and `Settings.apk`) and packages them into a single, 4-byte ZipAligned flashable module for **Magisk**, **KernelSU**, and **APatch**—giving you native in-Settings toggles and system-level patches without needing Xposed/LSPosed frameworks.
+
+---
+
+## Features
+
+* **Play Integrity & Spoof UI (`FrameworkForgePatcher`)**
+  * Integrates `NativeSpoofHook`, `libnativespoof.so`, and KeyStore attestation hooks into `framework.jar` (`pif`).
+  * Injects `SpoofSettingsFragment` into `Settings.apk` (`spoof-ui`) for on-device PIF, Keybox, and per-app spoofing controls.
+  * Automatically extracts `libnativespoof.so` and applies `u:object_r:system_lib_file:s0` SELinux labels during module installation.
+* **Sus Labs — Native `Settings.apk` Controls**
+  * **Root Hiding (`RootHideUtils`)**: Hides root/mod packages (including Termux, MT Manager, and Shizuku), custom user apps, `SystemProperties`, and ADB/Developer Options flags.
+  * **Device Spoofing (`PixelPropsUtils`)**: Unlocks unlimited original-quality Google Photos backup (Pixel XL spoof) and 120FPS in supported games.
+  * **System Toggles**: Live switches for **Disable `FLAG_SECURE`**, **CorePatch / DSV**, **HyperOS CN Notification Fix**, and **CN GMS Keep-Alive**.
+* **CorePatch, DSV & HyperOS System Patches**
+  * **CorePatch & Disable Signature Verification (DSV)**: Allows APK downgrades, mismatched signatures, shared UID installs, and modified system APKs.
+  * **Disable `FLAG_SECURE`**: Removes screenshot and screen-recording restrictions system-wide.
+  * **HyperOS CN Notification Fix**: Bypasses China ROM background/broadcast cold-start limits, SmartPower/Greeze/PowerFrozen restrictions, and GMS background killing.
+* **Web Studio & Cloud Build Pipeline**
+  * Drag-and-drop or cloud-URL file loading (`index.html`) with automated GitHub Actions compilation, signature preservation, and flashable ZIP packaging.
+
+---
+
+## Credits & License
+
+* **[FrameworksForge / Jefino9488 — FrameworkForgePatcher](https://github.com/FrameworksForge/FrameworkForgePatcher)**
+  Provides the Play Integrity and Spoof UI stack (`NativeSpoofHook`, `libnativespoof.so`, KeyStore attestation hooks, and `SpoofSettingsFragment`). All upstream source files, headers, and the original `LICENSE` are preserved inside `vendor/FrameworkForgePatcher/`. In accordance with upstream licensing terms, **commercial/paid use and removal of original authorship notices are prohibited**.
+* **[susdraven (`dravyyyy`)](https://github.com/dravyyyy/Framework-Patcher)**
+  CorePatch Studio Web UI, GitHub Actions & Vercel pipeline, `server.py` Smali patching engine, `ffp_bridge.py`, Sus Labs native `Settings.apk` integration, `RootHideUtils`, `PixelPropsUtils`, and HyperOS CN Notification Fix.
+* **Open-Source Community**
+  * **smali / baksmali** & **Android SDK Build-Tools (`d8`, `zipalign`, `apksigner`)** for bytecode assembly and APK packaging.
+  * **CorePatch / LSPosed** for Android signature-verification bypass research.
+  * **Magisk / KernelSU / APatch** for systemless module mounting standards.
