@@ -4163,7 +4163,9 @@ class CorePatchHandler(BaseHTTPRequestHandler):
                 print(f"[suslabs] Received Settings.apk ({len(raw_apk)/(1024*1024):.2f} MB), mode={st_mode}", flush=True)
                 if st_mode in ("ffp", "both"):
                     import ffp_bridge
-                    raw_apk, ffp_st_meta = ffp_bridge.patch_settings_with_ffp(raw_apk, api_level=st_api)
+                    raw_apk, ffp_st_meta = ffp_bridge.patch_settings_with_ffp(
+                        raw_apk, api_level=st_api, embed_in_suslabs=(st_mode == "both")
+                    )
                     print(f"[ffp] Settings.apk spoof-ui -> {ffp_st_meta}", flush=True)
                     if st_mode == "ffp":
                         self.send_response(200)

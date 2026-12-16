@@ -404,9 +404,18 @@ def patch_settings_with_ffp(
     apk_bytes: bytes,
     api_level: int = 37,
     ffp_dir: Path | None = None,
+    embed_in_suslabs: bool = True,
 ) -> tuple[bytes, dict]:
-    """Apply FrameworkForgePatcher 'spoof-ui' (native Spoofing & Integrity Settings screen) to Settings.apk."""
-    return _run_ffp_feature("spoof-ui", "Settings.apk", apk_bytes, ffp_dir=ffp_dir, api_level=api_level)
+    """Apply FrameworkForgePatcher Integrity UI DEX (embedded under Sus Labs -> Integrity by default)."""
+    prev = os.environ.get("FFP_EMBED_IN_SUSLABS")
+    os.environ["FFP_EMBED_IN_SUSLABS"] = "1" if embed_in_suslabs else "0"
+    try:
+        return _run_ffp_feature("spoof-ui", "Settings.apk", apk_bytes, ffp_dir=ffp_dir, api_level=api_level)
+    finally:
+        if prev is None:
+            os.environ.pop("FFP_EMBED_IN_SUSLABS", None)
+        else:
+            os.environ["FFP_EMBED_IN_SUSLABS"] = prev
 
 
 def main() -> None:

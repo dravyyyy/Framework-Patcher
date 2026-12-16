@@ -253,19 +253,30 @@ jobs:
           PYEOF
           ls -lh work/input_archive.bin
 
+      - name: Cache Apktool 2.12.1
+        id: cache_apktool
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/apktool
+          key: apktool-cache-2.12.1
       - name: Install Apktool
         run: |
           sudo mkdir -p /usr/local/bin
+          mkdir -p ~/.cache/apktool
           APKTOOL_VER="2.12.1"
-          for url in \
-            "https://github.com/iBotPeaches/Apktool/releases/download/v${APKTOOL_VER}/apktool_${APKTOOL_VER}.jar" \
-            "https://bitbucket.org/iBotPeaches/apktool/downloads/apktool_${APKTOOL_VER}.jar"; do
-            if curl -fL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 --max-time 180 "$url" -o /tmp/apktool.jar && unzip -tq /tmp/apktool.jar >/dev/null 2>&1; then
-              sudo mv /tmp/apktool.jar /usr/local/bin/apktool.jar
-              break
-            fi
-          done
-          test -s /usr/local/bin/apktool.jar
+          CACHE_JAR="$HOME/.cache/apktool/apktool_${APKTOOL_VER}.jar"
+          if [ ! -s "$CACHE_JAR" ] || ! unzip -tq "$CACHE_JAR" >/dev/null 2>&1; then
+            for url in \
+              "https://github.com/iBotPeaches/Apktool/releases/download/v${APKTOOL_VER}/apktool_${APKTOOL_VER}.jar" \
+              "https://bitbucket.org/iBotPeaches/apktool/downloads/apktool_${APKTOOL_VER}.jar"; do
+              if curl -fL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 --max-time 180 "$url" -o /tmp/apktool.jar && unzip -tq /tmp/apktool.jar >/dev/null 2>&1; then
+                mv /tmp/apktool.jar "$CACHE_JAR"
+                break
+              fi
+            done
+          fi
+          test -s "$CACHE_JAR"
+          sudo cp "$CACHE_JAR" /usr/local/bin/apktool.jar
           printf '#!/bin/sh\nexec java -Xmx4g -jar /usr/local/bin/apktool.jar "$@"\n' | sudo tee /usr/local/bin/apktool >/dev/null
           sudo chmod +x /usr/local/bin/apktool
           apktool --version
@@ -284,7 +295,7 @@ jobs:
           set -e
           mkdir -p work/out .suslabs-cache
           if [ "$KIT" = "ffp_settings" ]; then
-            python3 ffp_bridge.py --patch-settings work/input_archive.bin work/out/Settings.apk --api "$API_LEVEL"
+            FFP_EMBED_IN_SUSLABS=$([ "${KIT}" = "ffp_settings" ] && echo 0 || echo 1) python3 ffp_bridge.py --patch-settings work/input_archive.bin work/out/Settings.apk --api "$API_LEVEL"
             echo "out_file=work/out/Settings.apk" >> "$GITHUB_OUTPUT"
           elif [ "$KIT" = "suslabs_settings" ] || [ "$KIT" = "suslabs_settings+ffp" ]; then
             SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
@@ -292,7 +303,7 @@ jobs:
             BUILD_TOOLS=$(ls -dv "$SDK_ROOT"/build-tools/* | tail -n 1)
             SETTINGS_IN="work/input_archive.bin"
             if [ "$KIT" = "suslabs_settings+ffp" ]; then
-              python3 ffp_bridge.py --patch-settings "$SETTINGS_IN" work/Settings_ffp.apk --api "$API_LEVEL"
+              FFP_EMBED_IN_SUSLABS=$([ "${KIT}" = "ffp_settings" ] && echo 0 || echo 1) python3 ffp_bridge.py --patch-settings "$SETTINGS_IN" work/Settings_ffp.apk --api "$API_LEVEL"
               SETTINGS_IN="work/Settings_ffp.apk"
             fi
             if [ ! -s .suslabs-cache/suslabs_classes.dex ]; then
@@ -529,7 +540,7 @@ jobs:
             curl -fL --retry 3 "$(normalize_url "$SETTINGS_URL")" -o work/Settings.apk
             BATCH_SETTINGS_IN="work/Settings.apk"
             if [[ "$EFFECTIVE_FW_KIT" == ffp_pif* ]]; then
-              python3 ffp_bridge.py --patch-settings "$BATCH_SETTINGS_IN" work/Settings_ffp.apk --api "$API_LVL"
+              FFP_EMBED_IN_SUSLABS=$([ "${KIT}" = "ffp_settings" ] && echo 0 || echo 1) python3 ffp_bridge.py --patch-settings "$BATCH_SETTINGS_IN" work/Settings_ffp.apk --api "$API_LVL"
               BATCH_SETTINGS_IN="work/Settings_ffp.apk"
             fi
             python3 server.py --patch-settings "$BATCH_SETTINGS_IN" work/Settings_unsigned.apk --dex .suslabs-cache/suslabs_classes.dex | tee work/batch_settings_meta.log

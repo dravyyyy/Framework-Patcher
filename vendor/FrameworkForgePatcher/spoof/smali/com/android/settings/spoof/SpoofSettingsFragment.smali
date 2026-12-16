@@ -8390,7 +8390,7 @@
 
     move-result-object v0
 
-    const-string v5, "Spoofing & integrity"
+    const-string v5, "Integrity"
 
     invoke-virtual {v0, v5}, Landroidx/preference/PreferenceScreen;->setTitle(Ljava/lang/CharSequence;)V
 
@@ -8408,9 +8408,9 @@
 
     const-string v5, "persist.sys.spoof.master"
 
-    const-string v6, "Enable spoofing"
+    const-string v6, "Enable Integrity spoofing"
 
-    const-string v7, "Global switch for device spoofing and integrity features"
+    const-string v7, "Global switch for Play Integrity, keybox & app spoofing"
 
     const/4 v8, 0x1
 
@@ -8438,27 +8438,7 @@
 
     const-string v6, "Google Play Store"
 
-    const-string v7, "Spoof Store identity (Pixel 6a Beta profile)"
-
-    const/4 v8, 0x1
-
-    invoke-direct/range {v2 .. v8}, Lcom/android/settings/spoof/SpoofSettingsFragment;->addMiuiPref(Landroidx/preference/PreferenceCategory;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V
-
-    const-string v5, "persist.sys.spoof.photos"
-
-    const-string v6, "Google Photos"
-
-    const-string v7, "Unlimited original-quality backup (Pixel XL)"
-
-    const/4 v8, 0x1
-
-    invoke-direct/range {v2 .. v8}, Lcom/android/settings/spoof/SpoofSettingsFragment;->addMiuiPref(Landroidx/preference/PreferenceCategory;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V
-
-    const-string v5, "persist.sys.spoof.disable_secure_window"
-
-    const-string v6, "Disable secure window flag"
-
-    const-string v7, "Allow screenshots and screen recording across all apps"
+    const-string v7, "Spoof Store identity using active PIF profile"
 
     const/4 v8, 0x1
 
@@ -8486,7 +8466,7 @@
 
     const-string v6, "Clear custom profile"
 
-    const-string v7, "Revert to default hardcoded profile"
+    const-string v7, "Revert to default built-in profile"
 
     const/4 v8, 0x0
 
@@ -8557,6 +8537,54 @@
     const/4 v8, 0x0
 
     invoke-direct/range {v2 .. v8}, Lcom/android/settings/spoof/SpoofSettingsFragment;->addMiuiPref(Landroidx/preference/PreferenceCategory;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V
+
+    const-string v5, "persist.sys.spoof.photos"
+
+    const-string v6, ""
+
+    const-string v7, ""
+
+    const/4 v8, 0x1
+
+    invoke-direct/range {v2 .. v8}, Lcom/android/settings/spoof/SpoofSettingsFragment;->addMiuiPref(Landroidx/preference/PreferenceCategory;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V
+
+    const-string v5, "persist.sys.spoof.photos"
+
+    invoke-virtual {p0, v5}, Lcom/android/settings/spoof/SpoofSettingsFragment;->findPreference(Ljava/lang/CharSequence;)Landroidx/preference/Preference;
+
+    move-result-object v5
+
+    if-eqz v5, :cond_skip_hide_persist_sys_spoof_photos
+
+    const/4 v6, 0x0
+
+    invoke-virtual {v5, v6}, Landroidx/preference/Preference;->setVisible(Z)V
+
+    :cond_skip_hide_persist_sys_spoof_photos
+
+    const-string v5, "persist.sys.spoof.disable_secure_window"
+
+    const-string v6, ""
+
+    const-string v7, ""
+
+    const/4 v8, 0x1
+
+    invoke-direct/range {v2 .. v8}, Lcom/android/settings/spoof/SpoofSettingsFragment;->addMiuiPref(Landroidx/preference/PreferenceCategory;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V
+
+    const-string v5, "persist.sys.spoof.disable_secure_window"
+
+    invoke-virtual {p0, v5}, Lcom/android/settings/spoof/SpoofSettingsFragment;->findPreference(Ljava/lang/CharSequence;)Landroidx/preference/Preference;
+
+    move-result-object v5
+
+    if-eqz v5, :cond_skip_hide_persist_sys_spoof_disable_secure_window
+
+    const/4 v6, 0x0
+
+    invoke-virtual {v5, v6}, Landroidx/preference/Preference;->setVisible(Z)V
+
+    :cond_skip_hide_persist_sys_spoof_disable_secure_window
 
     return-void
 .end method

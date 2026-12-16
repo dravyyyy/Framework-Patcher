@@ -6,6 +6,7 @@ import zipfile
 from pathlib import Path
 
 from .common import assemble_smali, disassemble_dex, run_cmd, sha256_file
+
 try:
     from .common import sanitize_smali_dir
 except ImportError:
@@ -149,15 +150,18 @@ def patch_settings(
     patches_dir: Path,
     work_dir: Path,
     include_spoof_ui: bool = True,
-    include_notif_ui: bool = True,
+    include_notif_ui: bool = False,
 ):
-    labels = (["SPOOF UI"] if include_spoof_ui else []) + (["CN NOTIF FIX UI"] if include_notif_ui else [])
-    if not labels:
-        print("[i] Skipping Settings.apk (no UI features selected).")
+    # Integrity-only: CN notification UI is handled by Sus Labs -> System
+    if not include_spoof_ui:
+        print("[i] Skipping Settings.apk (Integrity UI disabled).")
         return
 
+    embed_in_suslabs = os.environ.get("FFP_EMBED_IN_SUSLABS", "1").strip().lower() not in ("0", "false", "no")
+    mode_tag = "EMBEDDED IN SUS LABS -> INTEGRITY" if embed_in_suslabs else "STANDALONE TOP-LEVEL ENTRY"
+
     print("\n" + "=" * 65)
-    print(f">>> PATCHING SETTINGS.APK [A12-A17 RESOURCE-FREE AXML] ({' + '.join(labels)})")
+    print(f">>> PATCHING SETTINGS.APK [A12-A17 RESOURCE-FREE | {mode_tag}]")
     print("=" * 65)
 
     server_mod = _load_server_module()
@@ -166,24 +170,18 @@ def patch_settings(
         shutil.rmtree(settings_work)
     settings_work.mkdir(parents=True, exist_ok=True)
 
-    smali_sources: list[tuple[Path, str]] = []
-    marker_classes: set[str] = set()
-    if include_spoof_ui:
-        smali_sources.append((spoof_dir / "smali/com/android/settings/spoof", "com/android/settings/spoof"))
-        marker_classes.add("Lcom/android/settings/spoof/SpoofSettingsFragment;")
-    if include_notif_ui:
-        smali_sources.append((notif_dir / "smali/com/android/settings/notiffix", "com/android/settings/notiffix"))
-        marker_classes.add("Lcom/android/settings/notiffix/NotifFixSettingsFragment;")
+    smali_sources = [(spoof_dir / "smali/com/android/settings/spoof", "com/android/settings/spoof")]
+    marker_classes = {"Lcom/android/settings/spoof/SpoofSettingsFragment;"}
 
     seed_dex = spoof_dir / "bin/classes.dex"
     if not seed_dex.is_file():
         raise RuntimeError(f"Seed classes.dex not found at {seed_dex}")
 
-    ui_dex = settings_work / "ffp_ui.dex"
-    print("[*] Assembling FFP Settings UI Smali into standalone DEX...")
+    ui_dex = settings_work / "ffp_integrity_ui.dex"
+    print("[*] Assembling Integrity UI Smali into standalone DEX...")
     _assemble_ui_dex(smali_sources, seed_dex, settings_work, ui_dex)
     dex_bytes = ui_dex.read_bytes()
-    print(f"[+] Built UI DEX ({len(dex_bytes)} bytes, SHA-256: {sha256_file(ui_dex)})")
+    print(f"[+] Built Integrity UI DEX ({len(dex_bytes)} bytes, SHA-256: {sha256_file(ui_dex)})")
 
     unaligned = settings_work / "Settings_unaligned.apk"
     patched_xml_map: dict[str, bytes] = {}
@@ -193,8 +191,9 @@ def patch_settings(
         if "AndroidManifest.xml" not in names:
             raise RuntimeError("AndroidManifest.xml not found inside Settings.apk")
 
-        entries_to_add = []
-        if include_spoof_ui:
+        if embed_in_suslabs:
+            print("[i] Skipping top-level Settings AXML entry (hosted inside Sus Labs -> Integrity)")
+        else:
             xml_path = _pick_target_xml(
                 server_mod,
                 zin,
@@ -202,36 +201,17 @@ def patch_settings(
             )
             if not xml_path:
                 raise RuntimeError("Could not locate any target Settings menu XML in Settings.apk")
-            entries_to_add.append((
-                xml_path,
+            new_bytes, changed = _inject_fragment_axml(
+                server_mod,
+                zin.read(xml_path),
                 "com.android.settings.spoof.SpoofSettingsFragment",
                 "device_spoof_pif_settings",
-                "Spoofing & integrity",
-                "Play Integrity, keybox, app spoofing & FLAG_SECURE",
-            ))
-
-        if include_notif_ui:
-            xml_path = _pick_target_xml(
-                server_mod,
-                zin,
-                ["res/xml/notification_status_bar_settings.xml", "res/xml/other_personal_settings.xml"],
+                "Integrity",
+                "Play Integrity, PIF profile, keybox & app spoofing",
             )
-            if not xml_path:
-                raise RuntimeError("Could not locate any target Notification Settings XML in Settings.apk")
-            entries_to_add.append((
-                xml_path,
-                "com.android.settings.notiffix.NotifFixSettingsFragment",
-                "cn_notif_fix_settings",
-                "CN notification fix",
-                "Keep GMS/FCM push alive without switching ROM to Global",
-            ))
-
-        for xml_path, frag_cls, key, title, summary in entries_to_add:
-            cur_bytes = patched_xml_map.get(xml_path) or zin.read(xml_path)
-            new_bytes, changed = _inject_fragment_axml(server_mod, cur_bytes, frag_cls, key, title, summary)
             patched_xml_map[xml_path] = new_bytes
             status = "injected" if changed else "already present"
-            print(f"[+] AXML {xml_path}: {frag_cls} ({status})")
+            print(f"[+] AXML {xml_path}: SpoofSettingsFragment ({status})")
 
         existing_dexes = [n for n in names if re.match(r"^classes\d*\.dex$", n)]
         replace_dex_name = ""
@@ -246,11 +226,11 @@ def patch_settings(
 
         if replace_dex_name:
             target_dex_name = replace_dex_name
-            print(f"[*] Updating existing FFP UI DEX slot: {target_dex_name}")
+            print(f"[*] Updating existing Integrity UI DEX slot: {target_dex_name}")
         else:
             next_idx = (max(server_mod.dex_sort_key(n) for n in existing_dexes) + 1) if existing_dexes else 2
             target_dex_name = "classes.dex" if not existing_dexes else f"classes{next_idx}.dex"
-            print(f"[+] Appending FFP UI DEX as: {target_dex_name}")
+            print(f"[+] Appending Integrity UI DEX as: {target_dex_name}")
 
         with zipfile.ZipFile(unaligned, "w") as zout:
             for info in zin.infolist():

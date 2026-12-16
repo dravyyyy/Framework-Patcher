@@ -399,7 +399,7 @@ def patch_framework(
     patches_dir: Path,
     work_dir: Path,
     enable_pif: bool = True,
-    enable_flag_secure: bool = True,
+    enable_flag_secure: bool = False,
 ):
     print("\n" + "=" * 65)
     print(f">>> PATCHING FRAMEWORK.JAR [A12-A17] (pif={enable_pif}, flag_secure={enable_flag_secure})")

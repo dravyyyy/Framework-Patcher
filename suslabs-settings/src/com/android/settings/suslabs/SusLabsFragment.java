@@ -8,14 +8,26 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 /**
- * Sus Labs v2.0.0 — Clean Native MIUI / HyperOS Main Menu.
- * Play Integrity / PIF / Keybox is handled cleanly by FrameworksForge/FrameworkForgePatcher.
+ * Sus Labs v2.1.0 — Unified Native MIUI / HyperOS Hub (Android 12-17).
+ * Play Integrity / PIF / Keybox / Per-App Spoofing (powered by FrameworkForgePatcher)
+ * is integrated directly under Sus Labs -> Integrity with zero duplicate Settings entries.
  */
 public class SusLabsFragment extends BaseSusLabsFragment {
+
+    private static final String INTEGRITY_FRAGMENT = "com.android.settings.spoof.SpoofSettingsFragment";
 
     private Preference osTile;
     private Preference hooksTile;
     private Preference ffpTile;
+
+    private static boolean hasIntegrityFragment() {
+        try {
+            Class.forName(INTEGRITY_FRAGMENT);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
 
     @Override
     protected String getPageTitle() {
@@ -43,14 +55,26 @@ public class SusLabsFragment extends BaseSusLabsFragment {
                 });
 
         ffpTile = addAction(ctx, catStatus,
-                "Play Integrity (FrameworkForgePatcher)",
+                "Play Integrity",
                 "Checking...",
                 () -> {
                     refreshStates();
-                    postToast("Open Spoofing & Integrity in Settings for PIF / Keybox");
+                    postToast("Open Integrity below to manage PIF, keybox & app spoofing");
                 });
 
         PreferenceCategory catMods = addCategory(ctx, screen, "Modules");
+
+        if (hasIntegrityFragment()) {
+            addSubPage(ctx, catMods,
+                    "Integrity",
+                    "Play Integrity, PIF profile, keybox & app spoofing",
+                    INTEGRITY_FRAGMENT);
+        } else {
+            addAction(ctx, catMods,
+                    "Integrity",
+                    "Enable Play Integrity (FrameworkForge) when building Settings.apk",
+                    () -> postToast("Rebuild with Play Integrity enabled to activate this page"));
+        }
 
         addSubPage(ctx, catMods,
                 "Root hiding",
