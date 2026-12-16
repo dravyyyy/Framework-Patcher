@@ -687,11 +687,16 @@ public final class SusLabsStore {
                         if (obj.optString("DEVICE", "").isEmpty()) obj.put("DEVICE", left[2]);
                     }
                     String[] mid = colonParts[1].split("/");
-                    if (mid.length >= 1 && obj.optString("RELEASE", "").isEmpty()) {
-                        obj.put("RELEASE", mid[0]);
-                    }
                     if (mid.length >= 2 && obj.optString("ID", "").isEmpty()) {
                         obj.put("ID", mid[1]);
+                    }
+                    if (mid.length >= 1 && obj.optString("RELEASE", "").isEmpty()) {
+                        String relVal = mid[0].trim();
+                        if (!relVal.isEmpty() && !Character.isDigit(relVal.charAt(0))) {
+                            String bidCheck = obj.optString("ID", "");
+                            relVal = bidCheck.startsWith("DP") ? "17" : "16";
+                        }
+                        obj.put("RELEASE", relVal);
                     }
                     if (mid.length >= 3 && obj.optString("INCREMENTAL", "").isEmpty()) {
                         obj.put("INCREMENTAL", mid[2]);

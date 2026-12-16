@@ -61,6 +61,7 @@ VALID_KITS = (
     "root_hide",
     "gphotos+root_hide",
     "gphotos_120fps+root_hide",
+    "suslabs_framework",
 )
 
 
@@ -1750,6 +1751,25 @@ def build_play_integrity_smali() -> str:
     return v0
 .end method
 
+.method public static spoofPropLong(Ljava/lang/String;)J
+    .locals 2
+
+    sget-boolean v0, Lcom/internal/PlayIntegrityUtils;->sPifActive:Z
+    if-eqz v0, :cond_lpass
+    if-eqz p0, :cond_lpass
+
+    :try_start_0
+    invoke-static {p0}, Lcom/internal/KeyboxEngine;->spoofPifPropLong(Ljava/lang/String;)J
+    move-result-wide v0
+    return-wide v0
+    :try_end_0
+    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :cond_lpass
+
+    :cond_lpass
+    const-wide/16 v0, -0x1
+    return-wide v0
+.end method
+
 .method public static onGetCertificateChain([Ljava/security/cert/Certificate;)[Ljava/security/cert/Certificate;
     .locals 5
 
@@ -2323,6 +2343,26 @@ def hook_sysprops_smali(text: str) -> tuple[str, int]:
     if ok:
         hooks += 1
 
+    long_hook = (
+        "    invoke-static/range {p0 .. p0}, Lcom/internal/PlayIntegrityUtils;->spoofPropLong(Ljava/lang/String;)J\n"
+        "    move-result-wide v0\n"
+        "    const-wide/16 v2, 0x0\n"
+        "    cmp-long v2, v0, v2\n"
+        "    if-ltz v2, :cond_pif_long_skip\n"
+        "    return-wide v0\n"
+        "    :cond_pif_long_skip"
+    )
+    text, ok = insert_at_method_top(
+        text,
+        "getLong(Ljava/lang/String;J)J",
+        long_hook,
+        "Lcom/internal/PlayIntegrityUtils;->spoofPropLong(Ljava/lang/String;)J",
+        min_locals=4,
+        param_regs=3,
+    )
+    if ok:
+        hooks += 1
+
     # ART verifier requires Boolean (const/4 0 or 1), NOT raw Integer, for Z return type
     bool_hook = (
         "    invoke-static/range {p0 .. p0}, Lcom/internal/RootHideUtils;->spoofPropInt(Ljava/lang/String;)I\n"
@@ -2464,7 +2504,7 @@ def inject_framework_jar(
 
     include_ppu = kit in ("gphotos", "gphotos_120fps", "gphotos+root_hide", "gphotos_120fps+root_hide")
     include_120fps = kit in ("gphotos_120fps", "gphotos_120fps+root_hide")
-    include_root_hide = kit in ("root_hide", "gphotos+root_hide", "gphotos_120fps+root_hide")
+    include_root_hide = kit in ("root_hide", "gphotos+root_hide", "gphotos_120fps+root_hide", "suslabs_framework")
 
     with tempfile.TemporaryDirectory(prefix="corepatch_fw_") as td:
         tmp_dir = Path(td)
@@ -2750,9 +2790,9 @@ def inject_framework_jar(
                 assemble_smali_dir(rhu_dir, out_dex, compile_api)
                 entry_map[rhu_target_dex] = out_dex.read_bytes()
 
-        # Merge compiled KeyboxEngine DEX if provided
+        # Always merge compiled KeyboxEngine DEX when provided (PixelPropsUtils also uses it on A16-A17)
         keybox_dex_name = ""
-        if include_root_hide and extra_dex_bytes and len(extra_dex_bytes) >= 112 and extra_dex_bytes[:4] == b"dex\n":
+        if (include_root_hide or include_ppu) and extra_dex_bytes and len(extra_dex_bytes) >= 112 and extra_dex_bytes[:4] == b"dex\n":
             can_reuse_kb = bool(
                 existing_kb_dex
                 and existing_kb_dex not in dexes_to_patch
@@ -3087,6 +3127,13 @@ def insert_toggle_hook_for_overloads(
                             m_loc = re.match(r"^(\s*\.locals\s+)(\d+)(.*)$", cur.rstrip("\r\n"))
                             if m_loc and int(m_loc.group(2)) < 1:
                                 cur = f"{m_loc.group(1)}1{m_loc.group(3)}\n"
+                            out.append(cur)
+                            j += 1
+                            continue
+                        if st.startswith(".registers "):
+                            m_reg = re.match(r"^(\s*\.registers\s+)(\d+)(.*)$", cur.rstrip("\r\n"))
+                            if m_reg and int(m_reg.group(2)) < 1:
+                                cur = f"{m_reg.group(1)}1{m_reg.group(3)}\n"
                             out.append(cur)
                             j += 1
                             continue

@@ -1,5 +1,5 @@
 ui_print "*************************************************"
-ui_print "   Sus Labs v1.0.5 DroidGuardHookFix Pure Native by susdraven"
+ui_print "   Sus Labs v1.0.6 FinalFix Pure Native by susdraven"
 ui_print "   Zero Extra APK (Native inside Settings.apk)"
 ui_print "   Bootloop Auto-Disable Guard: ENABLED"
 ui_print "*************************************************"
@@ -68,6 +68,14 @@ if [ -f "$MODPATH/system/framework/framework.jar" ]; then
 fi
 
 set_perm_recursive "$MODPATH/system" 0 0 0755 0644
+
+# Enforce system_lib_file SELinux label so gms.unstable can dlopen libsuslabs_prop.so
+for LIBF in "$MODPATH/system/lib64/libsuslabs_prop.so" "$MODPATH/system/lib/libsuslabs_prop.so"; do
+  if [ -f "$LIBF" ]; then
+    set_perm "$LIBF" 0 0 0644 u:object_r:system_lib_file:s0
+    chcon u:object_r:system_lib_file:s0 "$LIBF" 2>/dev/null || true
+  fi
+done
 
 # Use 0-byte regular files (0644) instead of c 0 0 whiteouts:
 # Works reliably on HybridMount ext4 OverlayFS, KSU OverlayFS, APatch, and Magic Mount

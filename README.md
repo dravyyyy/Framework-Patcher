@@ -1,8 +1,8 @@
-# Framework-Patcher & Sus Labs v1.0.5 (Pure Native Edition)
+# Framework-Patcher & Sus Labs v1.0.6 (FinalFix Pure Native Edition)
 
 Browser-based Android 12–17 Framework / CorePatch / DSV / Secure Flag / HyperOS CN Notification patcher with **Sus Labs** integrated natively inside **`Settings.apk`** and **stealth GOT-only C++ property spoofing (`libsuslabs_prop.so`)**—zero Zygisk, zero TrickyStore, zero PlayIntegrityFork, zero external modules.
 
-## Pure Native Architecture (`v1.0.5`)
+## Pure Native Architecture (`v1.0.6`)
 - **`Settings.apk` (`com.android.settings.suslabs`)**: 4 focused native pages (**Integrity**, **Root Hiding**, **Spoof**, **System**). Zero `AndroidManifest.xml` / `resources.arsc` edits; preserves original platform signature in both single-file and batch GitHub Actions modes.
 - **Stealth GOT-Only Native Property Spoofer (`suslabs-native/suslabs_prop.c` → `/system/lib64/libsuslabs_prop.so`)**: Automatically compiled by GitHub Actions (arm64-v8a + armeabi-v7a, 4KB/16KB page-size safe), embedded into `framework.jar`, and auto-extracted by `customize.sh`. Uses pure RELRO-restoring GOT/PLT hooking on `__system_property_read_callback` and `__system_property_get` only—with zero anonymous `rwxp` mappings, zero `libc.so` `.text` inline writes, and zero `dlopen`/`dlsym` namespace interference—plus on-demand `nativeRescanProps()` for late-loaded DroidGuard libraries.
 - **Pure-Java `KeyboxEngine` (`suslabs-framework/src/com/internal/KeyboxEngine.java`)**: Context-aware Android 12–17 static-final `Build` writer, Conscrypt-clean SEC1/PKCS#1/PKCS#8 keybox loader, `ATTEST_KEY` 1-element leaf bypass, `BasicConstraints` preservation, and Keymaster 3–4 / KeyMint 1–4 attestation leaf re-signer.

@@ -19,6 +19,7 @@ on:
           - root_hide
           - gphotos+root_hide
           - gphotos_120fps+root_hide
+          - suslabs_framework
           - suslabs_settings
           - suslabs_services
           - suslabs_miui_services
@@ -70,7 +71,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .suslabs-cache
-          key: suslabs-v1.0.5-cache-${{ hashFiles('suslabs-settings/src/**', 'suslabs-settings/stubs/**', 'suslabs-framework/src/**', 'suslabs-native/**') }}
+          key: suslabs-v1.0.6-cache-${{ hashFiles('suslabs-settings/src/**', 'suslabs-settings/stubs/**', 'suslabs-framework/src/**', 'suslabs-native/**') }}
 
       - name: Resolve execution mode & Android version label
         id: ctx
@@ -314,8 +315,8 @@ jobs:
                 fi
                 if [ -n "$NDK_ROOT" ] && [ -d "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin" ]; then
                   TC="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
-                  CC64=$(ls -v "$TC"/aarch64-linux-android3*-clang "$TC"/aarch64-linux-android2*-clang 2>/dev/null | head -n 1 || true)
-                  CC32=$(ls -v "$TC"/armv7a-linux-androideabi3*-clang "$TC"/armv7a-linux-androideabi2*-clang 2>/dev/null | head -n 1 || true)
+                  CC64=$(ls -v "$TC"/aarch64-linux-android31-clang "$TC"/aarch64-linux-android3*-clang 2>/dev/null | head -n 1 || ls -v "$TC"/aarch64-linux-android2*-clang 2>/dev/null | tail -n 1 || true)
+                  CC32=$(ls -v "$TC"/armv7a-linux-androideabi31-clang "$TC"/armv7a-linux-androideabi3*-clang 2>/dev/null | head -n 1 || ls -v "$TC"/armv7a-linux-androideabi2*-clang 2>/dev/null | tail -n 1 || true)
                   if [ -n "$CC64" ]; then
                     "$CC64" -std=c11 -shared -fPIC -O2 -Wl,-z,max-page-size=16384 -Wl,-soname,libsuslabs_prop.so suslabs-native/suslabs_prop.c -o .suslabs-cache/libsuslabs_prop_64.so -ldl
                     echo "Compiled arm64-v8a libsuslabs_prop.so ($(wc -c < .suslabs-cache/libsuslabs_prop_64.so) bytes)"
@@ -487,7 +488,7 @@ jobs:
           }
 
           case "$FW_KIT" in
-            gphotos|gphotos_120fps|root_hide|gphotos+root_hide|gphotos_120fps+root_hide)
+            gphotos|gphotos_120fps|root_hide|gphotos+root_hide|gphotos_120fps+root_hide|suslabs_framework)
               EFFECTIVE_FW_KIT="$FW_KIT" ;;
             *)
               EFFECTIVE_FW_KIT="gphotos_120fps+root_hide" ;;
@@ -516,8 +517,8 @@ jobs:
                 fi
                 if [ -n "$NDK_ROOT" ] && [ -d "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin" ]; then
                   TC="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
-                  CC64=$(ls -v "$TC"/aarch64-linux-android3*-clang "$TC"/aarch64-linux-android2*-clang 2>/dev/null | head -n 1 || true)
-                  CC32=$(ls -v "$TC"/armv7a-linux-androideabi3*-clang "$TC"/armv7a-linux-androideabi2*-clang 2>/dev/null | head -n 1 || true)
+                  CC64=$(ls -v "$TC"/aarch64-linux-android31-clang "$TC"/aarch64-linux-android3*-clang 2>/dev/null | head -n 1 || ls -v "$TC"/aarch64-linux-android2*-clang 2>/dev/null | tail -n 1 || true)
+                  CC32=$(ls -v "$TC"/armv7a-linux-androideabi31-clang "$TC"/armv7a-linux-androideabi3*-clang 2>/dev/null | head -n 1 || ls -v "$TC"/armv7a-linux-androideabi2*-clang 2>/dev/null | tail -n 1 || true)
                   if [ -n "$CC64" ]; then
                     "$CC64" -std=c11 -shared -fPIC -O2 -Wl,-z,max-page-size=16384 -Wl,-soname,libsuslabs_prop.so suslabs-native/suslabs_prop.c -o .suslabs-cache/libsuslabs_prop_64.so -ldl
                     echo "Compiled arm64-v8a libsuslabs_prop.so ($(wc -c < .suslabs-cache/libsuslabs_prop_64.so) bytes)"
@@ -550,7 +551,12 @@ jobs:
           if [ -n "$MIUI_URL" ]; then
             curl -fL --retry 3 "$(normalize_url "$MIUI_URL")" -o work/miui-services.jar
             python3 server.py --patch-miui-services work/miui-services.jar work/batch_out/rom_files/miui-services.jar --api "$API_LVL"
-            cp work/batch_out/rom_files/miui-services.jar work/mod/system/framework/miui-services.jar
+            if [ "$API_LVL" -ge 33 ] 2>/dev/null; then
+              mkdir -p work/mod/system/system_ext/framework
+              cp work/batch_out/rom_files/miui-services.jar work/mod/system/system_ext/framework/miui-services.jar
+            else
+              cp work/batch_out/rom_files/miui-services.jar work/mod/system/framework/miui-services.jar
+            fi
           fi
 
           if [ -n "$SETTINGS_URL" ]; then
@@ -583,8 +589,8 @@ jobs:
             cat > work/mod/module.prop <<EOF
           id=dsv_corepatch_module
           name=Sus Labs Integrated (Settings + Framework)
-          version=v1.0.5
-          versionCode=105
+          version=v1.0.6
+          versionCode=106
           author=susdraven
           description=Sus Labs integrated natively into Settings.apk + toggle-aware framework/services/miui-services (API ${API_LVL}). Zero extra APK.
           EOF

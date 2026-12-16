@@ -1,16 +1,11 @@
 /*
- * Sus Labs v1.0.5 — Stealth Pure-GOT Property Spoofer (libsuslabs_prop.so)
+ * Sus Labs v1.0.6 — Stealth Pure-GOT Property Spoofer (libsuslabs_prop.so)
  * Zero external dependencies (libc + libdl only). 4KB & 16KB page-size safe.
- * - ZERO anonymous rwxp mmap pages and ZERO libc.so .text inline patching
- *   (avoids DroidGuard /proc/self/maps rwxp and libc integrity checks).
- * - Never hooks dlopen or dlsym. Hooks android_dlopen_ext ONLY in
- *   libnativeloader.so's GOT (which passes explicit android_dlextinfo
- *   namespaces) so late-loaded DroidGuard ELFs (app_dg_cache/.../the.apk)
- *   are GOT-hooked immediately upon load, BEFORE JNI_OnLoad or native
- *   property reads execute.
- * - Pure RELRO-restoring GOT/PLT hooking of __system_property_read_callback,
- *   __system_property_read, and __system_property_get.
- * - Exports nativeRescanProps() as an on-demand fallback rescan trigger.
+ * - ZERO anonymous rwxp mmap pages and ZERO libc.so .text inline patching.
+ * - Supports DT_JMPREL, DT_RELA/DT_REL, and Android packed DT_ANDROID_RELA/REL (APS2).
+ * - Uses PT_LOAD + PT_GNU_RELRO segments for page protections (no /proc/self/maps spam).
+ * - Hooks android_dlopen_ext & dlopen ONLY in libnativeloader.so's GOT so late-loaded
+ *   DroidGuard ELFs (app_dg_cache/.../the.apk) are hooked before JNI_OnLoad runs.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -55,6 +50,22 @@ typedef Elf32_Rel ElfRel;
 #define R_ARM_GLOB_DAT 21
 #endif
 
+#ifndef DT_ANDROID_REL
+#define DT_ANDROID_REL     0x6000000f
+#define DT_ANDROID_RELSZ   0x60000010
+#define DT_ANDROID_RELA    0x60000011
+#define DT_ANDROID_RELASZ  0x60000012
+#endif
+
+#ifndef PT_GNU_RELRO
+#define PT_GNU_RELRO 0x6474e552
+#endif
+
+#define RELOCATION_GROUPED_BY_INFO_FLAG         1
+#define RELOCATION_GROUPED_BY_OFFSET_DELTA_FLAG 2
+#define RELOCATION_GROUPED_BY_ADDEND_FLAG       4
+#define RELOCATION_GROUP_HAS_ADDEND_FLAG        8
+
 #define MAX_PROPS   96
 #define MAX_KEY_LEN 96
 #define MAX_VAL_LEN 256
@@ -76,11 +87,13 @@ typedef void (*orig_read_cb_t)(const prop_info *pi, prop_cb_t callback, void *co
 typedef int (*orig_prop_read_t)(const prop_info *pi, char *name, char *value);
 typedef int (*orig_prop_get_t)(const char *name, char *value);
 typedef void *(*orig_android_dlopen_ext_t)(const char *filename, int flags, const void *extinfo);
+typedef void *(*orig_dlopen_t)(const char *filename, int flags);
 
 static orig_read_cb_t g_orig_read_cb = NULL;
 static orig_prop_read_t g_orig_prop_read = NULL;
 static orig_prop_get_t g_orig_prop_get = NULL;
 static orig_android_dlopen_ext_t g_orig_android_dlopen_ext = NULL;
+static orig_dlopen_t g_orig_dlopen = NULL;
 
 static int resolve_and_scan_got(void);
 
@@ -140,7 +153,7 @@ static void legacy_read_bridge_cb(void *cookie, const char *name, const char *va
     if (!ctx) return;
     if (ctx->out_name && name) {
         size_t nlen = strlen(name);
-        if (nlen >= 32) nlen = 31; /* PROP_NAME_MAX legacy bound */
+        if (nlen >= 32) nlen = 31;
         memcpy(ctx->out_name, name, nlen);
         ctx->out_name[nlen] = '\0';
     }
@@ -193,36 +206,68 @@ static void *hooked_android_dlopen_ext(const char *filename, int flags, const vo
     return handle;
 }
 
-static int query_page_prot(uintptr_t addr) {
-    FILE *fp = fopen("/proc/self/maps", "r");
-    if (!fp) return PROT_READ;
-    char line[512];
-    int prot = PROT_READ;
-    while (fgets(line, sizeof(line), fp)) {
-        unsigned long long s = 0, e = 0;
-        char perms[8] = {0};
-        if (sscanf(line, "%llx-%llx %4s", &s, &e, perms) == 3) {
-            if (addr >= (uintptr_t)s && addr < (uintptr_t)e) {
-                prot = 0;
-                if (perms[0] == 'r') prot |= PROT_READ;
-                if (perms[1] == 'w') prot |= PROT_WRITE;
-                if (perms[2] == 'x') prot |= PROT_EXEC;
-                break;
-            }
-        }
+static void *hooked_dlopen(const char *filename, int flags) {
+    if (!g_orig_dlopen) return NULL;
+    void *handle = g_orig_dlopen(filename, flags);
+    if (handle && !t_in_dlopen_hook) {
+        t_in_dlopen_hook = 1;
+        resolve_and_scan_got();
+        t_in_dlopen_hook = 0;
     }
-    fclose(fp);
-    return prot;
+    return handle;
 }
 
-static int patch_got_slot(void **slot, void *replacement) {
-    if (!slot || !replacement) return 0;
+static int addr_in_pt_load(const struct dl_phdr_info *info, uintptr_t addr, size_t len, int *out_prot) {
+    uintptr_t base = (uintptr_t)info->dlpi_addr;
+    int found = 0;
+    int prot = PROT_READ;
+    for (int i = 0; i < info->dlpi_phnum; i++) {
+        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+        if (ph->p_type != PT_LOAD || ph->p_memsz == 0) continue;
+        uintptr_t seg_start = base + (uintptr_t)ph->p_vaddr;
+        uintptr_t seg_end = seg_start + (uintptr_t)ph->p_memsz;
+        if (addr >= seg_start && (addr + len) <= seg_end) {
+            prot = 0;
+            if (ph->p_flags & PF_R) prot |= PROT_READ;
+            if (ph->p_flags & PF_W) prot |= PROT_WRITE;
+            if (ph->p_flags & PF_X) prot |= PROT_EXEC;
+            found = 1;
+            break;
+        }
+    }
+    if (!found) return 0;
+    for (int i = 0; i < info->dlpi_phnum; i++) {
+        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+        if (ph->p_type != PT_GNU_RELRO || ph->p_memsz == 0) continue;
+        uintptr_t r_start = base + (uintptr_t)ph->p_vaddr;
+        uintptr_t r_end = r_start + (uintptr_t)ph->p_memsz;
+        if (addr >= r_start && addr < r_end) {
+            prot &= ~PROT_WRITE;
+            break;
+        }
+    }
+    if (out_prot) *out_prot = prot;
+    return 1;
+}
+
+static uintptr_t resolve_dyn_ptr(const struct dl_phdr_info *info, uintptr_t val) {
+    if (val == 0) return 0;
+    if (addr_in_pt_load(info, val, 1, NULL)) return val;
+    uintptr_t cand = (uintptr_t)info->dlpi_addr + val;
+    if (addr_in_pt_load(info, cand, 1, NULL)) return cand;
+    return 0;
+}
+
+static int patch_got_slot(const struct dl_phdr_info *info, void **slot, void *replacement) {
+    if (!info || !slot || !replacement) return 0;
+    int orig_prot = PROT_READ;
+    if (!addr_in_pt_load(info, (uintptr_t)slot, sizeof(void *), &orig_prot)) return 0;
     if (*slot == replacement) return 1;
+
     long page_sz = sysconf(_SC_PAGESIZE);
     if (page_sz <= 0) page_sz = 4096;
     uintptr_t addr = (uintptr_t)slot;
     uintptr_t page_start = addr & ~(uintptr_t)(page_sz - 1);
-    int orig_prot = query_page_prot(addr);
     int need_restore = ((orig_prot & PROT_WRITE) == 0);
     if (need_restore) {
         if (mprotect((void *)page_start, (size_t)page_sz, orig_prot | PROT_WRITE) != 0) {
@@ -243,6 +288,9 @@ static void *match_replacement(const char *sym_name, int is_nativeloader) {
         if (strcmp(sym_name, "android_dlopen_ext") == 0 && g_orig_android_dlopen_ext) {
             return (void *)&hooked_android_dlopen_ext;
         }
+        if (strcmp(sym_name, "dlopen") == 0 && g_orig_dlopen) {
+            return (void *)&hooked_dlopen;
+        }
         return NULL;
     }
     if (strcmp(sym_name, "__system_property_read_callback") == 0 && g_orig_read_cb) {
@@ -257,20 +305,101 @@ static void *match_replacement(const char *sym_name, int is_nativeloader) {
     return NULL;
 }
 
-static void scan_reloc_table(uintptr_t base, const ElfW(Sym) *symtab, const char *strtab,
+static void maybe_hook_rel(const struct dl_phdr_info *info, uintptr_t base,
+                           const ElfW(Sym) *symtab, const char *strtab,
+                           uintptr_t r_offset, uintptr_t r_info, int is_nativeloader) {
+    uintptr_t rtype = ELF_R_TYPE(r_info);
+    if (rtype != ELF_JUMP_SLOT && rtype != ELF_GLOB_DAT) return;
+    uintptr_t sym_idx = ELF_R_SYM(r_info);
+    const char *sym_name = strtab + symtab[sym_idx].st_name;
+    void *repl = match_replacement(sym_name, is_nativeloader);
+    if (repl) {
+        void **slot = (void **)(base + r_offset);
+        patch_got_slot(info, slot, repl);
+    }
+}
+
+static void scan_reloc_table(const struct dl_phdr_info *info, uintptr_t base,
+                             const ElfW(Sym) *symtab, const char *strtab,
                              const ElfRel *rels, size_t rel_bytes, int is_nativeloader) {
     if (!symtab || !strtab || !rels || rel_bytes == 0) return;
     size_t count = rel_bytes / sizeof(ElfRel);
     for (size_t i = 0; i < count; i++) {
-        uintptr_t rtype = ELF_R_TYPE(rels[i].r_info);
-        if (rtype != ELF_JUMP_SLOT && rtype != ELF_GLOB_DAT) continue;
-        uintptr_t sym_idx = ELF_R_SYM(rels[i].r_info);
-        const char *sym_name = strtab + symtab[sym_idx].st_name;
-        void *repl = match_replacement(sym_name, is_nativeloader);
-        if (repl) {
-            void **slot = (void **)(base + rels[i].r_offset);
-            patch_got_slot(slot, repl);
+        maybe_hook_rel(info, base, symtab, strtab,
+                       (uintptr_t)rels[i].r_offset, (uintptr_t)rels[i].r_info, is_nativeloader);
+    }
+}
+
+static int read_sleb128(const uint8_t **ptr, const uint8_t *end, int64_t *out) {
+    uint64_t val = 0;
+    unsigned shift = 0;
+    uint8_t byte = 0;
+    while (*ptr < end && shift < 64) {
+        byte = *(*ptr)++;
+        val |= ((uint64_t)(byte & 0x7F)) << shift;
+        shift += 7;
+        if ((byte & 0x80) == 0) break;
+    }
+    if (shift < 64 && (byte & 0x40)) {
+        val |= (~0ULL) << shift;
+    }
+    *out = (int64_t)val;
+    return 1;
+}
+
+static void scan_android_packed_relocs(const struct dl_phdr_info *info, uintptr_t base,
+                                       const ElfW(Sym) *symtab, const char *strtab,
+                                       const uint8_t *buf, size_t sz, int is_rela, int is_nativeloader) {
+    if (!symtab || !strtab || !buf || sz < 8) return;
+    if (memcmp(buf, "APS2", 4) != 0) return;
+    const uint8_t *p = buf + 4;
+    const uint8_t *end = buf + sz;
+    int64_t remaining = 0, r_offset = 0;
+    if (!read_sleb128(&p, end, &remaining) || !read_sleb128(&p, end, &r_offset)) return;
+
+    int64_t r_addend = 0;
+    while (remaining > 0 && p < end) {
+        int64_t group_size = 0, group_flags = 0;
+        if (!read_sleb128(&p, end, &group_size) || !read_sleb128(&p, end, &group_flags)) break;
+        if (group_size <= 0 || group_size > remaining) break;
+
+        int64_t group_off_delta = 0, group_r_info = 0;
+        if (group_flags & RELOCATION_GROUPED_BY_OFFSET_DELTA_FLAG) {
+            if (!read_sleb128(&p, end, &group_off_delta)) break;
         }
+        if (group_flags & RELOCATION_GROUPED_BY_INFO_FLAG) {
+            if (!read_sleb128(&p, end, &group_r_info)) break;
+        }
+        if (is_rela && (group_flags & RELOCATION_GROUP_HAS_ADDEND_FLAG) &&
+            (group_flags & RELOCATION_GROUPED_BY_ADDEND_FLAG)) {
+            int64_t delta_add = 0;
+            if (!read_sleb128(&p, end, &delta_add)) break;
+            r_addend += delta_add;
+        }
+
+        for (int64_t i = 0; i < group_size && p <= end; i++) {
+            if (group_flags & RELOCATION_GROUPED_BY_OFFSET_DELTA_FLAG) {
+                r_offset += group_off_delta;
+            } else {
+                int64_t d = 0;
+                if (!read_sleb128(&p, end, &d)) return;
+                r_offset += d;
+            }
+            int64_t r_info = group_r_info;
+            if (!(group_flags & RELOCATION_GROUPED_BY_INFO_FLAG)) {
+                if (!read_sleb128(&p, end, &r_info)) return;
+            }
+            if (is_rela && (group_flags & RELOCATION_GROUP_HAS_ADDEND_FLAG) &&
+                !(group_flags & RELOCATION_GROUPED_BY_ADDEND_FLAG)) {
+                int64_t delta_add = 0;
+                if (!read_sleb128(&p, end, &delta_add)) return;
+                r_addend += delta_add;
+            }
+            (void)r_addend;
+            maybe_hook_rel(info, base, symtab, strtab,
+                           (uintptr_t)r_offset, (uintptr_t)r_info, is_nativeloader);
+        }
+        remaining -= group_size;
     }
 }
 
@@ -316,34 +445,51 @@ static int phdr_callback(struct dl_phdr_info *info, size_t size, void *data) {
     size_t pltrelsz = 0;
     const ElfRel *rel = NULL;
     size_t relsz = 0;
+    const uint8_t *android_rel = NULL;
+    size_t android_relsz = 0;
+    int android_is_rela = USE_RELA;
 
     for (const ElfW(Dyn) *d = dyn; d->d_tag != DT_NULL; d++) {
         switch (d->d_tag) {
             case DT_SYMTAB:
-                symtab = (const ElfW(Sym) *)(d->d_un.d_ptr > base ? d->d_un.d_ptr : base + d->d_un.d_ptr);
+                symtab = (const ElfW(Sym) *)resolve_dyn_ptr(info, (uintptr_t)d->d_un.d_ptr);
                 break;
             case DT_STRTAB:
-                strtab = (const char *)(d->d_un.d_ptr > base ? d->d_un.d_ptr : base + d->d_un.d_ptr);
+                strtab = (const char *)resolve_dyn_ptr(info, (uintptr_t)d->d_un.d_ptr);
                 break;
             case DT_JMPREL:
-                jmprel = (const ElfRel *)(d->d_un.d_ptr > base ? d->d_un.d_ptr : base + d->d_un.d_ptr);
+                jmprel = (const ElfRel *)resolve_dyn_ptr(info, (uintptr_t)d->d_un.d_ptr);
                 break;
             case DT_PLTRELSZ:
                 pltrelsz = (size_t)d->d_un.d_val;
                 break;
 #if USE_RELA
             case DT_RELA:
-                rel = (const ElfRel *)(d->d_un.d_ptr > base ? d->d_un.d_ptr : base + d->d_un.d_ptr);
+                rel = (const ElfRel *)resolve_dyn_ptr(info, (uintptr_t)d->d_un.d_ptr);
                 break;
             case DT_RELASZ:
                 relsz = (size_t)d->d_un.d_val;
                 break;
+            case DT_ANDROID_RELA:
+                android_rel = (const uint8_t *)resolve_dyn_ptr(info, (uintptr_t)d->d_un.d_ptr);
+                android_is_rela = 1;
+                break;
+            case DT_ANDROID_RELASZ:
+                android_relsz = (size_t)d->d_un.d_val;
+                break;
 #else
             case DT_REL:
-                rel = (const ElfRel *)(d->d_un.d_ptr > base ? d->d_un.d_ptr : base + d->d_un.d_ptr);
+                rel = (const ElfRel *)resolve_dyn_ptr(info, (uintptr_t)d->d_un.d_ptr);
                 break;
             case DT_RELSZ:
                 relsz = (size_t)d->d_un.d_val;
+                break;
+            case DT_ANDROID_REL:
+                android_rel = (const uint8_t *)resolve_dyn_ptr(info, (uintptr_t)d->d_un.d_ptr);
+                android_is_rela = 0;
+                break;
+            case DT_ANDROID_RELSZ:
+                android_relsz = (size_t)d->d_un.d_val;
                 break;
 #endif
             default:
@@ -353,10 +499,13 @@ static int phdr_callback(struct dl_phdr_info *info, size_t size, void *data) {
 
     if (symtab && strtab) {
         if (jmprel && pltrelsz > 0) {
-            scan_reloc_table(base, symtab, strtab, jmprel, pltrelsz, is_nativeloader);
+            scan_reloc_table(info, base, symtab, strtab, jmprel, pltrelsz, is_nativeloader);
         }
         if (rel && relsz > 0) {
-            scan_reloc_table(base, symtab, strtab, rel, relsz, is_nativeloader);
+            scan_reloc_table(info, base, symtab, strtab, rel, relsz, is_nativeloader);
+        }
+        if (android_rel && android_relsz > 0) {
+            scan_android_packed_relocs(info, base, symtab, strtab, android_rel, android_relsz, android_is_rela, is_nativeloader);
         }
     }
     return 0;
@@ -377,9 +526,13 @@ static int resolve_and_scan_got(void) {
         if (!libdl) libdl = dlopen("libdl.so", RTLD_NOW);
         if (libdl) {
             g_orig_android_dlopen_ext = (orig_android_dlopen_ext_t)dlsym(libdl, "android_dlopen_ext");
+            g_orig_dlopen = (orig_dlopen_t)dlsym(libdl, "dlopen");
         }
         if (!g_orig_android_dlopen_ext) {
             g_orig_android_dlopen_ext = (orig_android_dlopen_ext_t)dlsym(RTLD_DEFAULT, "android_dlopen_ext");
+        }
+        if (!g_orig_dlopen) {
+            g_orig_dlopen = (orig_dlopen_t)dlsym(RTLD_DEFAULT, "dlopen");
         }
     }
     if (g_originals_ready) {

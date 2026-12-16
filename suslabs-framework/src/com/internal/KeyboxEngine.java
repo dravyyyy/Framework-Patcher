@@ -27,6 +27,7 @@ import java.security.Signature;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.security.interfaces.ECPrivateKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -366,6 +367,15 @@ public final class KeyboxEngine {
             if (mfr.isEmpty()) mfr = "Google";
             if (type.isEmpty()) type = "user";
             if (tags.isEmpty()) tags = "release-keys";
+            if (!release.isEmpty() && !Character.isDigit(release.charAt(0))) {
+                if (id.startsWith("DP")) release = "17";
+                else if (id.startsWith("ZP") || id.startsWith("BP")) release = "16";
+                else if (REAL_RELEASE != null && !REAL_RELEASE.isEmpty() && Character.isDigit(REAL_RELEASE.charAt(0))) {
+                    release = REAL_RELEASE;
+                } else {
+                    release = "16";
+                }
+            }
 
             boolean kbActive = isKeyboxActiveNow(cr);
             int firstApi = obj.optInt("DEVICE_INITIAL_SDK_INT", 0);
@@ -605,6 +615,14 @@ public final class KeyboxEngine {
         rescanNativePropsIfLoaded(false);
         Integer v = map.get(key);
         return v != null ? v.intValue() : -1;
+    }
+
+    public static long spoofPifPropLong(String key) {
+        HashMap<String, Integer> map = sPifIntProps;
+        if (map == null || key == null) return -1L;
+        rescanNativePropsIfLoaded(false);
+        Integer v = map.get(key);
+        return v != null ? v.longValue() : -1L;
     }
 
     // -----------------------------------------------------------------------
@@ -905,19 +923,31 @@ public final class KeyboxEngine {
         return false;
     }
 
-    private static byte[] forceLockedRootOfTrust(byte[] rotOuter, int attestVer) {
+    private static boolean isAllZero(byte[] arr) {
+        if (arr == null || arr.length == 0) return true;
+        for (byte b : arr) {
+            if (b != 0) return false;
+        }
+        return true;
+    }
+
+    private static byte[] forceLockedRootOfTrust(byte[] rotOuter, int attestVer, byte[] fallbackVbKey) {
         try {
             List<DerNode> seq = parseDerElements(rotOuter);
             if (seq.isEmpty()) return null;
             List<DerNode> fields = parseDerElements(seq.get(0).content);
             if (fields.size() < 3) return null;
             byte[] vbKey = fields.get(0).content;
-            if (vbKey == null || vbKey.length != 32) return null;
+            if (vbKey == null || vbKey.length != 32 || isAllZero(vbKey)) {
+                vbKey = (fallbackVbKey != null && fallbackVbKey.length == 32 && !isAllZero(fallbackVbKey))
+                        ? fallbackVbKey
+                        : sha256("suslabs_vbkey_" + Build.FINGERPRINT);
+            }
             if (attestVer <= 2 || fields.size() < 4) {
                 return derSeq(derOctet(vbKey), derBool(true), derEnum(0));
             }
             byte[] vbHash = fields.get(3).content;
-            if (vbHash == null || vbHash.length != 32) {
+            if (vbHash == null || vbHash.length != 32 || isAllZero(vbHash)) {
                 vbHash = resolveVerifiedBootHash();
             }
             return derSeq(derOctet(vbKey), derBool(true), derEnum(0), derOctet(vbHash));
@@ -947,6 +977,18 @@ public final class KeyboxEngine {
             int outSecLevel = strongBox ? 2 : 1;
             int outKmSecLevel = strongBox ? 2 : 1;
 
+            TreeMap<Integer, byte[]> teeMap = new TreeMap<>();
+            List<DerNode> teeNodes = parseDerElements(kdFields.get(7).content);
+            byte[] existingVbKey = null;
+            for (DerNode n : teeNodes) {
+                if (n.tagClass == 2) {
+                    teeMap.put(n.tagNum, n.raw);
+                    if (n.tagNum == 704) {
+                        existingVbKey = extractNonZeroVbKey(n.content);
+                    }
+                }
+            }
+
             byte[] parentRotRaw = null;
             byte[] parentOsVerRaw = null;
             byte[] parentOsPatchRaw = null;
@@ -975,7 +1017,7 @@ public final class KeyboxEngine {
                                     for (DerNode pn : pTeeNodes) {
                                         if (pn.tagClass != 2) continue;
                                         if (pn.tagNum == 704) {
-                                            byte[] cleanRot = forceLockedRootOfTrust(pn.content, outAttestVer);
+                                            byte[] cleanRot = forceLockedRootOfTrust(pn.content, outAttestVer, existingVbKey);
                                             if (cleanRot != null) {
                                                 parentRotRaw = derCtxExplicit(704, cleanRot);
                                             }
@@ -993,18 +1035,6 @@ public final class KeyboxEngine {
                             }
                         }
                     } catch (Throwable ignored) {
-                    }
-                }
-            }
-
-            TreeMap<Integer, byte[]> teeMap = new TreeMap<>();
-            List<DerNode> teeNodes = parseDerElements(kdFields.get(7).content);
-            byte[] existingVbKey = null;
-            for (DerNode n : teeNodes) {
-                if (n.tagClass == 2) {
-                    teeMap.put(n.tagNum, n.raw);
-                    if (n.tagNum == 704) {
-                        existingVbKey = extractNonZeroVbKey(n.content);
                     }
                 }
             }
@@ -1180,8 +1210,28 @@ public final class KeyboxEngine {
     private static X509Certificate buildAndSignLeaf(X509Certificate origLeaf, KeyboxEntry kb, byte[] patchedKeyDesc) {
         try {
             boolean isEc = "EC".equalsIgnoreCase(kb.privateKey.getAlgorithm());
+            String sigOid = "1.2.840.10045.4.3.2";
+            String jcaAlg = "SHA256withECDSA";
+            if (isEc) {
+                int fieldBits = 256;
+                try {
+                    if (kb.privateKey instanceof ECPrivateKey) {
+                        fieldBits = ((ECPrivateKey) kb.privateKey).getParams().getCurve().getField().getFieldSize();
+                    }
+                } catch (Throwable ignored) {
+                }
+                if (fieldBits >= 512) {
+                    sigOid = "1.2.840.10045.4.3.4";
+                    jcaAlg = "SHA512withECDSA";
+                } else if (fieldBits >= 384) {
+                    sigOid = "1.2.840.10045.4.3.3";
+                    jcaAlg = "SHA384withECDSA";
+                }
+            } else {
+                jcaAlg = "SHA256withRSA";
+            }
             byte[] sigAlgId = isEc
-                    ? derSeq(derOid("1.2.840.10045.4.3.2"))
+                    ? derSeq(derOid(sigOid))
                     : derSeq(derOid("1.2.840.113549.1.1.11"), new byte[]{0x05, 0x00});
 
             BigInteger serial = origLeaf.getSerialNumber();
@@ -1242,7 +1292,7 @@ public final class KeyboxEngine {
                     extensions
             );
 
-            Signature signer = Signature.getInstance(isEc ? "SHA256withECDSA" : "SHA256withRSA");
+            Signature signer = Signature.getInstance(jcaAlg);
             signer.initSign(kb.privateKey);
             signer.update(tbs);
             byte[] sigBytes = signer.sign();

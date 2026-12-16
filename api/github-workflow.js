@@ -285,28 +285,42 @@ module.exports = async (req, res) => {
         });
       }
 
-      // 2. Poll latest workflow_dispatch run status & artifact info
+      // 2. Poll workflow_dispatch run status & artifact info (direct run_id fast-path)
       if (action === 'status') {
+        const directRunId = Number((req.query && req.query.run_id) || 0);
+        const isStagedRun = String((req.query && req.query.staged) || '') === '1';
         const prevRunId = Number((req.query && req.query.prev_run_id) || 0);
         const since = Number((req.query && req.query.since) || 0);
-        const r = await fetchWithTimeout(
-          `${GH_API}/repos/${cfg.owner}/${cfg.repo}/actions/workflows/${encodeURIComponent(cfg.workflow)}/runs?event=workflow_dispatch&per_page=10`,
-          { headers: ghHeaders(cfg.token) }
-        );
-        if (!r.ok) {
-          const txt = await r.text();
-          return res.status(r.status).json({ ok: false, error: `GitHub API ${r.status}: ${txt.slice(0, 200)}` });
-        }
-        const data = await r.json();
-        const runs = Array.isArray(data.workflow_runs) ? data.workflow_runs : [];
         let run = null;
-        if (prevRunId > 0) {
-          const newer = runs.filter(x => Number(x.id) > prevRunId).sort((a, b) => Number(a.id) - Number(b.id));
-          run = newer[0] || null;
-        } else if (since > 0) {
-          run = runs.find(x => new Date(x.created_at).getTime() >= since - 12000) || null;
+        if (directRunId > 0) {
+          const r = await fetchWithTimeout(
+            `${GH_API}/repos/${cfg.owner}/${cfg.repo}/actions/runs/${directRunId}`,
+            { headers: ghHeaders(cfg.token) }
+          );
+          if (!r.ok) {
+            const txt = await r.text();
+            return res.status(r.status).json({ ok: false, error: `GitHub API ${r.status}: ${txt.slice(0, 200)}` });
+          }
+          run = await r.json();
         } else {
-          run = runs[0] || null;
+          const r = await fetchWithTimeout(
+            `${GH_API}/repos/${cfg.owner}/${cfg.repo}/actions/workflows/${encodeURIComponent(cfg.workflow)}/runs?event=workflow_dispatch&per_page=10`,
+            { headers: ghHeaders(cfg.token) }
+          );
+          if (!r.ok) {
+            const txt = await r.text();
+            return res.status(r.status).json({ ok: false, error: `GitHub API ${r.status}: ${txt.slice(0, 200)}` });
+          }
+          const data = await r.json();
+          const runs = Array.isArray(data.workflow_runs) ? data.workflow_runs : [];
+          if (prevRunId > 0) {
+            const newer = runs.filter(x => Number(x.id) > prevRunId).sort((a, b) => Number(a.id) - Number(b.id));
+            run = newer[0] || null;
+          } else if (since > 0) {
+            run = runs.find(x => new Date(x.created_at).getTime() >= since - 12000) || null;
+          } else {
+            run = runs[0] || null;
+          }
         }
 
         if (!run) {
@@ -319,7 +333,7 @@ module.exports = async (req, res) => {
         }
 
         let artifact = null;
-        if (run.status === 'completed' && run.conclusion === 'success') {
+        if (!isStagedRun && run.status === 'completed' && run.conclusion === 'success') {
           try {
             const relRes = await fetchWithTimeout(
               `${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/tags/run-${run.id}`,
@@ -541,7 +555,7 @@ module.exports = async (req, res) => {
       const frameworkUrl = useStaged
         ? (stagedChunked ? `gh-release-parts://${stagedAsset}` : `gh-release://${stagedAsset}`)
         : normalizeUrl(body.framework_url);
-      const validKits = new Set(['gphotos', 'gphotos_120fps', 'root_hide', 'gphotos+root_hide', 'gphotos_120fps+root_hide', 'suslabs_settings', 'suslabs_services', 'suslabs_miui_services']);
+      const validKits = new Set(['gphotos', 'gphotos_120fps', 'root_hide', 'gphotos+root_hide', 'gphotos_120fps+root_hide', 'suslabs_framework', 'suslabs_settings', 'suslabs_services', 'suslabs_miui_services']);
       const kit = validKits.has(String(body.kit || '').trim()) ? String(body.kit).trim() : 'gphotos_120fps';
       const apiLevel = String(body.api_level || '37').replace(/[^0-9]/g, '') || '37';
 

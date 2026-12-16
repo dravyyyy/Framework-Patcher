@@ -135,15 +135,15 @@ LOG="$MODDIR/bootloop_guard.log"
     done
   fi
 
-  # Independent boot-time stale security_patch spoof (Toybox-safe, runs whenever PIF is enabled)
+  # Independent boot-time security_patch sync (syncs any mismatched date, including 2026 ROMs)
   if [ -n "$RP_BIN" ] && [ "$(settings get global suslabs_pif_enabled 2>/dev/null | tr -d '\r\n')" != "0" ]; then
     PIF_SP=$(settings get global suslabs_pif_json 2>/dev/null | tr -d '\r\n' | sed -n 's/.*"SECURITY_PATCH"[ \t]*:[ \t]*"\([^"]*\)".*/\1/p')
     [ -z "$PIF_SP" ] && PIF_SP="2026-11-05"
     for P_SP in ro.build.version.security_patch ro.vendor.build.security_patch; do
       CUR_SP=$(getprop "$P_SP" 2>/dev/null | tr -d '\r\n')
-      case "$CUR_SP" in
-        201[0-9]-*|202[0-5]-*) "$RP_BIN" -n "$P_SP" "$PIF_SP" >/dev/null 2>&1 ;;
-      esac
+      if [ -n "$CUR_SP" ] && [ "$CUR_SP" != "$PIF_SP" ]; then
+        "$RP_BIN" -n "$P_SP" "$PIF_SP" >/dev/null 2>&1
+      fi
     done
   fi
 
