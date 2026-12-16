@@ -555,7 +555,7 @@ module.exports = async (req, res) => {
       const frameworkUrl = useStaged
         ? (stagedChunked ? `gh-release-parts://${stagedAsset}` : `gh-release://${stagedAsset}`)
         : normalizeUrl(body.framework_url);
-      const validKits = new Set(['gphotos', 'gphotos_120fps', 'root_hide', 'gphotos+root_hide', 'gphotos_120fps+root_hide', 'suslabs_framework', 'suslabs_settings', 'suslabs_services', 'suslabs_miui_services']);
+      const validKits = new Set(['gphotos', 'gphotos_120fps', 'root_hide', 'gphotos+root_hide', 'gphotos_120fps+root_hide', 'suslabs_framework', 'ffp_pif', 'ffp_pif+root_hide', 'ffp_pif+gphotos_120fps', 'ffp_pif+gphotos_120fps+root_hide', 'ffp_settings', 'suslabs_settings+ffp', 'suslabs_settings', 'suslabs_services', 'suslabs_miui_services']);
       const kit = validKits.has(String(body.kit || '').trim()) ? String(body.kit).trim() : 'gphotos_120fps';
       const apiLevel = String(body.api_level || '37').replace(/[^0-9]/g, '') || '37';
 

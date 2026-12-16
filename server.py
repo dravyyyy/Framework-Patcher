@@ -50,10 +50,6 @@ SETTINGS_GLOBAL_DESC = "Landroid/provider/Settings$Global;"
 SETTINGS_SECURE_DESC = "Landroid/provider/Settings$Secure;"
 PPU_DESC = "Lcom/internal/PixelPropsUtils;"
 RHU_DESC = "Lcom/internal/RootHideUtils;"
-PIU_DESC = "Lcom/internal/PlayIntegrityUtils;"
-KB_DESC = "Lcom/internal/KeyboxEngine;"
-KS2_SPI_DESC = "Landroid/security/keystore2/AndroidKeyStoreSpi;"
-KS1_SPI_DESC = "Landroid/security/keystore/AndroidKeyStoreSpi;"
 
 VALID_KITS = (
     "gphotos",
@@ -62,6 +58,10 @@ VALID_KITS = (
     "gphotos+root_hide",
     "gphotos_120fps+root_hide",
     "suslabs_framework",
+    "ffp_pif",
+    "ffp_pif+root_hide",
+    "ffp_pif+gphotos_120fps",
+    "ffp_pif+gphotos_120fps+root_hide",
 )
 
 
@@ -90,7 +90,7 @@ def load_android_patch_profile(requested_api: int) -> tuple[str, dict]:
     return f"builtin_android_{ver}", {
         "android_version": ver,
         "dex_api": min(max(requested_api, 29), 35),
-        "framework": {"hook_keystore2": True, "hook_keystore1": ver <= 12, "hook_sysprops": True, "hook_settings": True},
+        "framework": {"ffp_pif": True, "hook_sysprops": True, "hook_settings": True},
         "services": [],
         "miui-services": [],
     }
@@ -155,18 +155,8 @@ def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True) 
 .end method
 
 .method private static setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
-    .locals 2
+    .locals 7
 
-    :try_start_kb
-    const-class v0, Landroid/os/Build;
-    invoke-static {v0, p0, p1}, Lcom/internal/KeyboxEngine;->setStaticObjectField(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Object;)Z
-    move-result v0
-    if-eqz v0, :cond_fb
-    return-void
-    :try_end_kb
-    .catch Ljava/lang/Throwable; {:try_start_kb .. :try_end_kb} :cond_fb
-
-    :cond_fb
     :try_start_0
     const-class v0, Landroid/os/Build;
     invoke-virtual {v0, p0}, Ljava/lang/Class;->getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;
@@ -175,11 +165,81 @@ def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True) 
     const/4 v1, 0x1
     invoke-virtual {v0, v1}, Ljava/lang/reflect/Field;->setAccessible(Z)V
 
+    :try_start_ref
     const/4 v1, 0x0
     invoke-virtual {v0, v1, p1}, Ljava/lang/reflect/Field;->set(Ljava/lang/Object;Ljava/lang/Object;)V
+    invoke-virtual {v0, v1}, Ljava/lang/reflect/Field;->get(Ljava/lang/Object;)Ljava/lang/Object;
+    move-result-object v1
+    if-eqz v1, :cond_try_unsafe
+    invoke-virtual {v1, p1}, Ljava/lang/Object;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :cond_try_unsafe
+    return-void
+    :try_end_ref
+    .catch Ljava/lang/Throwable; {:try_start_ref .. :try_end_ref} :cond_try_unsafe
 
+    :cond_try_unsafe
+    const-string v1, "jdk.internal.misc.Unsafe"
+    invoke-static {v1}, Ljava/lang/Class;->forName(Ljava/lang/String;)Ljava/lang/Class;
+    move-result-object v1
+
+    const-string v2, "THE_ONE"
+    invoke-virtual {v1, v2}, Ljava/lang/Class;->getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;
+    move-result-object v2
+    const/4 v3, 0x1
+    invoke-virtual {v2, v3}, Ljava/lang/reflect/Field;->setAccessible(Z)V
+    const/4 v3, 0x0
+    invoke-virtual {v2, v3}, Ljava/lang/reflect/Field;->get(Ljava/lang/Object;)Ljava/lang/Object;
+    move-result-object v2
+
+    const/4 v3, 0x1
+    new-array v3, v3, [Ljava/lang/Class;
+    const/4 v4, 0x0
+    const-class v5, Ljava/lang/reflect/Field;
+    aput-object v5, v3, v4
+
+    const/4 v4, 0x1
+    new-array v4, v4, [Ljava/lang/Object;
+    const/4 v5, 0x0
+    aput-object v0, v4, v5
+
+    const-string v5, "staticFieldBase"
+    invoke-virtual {v1, v5, v3}, Ljava/lang/Class;->getMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+    move-result-object v5
+    invoke-virtual {v5, v2, v4}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+    move-result-object v5
+
+    const-string v6, "staticFieldOffset"
+    invoke-virtual {v1, v6, v3}, Ljava/lang/Class;->getMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+    move-result-object v6
+    invoke-virtual {v6, v2, v4}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+    move-result-object v6
+
+    const/4 v3, 0x3
+    new-array v3, v3, [Ljava/lang/Class;
+    const/4 v4, 0x0
+    const-class v0, Ljava/lang/Object;
+    aput-object v0, v3, v4
+    const/4 v4, 0x1
+    sget-object v0, Ljava/lang/Long;->TYPE:Ljava/lang/Class;
+    aput-object v0, v3, v4
+    const/4 v4, 0x2
+    const-class v0, Ljava/lang/Object;
+    aput-object v0, v3, v4
+
+    const-string v0, "putReference"
+    invoke-virtual {v1, v0, v3}, Ljava/lang/Class;->getMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+    move-result-object v0
+
+    const/4 v4, 0x3
+    new-array v4, v4, [Ljava/lang/Object;
     const/4 v1, 0x0
-    invoke-virtual {v0, v1}, Ljava/lang/reflect/Field;->setAccessible(Z)V
+    aput-object v5, v4, v1
+    const/4 v1, 0x1
+    aput-object v6, v4, v1
+    const/4 v1, 0x2
+    aput-object p1, v4, v1
+    invoke-virtual {v0, v2, v4}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
     :try_end_0
     .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0
 
@@ -949,18 +1009,8 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
 .end method
 
 .method private static setBuildField(Ljava/lang/String;Ljava/lang/String;)V
-    .locals 2
+    .locals 7
 
-    :try_start_kb
-    const-class v0, Landroid/os/Build;
-    invoke-static {{v0, p0, p1}}, Lcom/internal/KeyboxEngine;->setStaticObjectField(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Object;)Z
-    move-result v0
-    if-eqz v0, :cond_fb
-    return-void
-    :try_end_kb
-    .catch Ljava/lang/Throwable; {{:try_start_kb .. :try_end_kb}} :cond_fb
-
-    :cond_fb
     :try_start_0
     const-class v0, Landroid/os/Build;
     invoke-virtual {{v0, p0}}, Ljava/lang/Class;->getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;
@@ -969,11 +1019,81 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     const/4 v1, 0x1
     invoke-virtual {{v0, v1}}, Ljava/lang/reflect/Field;->setAccessible(Z)V
 
+    :try_start_ref
     const/4 v1, 0x0
     invoke-virtual {{v0, v1, p1}}, Ljava/lang/reflect/Field;->set(Ljava/lang/Object;Ljava/lang/Object;)V
+    invoke-virtual {{v0, v1}}, Ljava/lang/reflect/Field;->get(Ljava/lang/Object;)Ljava/lang/Object;
+    move-result-object v1
+    if-eqz v1, :cond_try_unsafe
+    invoke-virtual {{v1, p1}}, Ljava/lang/Object;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :cond_try_unsafe
+    return-void
+    :try_end_ref
+    .catch Ljava/lang/Throwable; {{:try_start_ref .. :try_end_ref}} :cond_try_unsafe
 
+    :cond_try_unsafe
+    const-string v1, "jdk.internal.misc.Unsafe"
+    invoke-static {{v1}}, Ljava/lang/Class;->forName(Ljava/lang/String;)Ljava/lang/Class;
+    move-result-object v1
+
+    const-string v2, "THE_ONE"
+    invoke-virtual {{v1, v2}}, Ljava/lang/Class;->getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;
+    move-result-object v2
+    const/4 v3, 0x1
+    invoke-virtual {{v2, v3}}, Ljava/lang/reflect/Field;->setAccessible(Z)V
+    const/4 v3, 0x0
+    invoke-virtual {{v2, v3}}, Ljava/lang/reflect/Field;->get(Ljava/lang/Object;)Ljava/lang/Object;
+    move-result-object v2
+
+    const/4 v3, 0x1
+    new-array v3, v3, [Ljava/lang/Class;
+    const/4 v4, 0x0
+    const-class v5, Ljava/lang/reflect/Field;
+    aput-object v5, v3, v4
+
+    const/4 v4, 0x1
+    new-array v4, v4, [Ljava/lang/Object;
+    const/4 v5, 0x0
+    aput-object v0, v4, v5
+
+    const-string v5, "staticFieldBase"
+    invoke-virtual {{v1, v5, v3}}, Ljava/lang/Class;->getMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+    move-result-object v5
+    invoke-virtual {{v5, v2, v4}}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+    move-result-object v5
+
+    const-string v6, "staticFieldOffset"
+    invoke-virtual {{v1, v6, v3}}, Ljava/lang/Class;->getMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+    move-result-object v6
+    invoke-virtual {{v6, v2, v4}}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+    move-result-object v6
+
+    const/4 v3, 0x3
+    new-array v3, v3, [Ljava/lang/Class;
+    const/4 v4, 0x0
+    const-class v0, Ljava/lang/Object;
+    aput-object v0, v3, v4
+    const/4 v4, 0x1
+    sget-object v0, Ljava/lang/Long;->TYPE:Ljava/lang/Class;
+    aput-object v0, v3, v4
+    const/4 v4, 0x2
+    const-class v0, Ljava/lang/Object;
+    aput-object v0, v3, v4
+
+    const-string v0, "putReference"
+    invoke-virtual {{v1, v0, v3}}, Ljava/lang/Class;->getMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+    move-result-object v0
+
+    const/4 v4, 0x3
+    new-array v4, v4, [Ljava/lang/Object;
     const/4 v1, 0x0
-    invoke-virtual {{v0, v1}}, Ljava/lang/reflect/Field;->setAccessible(Z)V
+    aput-object v5, v4, v1
+    const/4 v1, 0x1
+    aput-object v6, v4, v1
+    const/4 v1, 0x2
+    aput-object p1, v4, v1
+    invoke-virtual {{v0, v2, v4}}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
     :try_end_0
     .catch Ljava/lang/Throwable; {{:try_start_0 .. :try_end_0}} :catch_0
 
@@ -1590,239 +1710,6 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
 
 
 
-def build_play_integrity_smali() -> str:
-    """Pure-Java/Smali Play Integrity v3.0 + Android 17 Unsafe + SystemProperties bridge.
-
-    - Zero overhead outside com.google.android.gms.unstable / com.android.vending (sPifActive=false).
-    - Delegates Build + Build.VERSION + SystemProperties spoofing to KeyboxEngine.applyPifJson()
-      using jdk.internal.misc.Unsafe (required on Android 17 where Field.set is blocked on Build).
-    - Falls back to built-in verified Pixel 11 (cubs) QPR3 Beta 5.1 if suslabs_pif_json is empty.
-    - Delegates AndroidKeyStoreSpi.engineGetCertificateChain() return values to KeyboxEngine.
-    """
-    return """.class public Lcom/internal/PlayIntegrityUtils;
-.super Ljava/lang/Object;
-
-.field private static volatile sPifActive:Z
-.field private static volatile sSpoofProvider:Z
-
-.method public constructor <init>()V
-    .locals 0
-    invoke-direct {p0}, Ljava/lang/Object;-><init>()V
-    return-void
-.end method
-
-.method public static init(Landroid/content/Context;)V
-    .locals 5
-
-    :try_start_0
-    invoke-static {}, Landroid/os/Process;->myUid()I
-    move-result v0
-    const/16 v1, 0x2710
-    if-ge v0, v1, :cond_uid_ok
-    return-void
-
-    :cond_uid_ok
-    if-eqz p0, :cond_done
-    invoke-static {}, Landroid/app/Application;->getProcessName()Ljava/lang/String;
-    move-result-object v0
-    if-eqz v0, :cond_done
-
-    const-string v1, "com.google.android.gms.unstable"
-    invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v1
-    if-eqz v1, :cond_chk_vending_name
-    const/4 v4, 0x1
-    goto :cond_target_ok
-
-    :cond_chk_vending_name
-    const-string v1, "com.android.vending"
-    invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v1
-    if-eqz v1, :cond_done
-    const/4 v4, 0x0
-
-    :cond_target_ok
-    invoke-virtual {p0}, Landroid/content/Context;->getContentResolver()Landroid/content/ContentResolver;
-    move-result-object v1
-    if-eqz v1, :cond_done
-
-    const-string v2, "suslabs_pif_enabled"
-    const/4 v3, 0x1
-    invoke-static {v1, v2, v3}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
-    move-result v2
-    if-eqz v2, :cond_done
-
-    if-nez v4, :cond_chk_provider
-    const-string v2, "suslabs_pif_vending_sdk"
-    const/4 v3, 0x0
-    invoke-static {v1, v2, v3}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
-    move-result v2
-    if-eqz v2, :cond_chk_vending_fp
-    const-string v2, "SDK_INT"
-    const/16 v3, 0x20
-    invoke-static {v2, v3}, Lcom/internal/KeyboxEngine;->setVersionInt(Ljava/lang/String;I)Z
-
-    :cond_chk_vending_fp
-    const-string v2, "suslabs_pif_vending"
-    const/4 v3, 0x0
-    invoke-static {v1, v2, v3}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
-    move-result v2
-    if-eqz v2, :cond_done
-    goto :cond_apply_pif
-
-    :cond_chk_provider
-    const-string v2, "suslabs_pif_provider"
-    const/4 v3, 0x0
-    invoke-static {v1, v2, v3}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
-    move-result v2
-    if-eqz v2, :cond_chk_props
-    const/4 v2, 0x1
-    sput-boolean v2, Lcom/internal/PlayIntegrityUtils;->sSpoofProvider:Z
-
-    :cond_chk_props
-    const-string v2, "suslabs_pif_props"
-    const/4 v3, 0x1
-    invoke-static {v1, v2, v3}, Landroid/provider/Settings$Global;->getInt(Landroid/content/ContentResolver;Ljava/lang/String;I)I
-    move-result v3
-    if-eqz v3, :cond_props_off
-    const/4 v3, 0x1
-    goto :cond_apply_pif
-
-    :cond_props_off
-    const/4 v3, 0x0
-
-    :cond_apply_pif
-    if-nez v4, :cond_read_pif_json
-    const/4 v3, 0x0
-
-    :cond_read_pif_json
-    const-string v2, "suslabs_pif_json"
-    invoke-static {v1, v2}, Landroid/provider/Settings$Global;->getString(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;
-    move-result-object v2
-
-    invoke-static {p0, v2, v3}, Lcom/internal/KeyboxEngine;->applyPifJson(Landroid/content/Context;Ljava/lang/String;Z)Z
-    move-result v3
-    if-eqz v3, :cond_done
-    const/4 v3, 0x1
-    sput-boolean v3, Lcom/internal/PlayIntegrityUtils;->sPifActive:Z
-    :try_end_0
-    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0
-
-    :catch_0
-    :cond_done
-    return-void
-.end method
-
-.method public static spoofProp(Ljava/lang/String;)Ljava/lang/String;
-    .locals 1
-
-    sget-boolean v0, Lcom/internal/PlayIntegrityUtils;->sPifActive:Z
-    if-eqz v0, :cond_null
-    if-eqz p0, :cond_null
-
-    :try_start_0
-    invoke-static {p0}, Lcom/internal/KeyboxEngine;->spoofPifProp(Ljava/lang/String;)Ljava/lang/String;
-    move-result-object v0
-    return-object v0
-    :try_end_0
-    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :cond_null
-
-    :cond_null
-    const/4 v0, 0x0
-    return-object v0
-.end method
-
-.method public static spoofPropInt(Ljava/lang/String;)I
-    .locals 1
-
-    sget-boolean v0, Lcom/internal/PlayIntegrityUtils;->sPifActive:Z
-    if-eqz v0, :cond_pass
-    if-eqz p0, :cond_pass
-
-    :try_start_0
-    invoke-static {p0}, Lcom/internal/KeyboxEngine;->spoofPifPropInt(Ljava/lang/String;)I
-    move-result v0
-    return v0
-    :try_end_0
-    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :cond_pass
-
-    :cond_pass
-    const/4 v0, -0x1
-    return v0
-.end method
-
-.method public static spoofPropLong(Ljava/lang/String;)J
-    .locals 2
-
-    sget-boolean v0, Lcom/internal/PlayIntegrityUtils;->sPifActive:Z
-    if-eqz v0, :cond_lpass
-    if-eqz p0, :cond_lpass
-
-    :try_start_0
-    invoke-static {p0}, Lcom/internal/KeyboxEngine;->spoofPifPropLong(Ljava/lang/String;)J
-    move-result-wide v0
-    return-wide v0
-    :try_end_0
-    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :cond_lpass
-
-    :cond_lpass
-    const-wide/16 v0, -0x1
-    return-wide v0
-.end method
-
-.method public static onGetCertificateChain([Ljava/security/cert/Certificate;)[Ljava/security/cert/Certificate;
-    .locals 5
-
-    if-eqz p0, :cond_ret_orig
-
-    :try_start_kb
-    invoke-static {p0}, Lcom/internal/KeyboxEngine;->hackCertificateChain([Ljava/security/cert/Certificate;)[Ljava/security/cert/Certificate;
-    move-result-object v0
-    if-eqz v0, :cond_chk_fallback
-    if-eq v0, p0, :cond_chk_fallback
-    return-object v0
-    :try_end_kb
-    .catch Ljava/lang/Throwable; {:try_start_kb .. :try_end_kb} :cond_chk_fallback
-
-    :cond_chk_fallback
-    sget-boolean v0, Lcom/internal/PlayIntegrityUtils;->sSpoofProvider:Z
-    if-eqz v0, :cond_ret_orig
-
-    invoke-static {}, Ljava/lang/Thread;->currentThread()Ljava/lang/Thread;
-    move-result-object v0
-    invoke-virtual {v0}, Ljava/lang/Thread;->getStackTrace()[Ljava/lang/StackTraceElement;
-    move-result-object v0
-    if-eqz v0, :cond_ret_orig
-
-    array-length v1, v0
-    const/4 v2, 0x0
-
-    :cond_loop
-    if-ge v2, v1, :cond_ret_orig
-    aget-object v3, v0, v2
-    if-eqz v3, :cond_next
-    invoke-virtual {v3}, Ljava/lang/StackTraceElement;->getClassName()Ljava/lang/String;
-    move-result-object v3
-    if-eqz v3, :cond_next
-    const-string v4, "DroidGuard"
-    invoke-virtual {v3, v4}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z
-    move-result v3
-    if-nez v3, :cond_throw
-
-    :cond_next
-    add-int/lit8 v2, v2, 0x1
-    goto :cond_loop
-
-    :cond_throw
-    new-instance v0, Ljava/lang/UnsupportedOperationException;
-    const-string v1, "SusLabs PIF: software fallback"
-    invoke-direct {v0, v1}, Ljava/lang/UnsupportedOperationException;-><init>(Ljava/lang/String;)V
-    throw v0
-
-    :cond_ret_orig
-    return-object p0
-.end method
-"""
 
 # ---------------------------------------------------------------------------
 # Fast Pure-Python DEX Scanner & 4-Byte ZipAlign Repacker
@@ -2129,28 +2016,7 @@ def hook_instrumentation_smali(text: str, include_ppu: bool = True, include_root
         )
         if r2:
             rh_count += 1
-        text, _ = insert_at_method_top(
-            text,
-            "newApplication(Ljava/lang/ClassLoader;Ljava/lang/String;Landroid/content/Context;)Landroid/app/Application;",
-            "    invoke-static/range {p3 .. p3}, Lcom/internal/PlayIntegrityUtils;->init(Landroid/content/Context;)V",
-            "Lcom/internal/PlayIntegrityUtils;->init(Landroid/content/Context;)V",
-        )
-        text, _ = insert_at_method_top(
-            text,
-            "newApplication(Ljava/lang/Class;Landroid/content/Context;)Landroid/app/Application;",
-            "    invoke-static/range {p1 .. p1}, Lcom/internal/PlayIntegrityUtils;->init(Landroid/content/Context;)V",
-            "Lcom/internal/PlayIntegrityUtils;->init(Landroid/content/Context;)V",
-        )
     return text, ppu_count, rh_count
-
-
-def hook_keystore_smali(text: str) -> tuple[str, bool]:
-    return insert_before_return_object(
-        text,
-        "engineGetCertificateChain(Ljava/lang/String;)[Ljava/security/cert/Certificate;",
-        "Lcom/internal/PlayIntegrityUtils;->onGetCertificateChain([Ljava/security/cert/Certificate;)[Ljava/security/cert/Certificate;",
-        "Lcom/internal/PlayIntegrityUtils;->onGetCertificateChain([Ljava/security/cert/Certificate;)[Ljava/security/cert/Certificate;",
-    )
 
 
 def hook_apm_smali(text: str, include_ppu: bool = True, include_root_hide: bool = False) -> tuple[str, bool, int]:
@@ -2294,11 +2160,6 @@ def hook_apm_smali(text: str, include_ppu: bool = True, include_root_hide: bool 
 def hook_sysprops_smali(text: str) -> tuple[str, int]:
     hooks = 0
     str_hook = (
-        "    invoke-static/range {p0 .. p0}, Lcom/internal/PlayIntegrityUtils;->spoofProp(Ljava/lang/String;)Ljava/lang/String;\n"
-        "    move-result-object v0\n"
-        "    if-eqz v0, :cond_pif_prop_skip\n"
-        "    return-object v0\n"
-        "    :cond_pif_prop_skip\n"
         "    invoke-static/range {p0 .. p0}, Lcom/internal/RootHideUtils;->spoofProp(Ljava/lang/String;)Ljava/lang/String;\n"
         "    move-result-object v0\n"
         "    if-eqz v0, :cond_rh_prop_skip\n"
@@ -2321,11 +2182,6 @@ def hook_sysprops_smali(text: str) -> tuple[str, int]:
             hooks += 1
 
     int_hook = (
-        "    invoke-static/range {p0 .. p0}, Lcom/internal/PlayIntegrityUtils;->spoofPropInt(Ljava/lang/String;)I\n"
-        "    move-result v0\n"
-        "    if-ltz v0, :cond_pif_int_skip\n"
-        "    return v0\n"
-        "    :cond_pif_int_skip\n"
         "    invoke-static/range {p0 .. p0}, Lcom/internal/RootHideUtils;->spoofPropInt(Ljava/lang/String;)I\n"
         "    move-result v0\n"
         "    if-ltz v0, :cond_rh_int_skip\n"
@@ -2339,26 +2195,6 @@ def hook_sysprops_smali(text: str) -> tuple[str, int]:
         "Lcom/internal/RootHideUtils;->spoofPropInt(Ljava/lang/String;)I",
         min_locals=1,
         param_regs=2,
-    )
-    if ok:
-        hooks += 1
-
-    long_hook = (
-        "    invoke-static/range {p0 .. p0}, Lcom/internal/PlayIntegrityUtils;->spoofPropLong(Ljava/lang/String;)J\n"
-        "    move-result-wide v0\n"
-        "    const-wide/16 v2, 0x0\n"
-        "    cmp-long v2, v0, v2\n"
-        "    if-ltz v2, :cond_pif_long_skip\n"
-        "    return-wide v0\n"
-        "    :cond_pif_long_skip"
-    )
-    text, ok = insert_at_method_top(
-        text,
-        "getLong(Ljava/lang/String;J)J",
-        long_hook,
-        "Lcom/internal/PlayIntegrityUtils;->spoofPropLong(Ljava/lang/String;)J",
-        min_locals=4,
-        param_regs=3,
     )
     if ok:
         hooks += 1
@@ -2495,16 +2331,55 @@ def inject_framework_jar(
     native_lib64_bytes: bytes | None = None,
     native_lib32_bytes: bytes | None = None,
 ) -> tuple[bytes, dict]:
-    ok, msg = ensure_tools()
-    if not ok:
-        raise RuntimeError(msg)
-
     if kit not in VALID_KITS:
         raise RuntimeError(f"Unsupported kit: {kit}")
 
-    include_ppu = kit in ("gphotos", "gphotos_120fps", "gphotos+root_hide", "gphotos_120fps+root_hide")
-    include_120fps = kit in ("gphotos_120fps", "gphotos_120fps+root_hide")
-    include_root_hide = kit in ("root_hide", "gphotos+root_hide", "gphotos_120fps+root_hide", "suslabs_framework")
+    use_ffp_pif = kit.startswith("ffp_pif")
+    ffp_meta: dict = {}
+    if use_ffp_pif:
+        import ffp_bridge
+        jar_bytes, ffp_meta = ffp_bridge.patch_framework_with_ffp(jar_bytes, api_level=requested_api)
+
+    include_ppu = kit in (
+        "gphotos", "gphotos_120fps", "gphotos+root_hide", "gphotos_120fps+root_hide",
+        "ffp_pif+gphotos_120fps", "ffp_pif+gphotos_120fps+root_hide",
+    )
+    include_120fps = kit in (
+        "gphotos_120fps", "gphotos_120fps+root_hide",
+        "ffp_pif+gphotos_120fps", "ffp_pif+gphotos_120fps+root_hide",
+    )
+    include_root_hide = kit in (
+        "root_hide", "gphotos+root_hide", "gphotos_120fps+root_hide", "suslabs_framework",
+        "ffp_pif+root_hide", "ffp_pif+gphotos_120fps+root_hide",
+    )
+
+    if use_ffp_pif and not include_ppu and not include_root_hide:
+        ok_align, aligned_cnt = verify_zipalign_4(jar_bytes)
+        if not ok_align:
+            raise RuntimeError("FFP-patched framework.jar failed zipalign -c 4 verification.")
+        return jar_bytes, {
+            "kit": kit,
+            "class": "",
+            "ppu_dex": "",
+            "inst_hooks": 0,
+            "feat_hook": False,
+            "root_hide": False,
+            "rhu_class": "",
+            "rhu_dex": "",
+            "rh_inst_hooks": 0,
+            "rh_prop_hooks": 0,
+            "rh_settings_hooks": 0,
+            "rh_pkg_hooks": 0,
+            "rh_debug_hooks": 0,
+            "aligned_entries": aligned_cnt,
+            "dex_api": min(max(requested_api, 29), 35),
+            "ffp_pif": True,
+            "ffp_native_libs": ffp_meta.get("native_libs", []),
+        }
+
+    ok, msg = ensure_tools()
+    if not ok:
+        raise RuntimeError(msg)
 
     with tempfile.TemporaryDirectory(prefix="corepatch_fw_") as td:
         tmp_dir = Path(td)
@@ -2536,12 +2411,8 @@ def inject_framework_jar(
         sysprop_dex = next((n for n in dex_names if SYSPROP_DESC in dex_meta[n][1]), None)
         s_global_dex = next((n for n in dex_names if SETTINGS_GLOBAL_DESC in dex_meta[n][1]), None)
         s_secure_dex = next((n for n in dex_names if SETTINGS_SECURE_DESC in dex_meta[n][1]), None)
-        ks2_spi_dex = next((n for n in dex_names if KS2_SPI_DESC in dex_meta[n][1]), None)
-        ks1_spi_dex = next((n for n in dex_names if KS1_SPI_DESC in dex_meta[n][1]), None)
         existing_ppu_dex = next((n for n in dex_names if PPU_DESC in dex_meta[n][1]), None)
         existing_rhu_dex = next((n for n in dex_names if RHU_DESC in dex_meta[n][1]), None)
-        existing_piu_dex = next((n for n in dex_names if PIU_DESC in dex_meta[n][1]), None)
-        existing_kb_dex = next((n for n in dex_names if KB_DESC in dex_meta[n][1]), None)
 
         if not inst_dex:
             raise RuntimeError("Landroid/app/Instrumentation; not found in framework.jar.")
@@ -2552,8 +2423,6 @@ def inject_framework_jar(
 
         profile_name, profile_cfg = load_android_patch_profile(requested_api)
         fw_cfg = profile_cfg.get("framework", {})
-        use_ks2 = bool(fw_cfg.get("hook_keystore2", True))
-        use_ks1 = bool(fw_cfg.get("hook_keystore1", requested_api <= 32))
         primary_ver = dex_meta[inst_dex][0]
         target_dex_api = int(profile_cfg.get("dex_api", min(max(requested_api, 29), 35)))
         compile_api = max(DEX_VERSION_TO_API.get(primary_ver, target_dex_api), target_dex_api)
@@ -2566,18 +2435,12 @@ def inject_framework_jar(
                 dexes_to_patch.add(s_global_dex)
             if s_secure_dex and fw_cfg.get("hook_settings", True):
                 dexes_to_patch.add(s_secure_dex)
-            if ks2_spi_dex and use_ks2:
-                dexes_to_patch.add(ks2_spi_dex)
-            if ks1_spi_dex and use_ks1:
-                dexes_to_patch.add(ks1_spi_dex)
 
         # If a previously injected helper sits inside a multi-class DEX, patch it in-place to avoid duplicates
         if include_ppu and existing_ppu_dex and len(dex_meta[existing_ppu_dex][1]) > 1:
             dexes_to_patch.add(existing_ppu_dex)
         if include_root_hide and existing_rhu_dex and len(dex_meta[existing_rhu_dex][1]) > 1:
             dexes_to_patch.add(existing_rhu_dex)
-        if include_root_hide and existing_piu_dex and len(dex_meta[existing_piu_dex][1]) > 1:
-            dexes_to_patch.add(existing_piu_dex)
 
         entry_map = {name: data for name, data in entries}
         inst_hooks_applied = 0
@@ -2670,21 +2533,6 @@ def inject_framework_jar(
                         ss_smali.write_text(patched_text, encoding="utf-8")
                         l_rh_set += 1
 
-            if include_root_hide and use_ks2 and ks2_spi_dex and dex_name == ks2_spi_dex:
-                ks_smali = smali_out / "android" / "security" / "keystore2" / "AndroidKeyStoreSpi.smali"
-                if ks_smali.exists():
-                    patched_text, ok_ks = hook_keystore_smali(ks_smali.read_text(encoding="utf-8"))
-                    if ok_ks:
-                        ks_smali.write_text(patched_text, encoding="utf-8")
-                        l_rh_dbg += 1
-            if include_root_hide and use_ks1 and ks1_spi_dex and dex_name == ks1_spi_dex:
-                ks_smali = smali_out / "android" / "security" / "keystore" / "AndroidKeyStoreSpi.smali"
-                if ks_smali.exists():
-                    patched_text, ok_ks = hook_keystore_smali(ks_smali.read_text(encoding="utf-8"))
-                    if ok_ks:
-                        ks_smali.write_text(patched_text, encoding="utf-8")
-                        l_rh_dbg += 1
-
             if include_ppu and dex_name == existing_ppu_dex:
                 ppu_path = smali_out / "com" / "internal" / "PixelPropsUtils.smali"
                 ppu_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2696,10 +2544,6 @@ def inject_framework_jar(
                 rhu_path.parent.mkdir(parents=True, exist_ok=True)
                 rhu_path.write_text(build_root_hide_smali(requested_api), encoding="utf-8")
                 l_rhu_ip = True
-            if include_root_hide and dex_name == existing_piu_dex:
-                piu_path = smali_out / "com" / "internal" / "PlayIntegrityUtils.smali"
-                piu_path.parent.mkdir(parents=True, exist_ok=True)
-                piu_path.write_text(build_play_integrity_smali(), encoding="utf-8")
 
             dex_rebuilt = tmp_dir / f"rebuilt_{dex_name}"
             assemble_smali_dir(smali_out, dex_rebuilt, dex_api, jobs=j_per_worker)
@@ -2749,8 +2593,6 @@ def inject_framework_jar(
             (shared_dir / "com" / "internal").mkdir(parents=True, exist_ok=True)
             (shared_dir / "com" / "internal" / "PixelPropsUtils.smali").write_text(build_pixel_props_smali(include_120fps), encoding="utf-8")
             (shared_dir / "com" / "internal" / "RootHideUtils.smali").write_text(build_root_hide_smali(requested_api), encoding="utf-8")
-            if not (existing_piu_dex and existing_piu_dex in dexes_to_patch):
-                (shared_dir / "com" / "internal" / "PlayIntegrityUtils.smali").write_text(build_play_integrity_smali(), encoding="utf-8")
             shared_dex = f"classes{next_idx}.dex"
             next_idx += 1
             out_dex = tmp_dir / f"rebuilt_{shared_dex}"
@@ -2778,8 +2620,6 @@ def inject_framework_jar(
                 rhu_dir = tmp_dir / "smali_rhu"
                 (rhu_dir / "com" / "internal").mkdir(parents=True, exist_ok=True)
                 (rhu_dir / "com" / "internal" / "RootHideUtils.smali").write_text(build_root_hide_smali(requested_api), encoding="utf-8")
-                if not (existing_piu_dex and existing_piu_dex in dexes_to_patch):
-                    (rhu_dir / "com" / "internal" / "PlayIntegrityUtils.smali").write_text(build_play_integrity_smali(), encoding="utf-8")
                 if can_reuse_rhu:
                     rhu_target_dex = existing_rhu_dex
                 else:
@@ -2790,39 +2630,13 @@ def inject_framework_jar(
                 assemble_smali_dir(rhu_dir, out_dex, compile_api)
                 entry_map[rhu_target_dex] = out_dex.read_bytes()
 
-        # Always merge compiled KeyboxEngine DEX when provided (PixelPropsUtils also uses it on A16-A17)
-        keybox_dex_name = ""
-        if (include_root_hide or include_ppu) and extra_dex_bytes and len(extra_dex_bytes) >= 112 and extra_dex_bytes[:4] == b"dex\n":
-            can_reuse_kb = bool(
-                existing_kb_dex
-                and existing_kb_dex not in dexes_to_patch
-                and all(c.startswith("Lcom/internal/KeyboxEngine") for c in dex_meta[existing_kb_dex][1])
-            )
-            if can_reuse_kb:
-                keybox_dex_name = existing_kb_dex
-                entry_map[keybox_dex_name] = extra_dex_bytes
-            else:
-                keybox_dex_name = f"classes{next_idx}.dex"
-                next_idx += 1
-                entry_map[keybox_dex_name] = extra_dex_bytes
-                added_dexes.append(keybox_dex_name)
-
-        # Stage native libsuslabs_prop.so inside framework.jar for zero-config extraction by customize.sh
-        native_staged: list[str] = []
-        if include_root_hide and native_lib64_bytes and native_lib64_bytes[:4] == b"\x7fELF":
-            entry_map["suslabs/lib64/libsuslabs_prop.so"] = native_lib64_bytes
-            native_staged.append("suslabs/lib64/libsuslabs_prop.so")
-        if include_root_hide and native_lib32_bytes and native_lib32_bytes[:4] == b"\x7fELF":
-            entry_map["suslabs/lib/libsuslabs_prop.so"] = native_lib32_bytes
-            native_staged.append("suslabs/lib/libsuslabs_prop.so")
-
-        # Preserve original entry order + append any new classesN.dex + native libs
+        # Preserve original entry order (including any FFP embedded libnativespoof.so) + append new classesN.dex
         final_entries: list[tuple[str, bytes]] = []
         seen = set()
         for name, _ in entries:
             final_entries.append((name, entry_map[name]))
             seen.add(name)
-        for extra_dex in added_dexes + native_staged:
+        for extra_dex in added_dexes:
             if extra_dex not in seen:
                 final_entries.append((extra_dex, entry_map[extra_dex]))
                 seen.add(extra_dex)
@@ -2848,8 +2662,8 @@ def inject_framework_jar(
             "rh_debug_hooks": rh_debug_hooks_applied,
             "aligned_entries": aligned_cnt,
             "dex_api": compile_api,
-            "keybox_dex": keybox_dex_name,
-            "native_libs": native_staged,
+            "ffp_pif": use_ffp_pif,
+            "ffp_native_libs": ffp_meta.get("native_libs", []),
         }
         return aligned_bytes, meta
 
@@ -4328,6 +4142,12 @@ class CorePatchHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/patch-settings":
+            qs_st = urllib.parse.parse_qs(parsed.query)
+            st_mode = (qs_st.get("mode", ["suslabs"])[0] or "suslabs").strip()
+            try:
+                st_api = int(qs_st.get("api", [self.headers.get("X-Api-Level", "37")])[0])
+            except ValueError:
+                st_api = 37
             try:
                 content_len = int(self.headers.get("Content-Length", "0"))
             except ValueError:
@@ -4340,7 +4160,23 @@ class CorePatchHandler(BaseHTTPRequestHandler):
                 return
             try:
                 raw_apk = self.rfile.read(content_len)
-                print(f"[suslabs] Received Settings.apk ({len(raw_apk)/(1024*1024):.2f} MB)", flush=True)
+                print(f"[suslabs] Received Settings.apk ({len(raw_apk)/(1024*1024):.2f} MB), mode={st_mode}", flush=True)
+                if st_mode in ("ffp", "both"):
+                    import ffp_bridge
+                    raw_apk, ffp_st_meta = ffp_bridge.patch_settings_with_ffp(raw_apk, api_level=st_api)
+                    print(f"[ffp] Settings.apk spoof-ui -> {ffp_st_meta}", flush=True)
+                    if st_mode == "ffp":
+                        self.send_response(200)
+                        self.send_cors_headers()
+                        self.send_header("Content-Type", "application/vnd.android.package-archive")
+                        self.send_header("Content-Disposition", 'attachment; filename="Settings.apk"')
+                        self.send_header("Cache-Control", "no-store")
+                        self.send_header("Content-Length", str(len(raw_apk)))
+                        self.send_header("X-SusLabs-Dex", "ffp-spoof-ui")
+                        self.send_header("X-SusLabs-Headers-Xml", "FrameworkForgePatcher")
+                        self.end_headers()
+                        self.wfile.write(raw_apk)
+                        return
                 dex_candidate = TOOLS_DIR / "suslabs_classes.dex"
                 with tempfile.TemporaryDirectory(prefix="suslabs_http_settings_") as td:
                     td_p = Path(td)
@@ -4455,15 +4291,8 @@ class CorePatchHandler(BaseHTTPRequestHandler):
         try:
             raw_jar = self.rfile.read(content_len)
             print(f"[inject] Received framework.jar ({len(raw_jar)/(1024*1024):.2f} MB), kit={kit}, api={api_level}", flush=True)
-            kb_dex_path = TOOLS_DIR / "keybox_classes.dex"
-            kb_dex_bytes = kb_dex_path.read_bytes() if kb_dex_path.exists() else None
-            lib64_path = TOOLS_DIR / "libsuslabs_prop_64.so"
-            lib32_path = TOOLS_DIR / "libsuslabs_prop_32.so"
             patched_jar, meta = inject_framework_jar(
                 raw_jar, kit=kit, requested_api=api_level,
-                extra_dex_bytes=kb_dex_bytes,
-                native_lib64_bytes=lib64_path.read_bytes() if lib64_path.exists() else None,
-                native_lib32_bytes=lib32_path.read_bytes() if lib32_path.exists() else None,
             )
             print(f"[inject] Success -> {meta}", flush=True)
 
@@ -4530,19 +4359,10 @@ def main():
         parser.add_argument("output_jar", help="Path to write patched framework.jar")
         parser.add_argument("--kit", default="gphotos_120fps", choices=list(VALID_KITS))
         parser.add_argument("--api", type=int, default=37)
-        parser.add_argument("--extra-dex", default="", help="Optional compiled keybox_classes.dex to merge")
-        parser.add_argument("--native-lib64", default="", help="Optional arm64-v8a libsuslabs_prop.so to embed")
-        parser.add_argument("--native-lib32", default="", help="Optional armeabi-v7a libsuslabs_prop.so to embed")
         args = parser.parse_args()
         raw = Path(args.input_jar).read_bytes()
-        extra_bytes = Path(args.extra_dex).read_bytes() if (args.extra_dex and Path(args.extra_dex).exists()) else None
-        lib64_bytes = Path(args.native_lib64).read_bytes() if (args.native_lib64 and Path(args.native_lib64).exists()) else None
-        lib32_bytes = Path(args.native_lib32).read_bytes() if (args.native_lib32 and Path(args.native_lib32).exists()) else None
         patched, meta = inject_framework_jar(
             raw, kit=args.kit, requested_api=args.api,
-            extra_dex_bytes=extra_bytes,
-            native_lib64_bytes=lib64_bytes,
-            native_lib32_bytes=lib32_bytes,
         )
         Path(args.output_jar).parent.mkdir(parents=True, exist_ok=True)
         Path(args.output_jar).write_bytes(patched)

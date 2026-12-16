@@ -8,12 +8,14 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 /**
- * Sus Labs v1.0.3 — Clean Native MIUI / HyperOS Main Menu.
+ * Sus Labs v2.0.0 — Clean Native MIUI / HyperOS Main Menu.
+ * Play Integrity / PIF / Keybox is handled cleanly by FrameworksForge/FrameworkForgePatcher.
  */
 public class SusLabsFragment extends BaseSusLabsFragment {
 
     private Preference osTile;
     private Preference hooksTile;
+    private Preference ffpTile;
 
     @Override
     protected String getPageTitle() {
@@ -33,19 +35,23 @@ public class SusLabsFragment extends BaseSusLabsFragment {
                 });
 
         hooksTile = addAction(ctx, catStatus,
-                "Active hooks",
+                "Active Sus Labs hooks",
                 "Checking...",
                 () -> {
                     refreshStates();
                     postToast("Hooks refreshed");
                 });
 
+        ffpTile = addAction(ctx, catStatus,
+                "Play Integrity (FrameworkForgePatcher)",
+                "Checking...",
+                () -> {
+                    refreshStates();
+                    postToast("Open Spoofing & Integrity in Settings for PIF / Keybox");
+                });
+
         PreferenceCategory catMods = addCategory(ctx, screen, "Modules");
 
-        addSubPage(ctx, catMods,
-                "Integrity",
-                "Keybox attestation, Pixel PIF & spoof flags",
-                "com.android.settings.suslabs.SusLabsIntegrityFragment");
         addSubPage(ctx, catMods,
                 "Root hiding",
                 "Hide root managers, apps & boot props",
@@ -67,9 +73,11 @@ public class SusLabsFragment extends BaseSusLabsFragment {
             if (c == null) return;
             final String osStr = SusLabsStore.getOsDisplayName();
             final String hooksStr = SusLabsStore.getHooksStatusSummary(c);
+            final String ffpStr = SusLabsStore.getFfpStatusSummary();
             runUi(() -> {
                 if (osTile != null) osTile.setSummary(osStr);
                 if (hooksTile != null) hooksTile.setSummary(hooksStr);
+                if (ffpTile != null) ffpTile.setSummary(ffpStr);
             });
         });
     }

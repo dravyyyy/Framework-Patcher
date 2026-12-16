@@ -1,5 +1,5 @@
 ui_print "*************************************************"
-ui_print "   Sus Labs v1.0.6 FinalFix Pure Native by susdraven"
+ui_print "   Sus Labs v2.0.0 + FrameworkForgePatcher (Credits: FrameworksForge)"
 ui_print "   Zero Extra APK (Native inside Settings.apk)"
 ui_print "   Bootloop Auto-Disable Guard: ENABLED"
 ui_print "*************************************************"
@@ -51,26 +51,26 @@ for SDIR in /system/system_ext/priv-app/Settings /system/priv-app/Settings; do
   fi
 done
 
-# Extract embedded native libsuslabs_prop.so from framework.jar (zero extra modules)
+# Extract embedded FrameworkForgePatcher libnativespoof.so from framework.jar if bundled
 if [ -f "$MODPATH/system/framework/framework.jar" ]; then
-  if unzip -l "$MODPATH/system/framework/framework.jar" 2>/dev/null | grep -q "suslabs/lib64/libsuslabs_prop.so"; then
+  if unzip -l "$MODPATH/system/framework/framework.jar" 2>/dev/null | grep -q "ffp/lib64/libnativespoof.so"; then
     mkdir -p "$MODPATH/system/lib64"
-    unzip -p "$MODPATH/system/framework/framework.jar" "suslabs/lib64/libsuslabs_prop.so" > "$MODPATH/system/lib64/libsuslabs_prop.so" 2>/dev/null
-    chmod 0644 "$MODPATH/system/lib64/libsuslabs_prop.so" 2>/dev/null
-    ui_print "Staged native C++ property engine -> /system/lib64/libsuslabs_prop.so"
+    unzip -p "$MODPATH/system/framework/framework.jar" "ffp/lib64/libnativespoof.so" > "$MODPATH/system/lib64/libnativespoof.so" 2>/dev/null
+    chmod 0644 "$MODPATH/system/lib64/libnativespoof.so" 2>/dev/null
+    ui_print "Staged FrameworkForgePatcher -> /system/lib64/libnativespoof.so"
   fi
-  if unzip -l "$MODPATH/system/framework/framework.jar" 2>/dev/null | grep -q "suslabs/lib/libsuslabs_prop.so"; then
+  if unzip -l "$MODPATH/system/framework/framework.jar" 2>/dev/null | grep -q "ffp/lib/libnativespoof.so"; then
     mkdir -p "$MODPATH/system/lib"
-    unzip -p "$MODPATH/system/framework/framework.jar" "suslabs/lib/libsuslabs_prop.so" > "$MODPATH/system/lib/libsuslabs_prop.so" 2>/dev/null
-    chmod 0644 "$MODPATH/system/lib/libsuslabs_prop.so" 2>/dev/null
-    ui_print "Staged native C++ property engine -> /system/lib/libsuslabs_prop.so"
+    unzip -p "$MODPATH/system/framework/framework.jar" "ffp/lib/libnativespoof.so" > "$MODPATH/system/lib/libnativespoof.so" 2>/dev/null
+    chmod 0644 "$MODPATH/system/lib/libnativespoof.so" 2>/dev/null
+    ui_print "Staged FrameworkForgePatcher -> /system/lib/libnativespoof.so"
   fi
 fi
 
 set_perm_recursive "$MODPATH/system" 0 0 0755 0644
 
-# Enforce system_lib_file SELinux label so gms.unstable can dlopen libsuslabs_prop.so
-for LIBF in "$MODPATH/system/lib64/libsuslabs_prop.so" "$MODPATH/system/lib/libsuslabs_prop.so"; do
+# Enforce system_lib_file SELinux label so gms.unstable can dlopen libnativespoof.so
+for LIBF in "$MODPATH/system/lib64/libnativespoof.so" "$MODPATH/system/lib/libnativespoof.so"; do
   if [ -f "$LIBF" ]; then
     set_perm "$LIBF" 0 0 0644 u:object_r:system_lib_file:s0
     chcon u:object_r:system_lib_file:s0 "$LIBF" 2>/dev/null || true

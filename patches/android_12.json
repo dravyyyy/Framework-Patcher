@@ -5,10 +5,9 @@
   "dex_api": 31,
   "notes": "Android 12 / 12L (MIUI 13 / AOSP 12): legacy int PackageManager flags, KeyStore2 + KeyStore1 fallback, safe MIUI 13 CN hooks.",
   "framework": {
-    "hook_keystore2": true,
-    "hook_keystore1": true,
     "hook_sysprops": true,
-    "hook_settings": true
+    "hook_settings": true,
+    "ffp_pif": true
   },
   "services": [
     {

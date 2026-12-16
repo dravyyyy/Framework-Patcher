@@ -20,6 +20,12 @@ on:
           - gphotos+root_hide
           - gphotos_120fps+root_hide
           - suslabs_framework
+          - ffp_pif
+          - ffp_pif+root_hide
+          - ffp_pif+gphotos_120fps
+          - ffp_pif+gphotos_120fps+root_hide
+          - ffp_settings
+          - suslabs_settings+ffp
           - suslabs_settings
           - suslabs_services
           - suslabs_miui_services
@@ -71,7 +77,17 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .suslabs-cache
-          key: suslabs-v1.0.6-cache-${{ hashFiles('suslabs-settings/src/**', 'suslabs-settings/stubs/**', 'suslabs-framework/src/**', 'suslabs-native/**') }}
+          key: suslabs-v2.0.0-cache-${{ hashFiles('suslabs-settings/src/**', 'suslabs-settings/stubs/**') }}
+
+      - name: Prepare FrameworksForge/FrameworkForgePatcher (Play Integrity)
+        run: |
+          if [ ! -f vendor/FrameworkForgePatcher/patcher.py ]; then
+            mkdir -p vendor
+            git clone --depth 1 https://github.com/FrameworksForge/FrameworkForgePatcher.git vendor/FrameworkForgePatcher
+          else
+            echo "Using vendored vendor/FrameworkForgePatcher"
+          fi
+          python3 ffp_bridge.py --ensure-repo
 
       - name: Resolve execution mode & Android version label
         id: ctx
@@ -248,10 +264,18 @@ jobs:
         run: |
           set -e
           mkdir -p work/out .suslabs-cache
-          if [ "$KIT" = "suslabs_settings" ]; then
+          if [ "$KIT" = "ffp_settings" ]; then
+            python3 ffp_bridge.py --patch-settings work/input_archive.bin work/out/Settings.apk --api "$API_LEVEL"
+            echo "out_file=work/out/Settings.apk" >> "$GITHUB_OUTPUT"
+          elif [ "$KIT" = "suslabs_settings" ] || [ "$KIT" = "suslabs_settings+ffp" ]; then
             SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
             ANDROID_JAR=$(ls -v "$SDK_ROOT"/platforms/android-*/android.jar | tail -n 1)
             BUILD_TOOLS=$(ls -dv "$SDK_ROOT"/build-tools/* | tail -n 1)
+            SETTINGS_IN="work/input_archive.bin"
+            if [ "$KIT" = "suslabs_settings+ffp" ]; then
+              python3 ffp_bridge.py --patch-settings "$SETTINGS_IN" work/Settings_ffp.apk --api "$API_LEVEL"
+              SETTINGS_IN="work/Settings_ffp.apk"
+            fi
             if [ ! -s .suslabs-cache/suslabs_classes.dex ]; then
               mkdir -p work/stub_classes work/classes work/dex
               find suslabs-settings/stubs -name "*.java" > work/stubs.list
@@ -265,7 +289,7 @@ jobs:
               echo "Reusing cached suslabs_classes.dex"
             fi
 
-            python3 server.py --patch-settings work/input_archive.bin work/Settings_unsigned.apk --dex .suslabs-cache/suslabs_classes.dex | tee work/settings_meta.log
+            python3 server.py --patch-settings "$SETTINGS_IN" work/Settings_unsigned.apk --dex .suslabs-cache/suslabs_classes.dex | tee work/settings_meta.log
             "$BUILD_TOOLS/zipalign" -p -f 4 work/Settings_unsigned.apk work/Settings_aligned.apk
             if grep -q '"preserve_signature": true' work/settings_meta.log; then
               echo "Preserving original Xiaomi/AOSP platform v1 signature (bootloop-safe under CorePatch/DSV)"
@@ -291,50 +315,7 @@ jobs:
             python3 server.py --patch-miui-services work/input_archive.bin work/out/miui-services.jar --api "$API_LEVEL"
             echo "out_file=work/out/miui-services.jar" >> "$GITHUB_OUTPUT"
           else
-            SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-            ANDROID_JAR=$(ls -v "$SDK_ROOT"/platforms/android-*/android.jar | tail -n 1)
-            BUILD_TOOLS=$(ls -dv "$SDK_ROOT"/build-tools/* | tail -n 1)
-            EXTRA_DEX_ARG=""
-            if [ -f suslabs-framework/src/com/internal/KeyboxEngine.java ]; then
-              if [ ! -s .suslabs-cache/keybox_classes.dex ]; then
-                mkdir -p work/kb_classes work/kb_dex
-                javac --release 11 -cp "$ANDROID_JAR" -d work/kb_classes suslabs-framework/src/com/internal/KeyboxEngine.java
-                "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --output work/kb_dex work/kb_classes/com/internal/*.class
-                cp work/kb_dex/classes.dex .suslabs-cache/keybox_classes.dex
-              else
-                echo "Reusing cached keybox_classes.dex"
-              fi
-              EXTRA_DEX_ARG="--extra-dex .suslabs-cache/keybox_classes.dex"
-            fi
-            NATIVE_ARGS=""
-            if [ -f suslabs-native/suslabs_prop.c ]; then
-              if [ ! -s .suslabs-cache/libsuslabs_prop_64.so ]; then
-                NDK_ROOT="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
-                if [ -z "$NDK_ROOT" ] || [ ! -d "$NDK_ROOT" ]; then
-                  NDK_ROOT=$(ls -dv "$SDK_ROOT"/ndk/* 2>/dev/null | tail -n 1 || true)
-                fi
-                if [ -n "$NDK_ROOT" ] && [ -d "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin" ]; then
-                  TC="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
-                  CC64=$(ls -v "$TC"/aarch64-linux-android31-clang "$TC"/aarch64-linux-android3*-clang 2>/dev/null | head -n 1 || ls -v "$TC"/aarch64-linux-android2*-clang 2>/dev/null | tail -n 1 || true)
-                  CC32=$(ls -v "$TC"/armv7a-linux-androideabi31-clang "$TC"/armv7a-linux-androideabi3*-clang 2>/dev/null | head -n 1 || ls -v "$TC"/armv7a-linux-androideabi2*-clang 2>/dev/null | tail -n 1 || true)
-                  if [ -n "$CC64" ]; then
-                    "$CC64" -std=c11 -shared -fPIC -O2 -Wl,-z,max-page-size=16384 -Wl,-soname,libsuslabs_prop.so suslabs-native/suslabs_prop.c -o .suslabs-cache/libsuslabs_prop_64.so -ldl
-                    echo "Compiled arm64-v8a libsuslabs_prop.so ($(wc -c < .suslabs-cache/libsuslabs_prop_64.so) bytes)"
-                  fi
-                  if [ -n "$CC32" ]; then
-                    "$CC32" -std=c11 -shared -fPIC -O2 -Wl,-z,max-page-size=16384 -Wl,-soname,libsuslabs_prop.so suslabs-native/suslabs_prop.c -o .suslabs-cache/libsuslabs_prop_32.so -ldl
-                    echo "Compiled armeabi-v7a libsuslabs_prop.so ($(wc -c < .suslabs-cache/libsuslabs_prop_32.so) bytes)"
-                  fi
-                else
-                  echo "WARN: Android NDK not found; continuing with Java-only KeyboxEngine"
-                fi
-              else
-                echo "Reusing cached libsuslabs_prop.so"
-              fi
-              [ -s .suslabs-cache/libsuslabs_prop_64.so ] && NATIVE_ARGS="$NATIVE_ARGS --native-lib64 .suslabs-cache/libsuslabs_prop_64.so"
-              [ -s .suslabs-cache/libsuslabs_prop_32.so ] && NATIVE_ARGS="$NATIVE_ARGS --native-lib32 .suslabs-cache/libsuslabs_prop_32.so"
-            fi
-            python3 server.py --inject work/input_archive.bin work/out/framework.jar --kit "$KIT" --api "$API_LEVEL" $EXTRA_DEX_ARG $NATIVE_ARGS
+            python3 server.py --inject work/input_archive.bin work/out/framework.jar --kit "$KIT" --api "$API_LEVEL"
             echo "out_file=work/out/framework.jar" >> "$GITHUB_OUTPUT"
           fi
           ls -lh work/out/
@@ -488,58 +469,24 @@ jobs:
           }
 
           case "$FW_KIT" in
-            gphotos|gphotos_120fps|root_hide|gphotos+root_hide|gphotos_120fps+root_hide|suslabs_framework)
+            gphotos|gphotos_120fps|root_hide|gphotos+root_hide|gphotos_120fps+root_hide|suslabs_framework|ffp_pif|ffp_pif+root_hide|ffp_pif+gphotos_120fps|ffp_pif+gphotos_120fps+root_hide)
               EFFECTIVE_FW_KIT="$FW_KIT" ;;
             *)
-              EFFECTIVE_FW_KIT="gphotos_120fps+root_hide" ;;
+              EFFECTIVE_FW_KIT="ffp_pif+gphotos_120fps+root_hide" ;;
           esac
 
           if [ -n "$FW_URL" ]; then
-            EXTRA_DEX_ARG=""
-            if [ -f suslabs-framework/src/com/internal/KeyboxEngine.java ]; then
-              if [ ! -s .suslabs-cache/keybox_classes.dex ]; then
-                mkdir -p work/kb_classes work/kb_dex
-                javac --release 11 -cp "$ANDROID_JAR" -d work/kb_classes suslabs-framework/src/com/internal/KeyboxEngine.java
-                "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --output work/kb_dex work/kb_classes/com/internal/*.class
-                cp work/kb_dex/classes.dex .suslabs-cache/keybox_classes.dex
-              else
-                echo "Reusing cached keybox_classes.dex"
-              fi
-              EXTRA_DEX_ARG="--extra-dex .suslabs-cache/keybox_classes.dex"
-            fi
             curl -fL --retry 3 "$(normalize_url "$FW_URL")" -o work/framework.jar
-            NATIVE_ARGS=""
-            if [ -f suslabs-native/suslabs_prop.c ]; then
-              if [ ! -s .suslabs-cache/libsuslabs_prop_64.so ]; then
-                NDK_ROOT="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
-                if [ -z "$NDK_ROOT" ] || [ ! -d "$NDK_ROOT" ]; then
-                  NDK_ROOT=$(ls -dv "$SDK_ROOT"/ndk/* 2>/dev/null | tail -n 1 || true)
-                fi
-                if [ -n "$NDK_ROOT" ] && [ -d "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin" ]; then
-                  TC="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
-                  CC64=$(ls -v "$TC"/aarch64-linux-android31-clang "$TC"/aarch64-linux-android3*-clang 2>/dev/null | head -n 1 || ls -v "$TC"/aarch64-linux-android2*-clang 2>/dev/null | tail -n 1 || true)
-                  CC32=$(ls -v "$TC"/armv7a-linux-androideabi31-clang "$TC"/armv7a-linux-androideabi3*-clang 2>/dev/null | head -n 1 || ls -v "$TC"/armv7a-linux-androideabi2*-clang 2>/dev/null | tail -n 1 || true)
-                  if [ -n "$CC64" ]; then
-                    "$CC64" -std=c11 -shared -fPIC -O2 -Wl,-z,max-page-size=16384 -Wl,-soname,libsuslabs_prop.so suslabs-native/suslabs_prop.c -o .suslabs-cache/libsuslabs_prop_64.so -ldl
-                    echo "Compiled arm64-v8a libsuslabs_prop.so ($(wc -c < .suslabs-cache/libsuslabs_prop_64.so) bytes)"
-                  fi
-                  if [ -n "$CC32" ]; then
-                    "$CC32" -std=c11 -shared -fPIC -O2 -Wl,-z,max-page-size=16384 -Wl,-soname,libsuslabs_prop.so suslabs-native/suslabs_prop.c -o .suslabs-cache/libsuslabs_prop_32.so -ldl
-                    echo "Compiled armeabi-v7a libsuslabs_prop.so ($(wc -c < .suslabs-cache/libsuslabs_prop_32.so) bytes)"
-                  fi
-                else
-                  echo "WARN: Android NDK not found; continuing with Java-only KeyboxEngine"
-                fi
-              else
-                echo "Reusing cached libsuslabs_prop.so"
-              fi
-              [ -s .suslabs-cache/libsuslabs_prop_64.so ] && NATIVE_ARGS="$NATIVE_ARGS --native-lib64 .suslabs-cache/libsuslabs_prop_64.so"
-              [ -s .suslabs-cache/libsuslabs_prop_32.so ] && NATIVE_ARGS="$NATIVE_ARGS --native-lib32 .suslabs-cache/libsuslabs_prop_32.so"
-            fi
-            python3 server.py --inject work/framework.jar work/batch_out/rom_files/framework.jar --kit "$EFFECTIVE_FW_KIT" --api "$API_LVL" $EXTRA_DEX_ARG $NATIVE_ARGS
+            python3 server.py --inject work/framework.jar work/batch_out/rom_files/framework.jar --kit "$EFFECTIVE_FW_KIT" --api "$API_LVL"
             cp work/batch_out/rom_files/framework.jar work/mod/system/framework/framework.jar
-            if [ -s .suslabs-cache/libsuslabs_prop_64.so ]; then mkdir -p work/mod/system/lib64; cp .suslabs-cache/libsuslabs_prop_64.so work/mod/system/lib64/libsuslabs_prop.so; fi
-            if [ -s .suslabs-cache/libsuslabs_prop_32.so ]; then mkdir -p work/mod/system/lib; cp .suslabs-cache/libsuslabs_prop_32.so work/mod/system/lib/libsuslabs_prop.so; fi
+            if unzip -l work/batch_out/rom_files/framework.jar 2>/dev/null | grep -q "ffp/lib64/libnativespoof.so"; then
+              mkdir -p work/mod/system/lib64
+              unzip -p work/batch_out/rom_files/framework.jar "ffp/lib64/libnativespoof.so" > work/mod/system/lib64/libnativespoof.so
+            fi
+            if unzip -l work/batch_out/rom_files/framework.jar 2>/dev/null | grep -q "ffp/lib/libnativespoof.so"; then
+              mkdir -p work/mod/system/lib
+              unzip -p work/batch_out/rom_files/framework.jar "ffp/lib/libnativespoof.so" > work/mod/system/lib/libnativespoof.so
+            fi
           fi
 
           if [ -n "$SVC_URL" ]; then
@@ -561,7 +508,12 @@ jobs:
 
           if [ -n "$SETTINGS_URL" ]; then
             curl -fL --retry 3 "$(normalize_url "$SETTINGS_URL")" -o work/Settings.apk
-            python3 server.py --patch-settings work/Settings.apk work/Settings_unsigned.apk --dex .suslabs-cache/suslabs_classes.dex | tee work/batch_settings_meta.log
+            BATCH_SETTINGS_IN="work/Settings.apk"
+            if [[ "$EFFECTIVE_FW_KIT" == ffp_pif* ]]; then
+              python3 ffp_bridge.py --patch-settings "$BATCH_SETTINGS_IN" work/Settings_ffp.apk --api "$API_LVL"
+              BATCH_SETTINGS_IN="work/Settings_ffp.apk"
+            fi
+            python3 server.py --patch-settings "$BATCH_SETTINGS_IN" work/Settings_unsigned.apk --dex .suslabs-cache/suslabs_classes.dex | tee work/batch_settings_meta.log
             "$BUILD_TOOLS/zipalign" -p -f 4 work/Settings_unsigned.apk work/Settings_aligned.apk
             if grep -q '"preserve_signature": true' work/batch_settings_meta.log; then
               echo "Preserving original Xiaomi/AOSP platform v1 signature in batch mode"
@@ -589,10 +541,10 @@ jobs:
             cat > work/mod/module.prop <<EOF
           id=dsv_corepatch_module
           name=Sus Labs Integrated (Settings + Framework)
-          version=v1.0.6
-          versionCode=106
-          author=susdraven
-          description=Sus Labs integrated natively into Settings.apk + toggle-aware framework/services/miui-services (API ${API_LVL}). Zero extra APK.
+          version=v2.0.0
+          versionCode=200
+          author=susdraven (Integrity: FrameworksForge)
+          description=Sus Labs + FrameworksForge/FrameworkForgePatcher (Play Integrity, Root Hiding, Spoof, FLAG_SECURE, CorePatch & CN Fix, API ${API_LVL}).
           EOF
             cp suslabs-settings/module-template/customize.sh work/mod/customize.sh
             cp suslabs-settings/module-template/post-fs-data.sh work/mod/post-fs-data.sh

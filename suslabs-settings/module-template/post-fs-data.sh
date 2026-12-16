@@ -86,7 +86,7 @@ if [ -f "$MODDIR/system/framework/framework.jar" ]; then
   fi
 fi
 
-for LIBF in "$MODDIR/system/lib64/libsuslabs_prop.so" "$MODDIR/system/lib/libsuslabs_prop.so"; do
+for LIBF in "$MODDIR/system/lib64/libnativespoof.so" "$MODDIR/system/lib/libnativespoof.so"; do
   [ -f "$LIBF" ] && chcon u:object_r:system_lib_file:s0 "$LIBF" 2>/dev/null || true
 done
 

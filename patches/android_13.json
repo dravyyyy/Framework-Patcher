@@ -5,10 +5,9 @@
   "dex_api": 33,
   "notes": "Android 13 (MIUI 14 / HyperOS 1): flicker-safe miui-services rules (no global Greeze/SmartPower disable; targeted isGmsApp + AutoStart/BroadcastQueue only).",
   "framework": {
-    "hook_keystore2": true,
-    "hook_keystore1": false,
     "hook_sysprops": true,
-    "hook_settings": true
+    "hook_settings": true,
+    "ffp_pif": true
   },
   "services": [
     {

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#010102">
-    <title>CorePatch Studio v1.0.6</title>
+    <title>CorePatch Studio v2.0.0</title>
     <meta name="description" content="CorePatch Studio — Browser-based Android Framework, CorePatch, DSV, Secure Flag, HyperOS CN Notification & PixelPropsUtils Smali Patcher.">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cdefs%3E%3ClinearGradient id=%27g%27 x1=%270%27 y1=%270%27 x2=%270%27 y2=%271%27%3E%3Cstop offset=%270%25%27 stop-color=%27%23FFFFFF%27/%3E%3Cstop offset=%27100%25%27 stop-color=%27%23CFCFD6%27/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27url(%23g)%27/%3E%3Cg fill=%27none%27 stroke=%27%2309090B%27 stroke-width=%272.1%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpolygon points=%2716 6 6 11 16 16 26 11 16 6%27/%3E%3Cpolyline points=%276 21 16 26 26 21%27/%3E%3Cpolyline points=%276 16 16 21 26 16%27/%3E%3C/g%3E%3C/svg%3E">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -2831,7 +2831,7 @@
                 <div class="brand-text">
                     <div class="brand-title-row">
                         <span class="brand-title">CorePatch Studio</span>
-                        <span class="version-tag">v1.0.6</span>
+                        <span class="version-tag">v2.0.0</span>
                     </div>
                 </div>
             </div>
@@ -3739,17 +3739,27 @@
                 patchType: 'surgical_compare_sigs'
             },
 
-            // --- Direct Framework Smali Injectors & Universal Sus Labs (Android 12–17 Safe) ---
+            // --- Direct Framework Smali Injectors, FrameworkForgePatcher Integrity & Sus Labs ---
             {
                 id: 'suslabs_settings',
                 title: 'Sus Labs',
                 badge: 'Universal',
-                sub: 'v1.0.6 Pure Native — Settings.apk + framework.jar + APS2 DroidGuard GOT libsuslabs_prop.so (SELinux fixed) + KeyboxEngine',
+                sub: 'v2.0.0 Native Settings.apk + FrameworkForgePatcher Integrity + Root Hiding + live services toggles',
                 targets: ['Settings.apk', 'framework.jar', 'services.jar', 'miui-services.jar'],
                 group: 'extras',
                 default: false,
                 isUniversal: true,
                 patchType: 'suslabs_integrated_kit'
+            },
+            {
+                id: 'ffp_integrity',
+                title: 'Play Integrity (FrameworkForge)',
+                badge: 'FFP',
+                sub: 'Fresh Integrity via FrameworksForge/FrameworkForgePatcher (NativeSpoofHook + libnativespoof.so + KeyStore + spoof-ui)',
+                targets: ['framework.jar', 'Settings.apk'],
+                group: 'extras',
+                default: false,
+                patchType: 'ffp_integrity_kit'
             },
             {
                 id: 'gphotos_120fps_smali',
@@ -4145,13 +4155,15 @@
 
             saveGhUrl();
             const lowerRaw = rawUrl.toLowerCase();
+            const wantFfpUrl = isExtraPatchEnabled('ffp_integrity');
+            const wantSlUrl = isExtraPatchEnabled('suslabs_settings');
             const kit = (lowerRaw.includes('settings') && lowerRaw.includes('.apk'))
-                ? 'suslabs_settings'
+                ? (wantSlUrl && wantFfpUrl ? 'suslabs_settings+ffp' : (wantFfpUrl ? 'ffp_settings' : 'suslabs_settings'))
                 : lowerRaw.includes('miui-services.jar')
                     ? 'suslabs_miui_services'
                     : lowerRaw.includes('services.jar')
                         ? 'suslabs_services'
-                        : resolveSelectedSmaliKit('gphotos_120fps+root_hide');
+                        : resolveSelectedSmaliKit('ffp_pif+gphotos_120fps+root_hide');
             const apiLevel = document.getElementById('android-version-select')?.value || '37';
             const androidVer = (API_META[apiLevel] && API_META[apiLevel].ver) || apiLevel;
 
@@ -4161,7 +4173,7 @@
                 runBtn.disabled = true;
                 runBtn.textContent = 'Starting...';
             }
-            const ghTargetName = kit === 'suslabs_settings'
+            const ghTargetName = (kit === 'suslabs_settings' || kit === 'ffp_settings' || kit === 'suslabs_settings+ffp')
                 ? 'Settings.apk'
                 : kit === 'suslabs_miui_services'
                     ? 'miui-services.jar'
@@ -4545,9 +4557,16 @@
         }
 
         function resolveSelectedSmaliKit(fallbackDefault = '') {
+            const wantFfp = isExtraPatchEnabled('ffp_integrity');
             const want120 = isExtraPatchEnabled('gphotos_120fps_smali');
             const wantRh  = isExtraPatchEnabled('root_hiding');
             const wantSl  = isExtraPatchEnabled('suslabs_settings');
+            if (wantFfp) {
+                if (want120 && (wantRh || wantSl)) return 'ffp_pif+gphotos_120fps+root_hide';
+                if (want120) return 'ffp_pif+gphotos_120fps';
+                if (wantRh || wantSl) return 'ffp_pif+root_hide';
+                return 'ffp_pif';
+            }
             if (want120 && (wantRh || wantSl)) return 'gphotos_120fps+root_hide';
             if (want120) return 'gphotos_120fps';
             if (wantRh) return 'root_hide';
@@ -4557,15 +4576,21 @@
 
         function formatSmaliKitLabel(kit) {
             const labels = {
+                'ffp_pif': 'Play Integrity (FrameworkForgePatcher)',
+                'ffp_pif+root_hide': 'FrameworkForgePatcher PIF + Root Hiding',
+                'ffp_pif+gphotos_120fps': 'FrameworkForgePatcher PIF + 120FPS',
+                'ffp_pif+gphotos_120fps+root_hide': 'FrameworkForgePatcher PIF + 120FPS + Root Hiding',
+                'ffp_settings': 'FrameworkForgePatcher Spoof UI (Settings.apk)',
+                'suslabs_settings+ffp': 'Sus Labs + FrameworkForgePatcher UI (Settings.apk)',
                 'gphotos_120fps': 'Pixel Props + 120FPS',
                 'root_hide': 'Root Hiding',
                 'gphotos_120fps+root_hide': 'Pixel Props + 120FPS + Root Hiding',
-                'suslabs_framework': 'Sus Labs Integrity + Root Hiding',
-                'suslabs_settings': 'Sus Labs (Advance / Additional Settings)',
+                'suslabs_framework': 'Sus Labs Root Hiding',
+                'suslabs_settings': 'Sus Labs (Settings.apk)',
                 'suslabs_services': 'Sus Labs (services.jar)',
                 'suslabs_miui_services': 'Sus Labs (miui-services.jar)'
             };
-            return labels[kit] || 'Pixel Props + 120FPS';
+            return labels[kit] || 'FrameworkForgePatcher PIF';
         }
 
         function updateGithubKitHint() {
@@ -4573,8 +4598,8 @@
             if (!el) return;
             const kit = resolveSelectedSmaliKit('');
             const wantSl = isExtraPatchEnabled('suslabs_settings');
-            if (wantSl && kit === 'gphotos_120fps+root_hide') {
-                el.innerHTML = 'Selected: <strong>Sus Labs Universal (All Extras + Settings.apk)</strong>';
+            if (wantSl && kit === 'ffp_pif+gphotos_120fps+root_hide') {
+                el.innerHTML = 'Selected: <strong>Sus Labs Universal + FrameworkForgePatcher (All Extras + Settings.apk)</strong>';
                 return;
             }
             const parts = [];
@@ -4675,6 +4700,7 @@
             const list = document.getElementById('patch-list');
             if (list) {
                 const extrasIconMap = {
+                    ffp_integrity: ICONS.shield,
                     gphotos_120fps_smali: ICONS.zap,
                     root_hiding: ICONS.lock,
                     suslabs_settings: ICONS.sliders
@@ -6640,17 +6666,14 @@
                     classDesc === 'Lcom/internal/PixelPropsUtils;' ||
                     classDesc === 'Lcom/android/internal/util/crdroid/PixelPropsUtils;' ||
                     classDesc === 'Lcom/internal/RootHideUtils;' ||
-                    classDesc === 'Lcom/internal/KeyboxEngine;' ||
-                    classDesc === 'Lcom/internal/PlayIntegrityUtils;' ||
+                    classDesc.includes('NativeSpoofHook') ||
                     classDesc === 'Landroid/app/Instrumentation;' ||
                     classDesc === 'Landroid/app/ApplicationPackageManager;' ||
                     classDesc === 'Landroid/os/SystemProperties;' ||
                     classDesc === 'Landroid/provider/Settings$Global;' ||
                     classDesc === 'Landroid/provider/Settings$Secure;' ||
                     classDesc === 'Landroid/provider/Settings$System;' ||
-                    classDesc === 'Landroid/os/Debug;' ||
-                    classDesc === 'Landroid/security/keystore2/AndroidKeyStoreSpi;' ||
-                    classDesc === 'Landroid/security/keystore/AndroidKeyStoreSpi;'
+                    classDesc === 'Landroid/os/Debug;'
                 );
                 if (spoofAudit && (classDesc === 'Lcom/internal/PixelPropsUtils;' || classDesc === 'Lcom/android/internal/util/crdroid/PixelPropsUtils;')) {
                     spoofAudit.hasClass = true;
@@ -6660,11 +6683,8 @@
                     spoofAudit.hasRootHideClass = true;
                     spoofAudit.rhuClassName = classDesc;
                 }
-                if (spoofAudit && classDesc === 'Lcom/internal/KeyboxEngine;') {
-                    spoofAudit.hasKeyboxEngine = true;
-                }
-                if (spoofAudit && classDesc === 'Lcom/internal/PlayIntegrityUtils;') {
-                    spoofAudit.hasPlayIntegrity = true;
+                if (spoofAudit && classDesc.includes('NativeSpoofHook')) {
+                    spoofAudit.hasFfpHook = true;
                 }
                 const isNotUpdateableClass = notUpdateableStrIdxs.size > 0 && (
                     classDesc.includes('/pm/') ||
@@ -6861,25 +6881,6 @@
                                     const tClass = getTypeDescriptor(view.getUint16(tmOff, true));
                                     if (tClass.includes('RootHideUtils')) {
                                         spoofAudit.rhSettingsHooks++;
-                                        break;
-                                    }
-                                }
-                            }
-                            u += (w > 0 ? w : 1);
-                        }
-                    } else if (spoofAudit && (classDesc === 'Landroid/security/keystore2/AndroidKeyStoreSpi;' || classDesc === 'Landroid/security/keystore/AndroidKeyStoreSpi;') && mName === 'engineGetCertificateChain') {
-                        let u = 0;
-                        while (u < insnsSize) {
-                            const w = getInsnWidthUnits(view, insnsPtr, u, insnsSize);
-                            const bOff = insnsPtr + u * 2;
-                            const op = bytes[bOff];
-                            if (w === 3 && (op === 0x71 || op === 0x77) && u + 2 < insnsSize) {
-                                const mIdx = view.getUint16(bOff + 2, true);
-                                if (mIdx < methodIdsSize) {
-                                    const tmOff = methodIdsOff + mIdx * 8;
-                                    const tClass = getTypeDescriptor(view.getUint16(tmOff, true));
-                                    if (tClass.includes('PlayIntegrityUtils') || tClass.includes('KeyboxEngine')) {
-                                        spoofAudit.rhDebugHooks++;
                                         break;
                                     }
                                 }
@@ -7523,11 +7524,10 @@
             auditObj.rhSettingsHooks = 0;
             auditObj.rhPkgHooks = 0;
             auditObj.rhDebugHooks = 0;
-            auditObj.hasKeyboxEngine = false;
-            auditObj.hasPlayIntegrity = false;
-            auditObj.hasNativeLib = false;
+            auditObj.hasFfpHook = false;
+            auditObj.hasFfpNative = false;
             const z = await new JSZip().loadAsync(jarBytes);
-            auditObj.hasNativeLib = Boolean(z.files['suslabs/lib64/libsuslabs_prop.so'] || z.files['suslabs/lib/libsuslabs_prop.so']);
+            auditObj.hasFfpNative = Boolean(z.files['ffp/lib64/libnativespoof.so'] || z.files['ffp/lib/libnativespoof.so']);
             const keys = Object.keys(z.files).filter(k => !z.files[k].dir && /^classes\d*\.dex$/i.test(k));
             for (const k of keys) {
                 const raw = await z.files[k].async('uint8array');
@@ -7590,7 +7590,7 @@
                 const safeAuthorSlug = modAuthor.replace(/[^a-zA-Z0-9_-]/g, '_') || 'susdraven';
 
                 const reportLines = [
-                    `Framework-Patcher Build Report (v1.0.6)`,
+                    `Framework-Patcher Build Report (v2.0.0 — Integrity by FrameworksForge)`,
                     `Author: ${modAuthor}`,
                     `Target Android: Android ${selectedAndroidVer}`,
                     `Timestamp: ${new Date().toISOString()}`,
@@ -7601,6 +7601,7 @@
 
                 let totalPatchedItems = 0;
                 const totalFiles = loadedFiles.length;
+                const wantFfpIntegrity = activePatches.some(p => p.patchType === 'ffp_integrity_kit');
                 const wantGPhotos120   = activePatches.some(p => p.patchType === 'gphotos_120fps_kit');
                 const wantRootHiding   = activePatches.some(p => p.patchType === 'root_hiding_smali_kit');
                 const wantSusLabs      = activePatches.some(p => p.patchType === 'suslabs_integrated_kit');
@@ -7612,7 +7613,7 @@
                     hasClass: false, className: '', instHookCount: 0, hasInstHook: false, hasFeatHook: false, ppuDex: '',
                     hasRootHideClass: false, rhuClassName: '', rhuDex: '',
                     rhInstHooks: 0, rhPropHooks: 0, rhSettingsHooks: 0, rhPkgHooks: 0, rhDebugHooks: 0,
-                    hasKeyboxEngine: false, hasPlayIntegrity: false, hasNativeLib: false
+                    hasFfpHook: false, hasFfpNative: false
                 };
                 let frameworkJarProcessed = false;
                 let settingsApkPatched = false;
@@ -7647,16 +7648,23 @@
                     if (fileObj.kind === 'apk') {
                         const rawApkBytes = new Uint8Array(fileObj.data);
                         let finalApkBytes = rawApkBytes;
-                        if (wantSusLabs) {
+                        const wantSettingsPatch = wantSusLabs || wantFfpIntegrity;
+                        const settingsKit = (wantSusLabs && wantFfpIntegrity)
+                            ? 'suslabs_settings+ffp'
+                            : (wantFfpIntegrity ? 'ffp_settings' : 'suslabs_settings');
+                        const settingsSrvMode = (wantSusLabs && wantFfpIntegrity)
+                            ? 'both'
+                            : (wantFfpIntegrity ? 'ffp' : 'suslabs');
+                        if (wantSettingsPatch) {
                             if (smaliEngineMode === 'server') {
                                 const baseUrl = getBackendUrl();
                                 if (!baseUrl) {
                                     throw new Error('Smali Backend URL is empty. Set Live Server URL or switch to GitHub Actions.');
                                 }
-                                setProgress(basePct + slicePct * 0.35, `Patching ${fileObj.name} with Sus Labs via Live Server...`);
+                                setProgress(basePct + slicePct * 0.35, `Patching ${fileObj.name} (${settingsKit}) via Live Server...`);
                                 let resp;
                                 try {
-                                    resp = await fetch(`${baseUrl}/api/patch-settings`, {
+                                    resp = await fetch(`${baseUrl}/api/patch-settings?mode=${encodeURIComponent(settingsSrvMode)}&api=${encodeURIComponent(selectedApi)}`, {
                                         method: 'POST',
                                         headers: { 'Content-Type': 'application/octet-stream' },
                                         body: rawApkBytes
@@ -7671,24 +7679,24 @@
                                 finalApkBytes = new Uint8Array(await resp.arrayBuffer());
                                 const hdrXml = resp.headers.get('X-SusLabs-Headers-Xml') || 'headers';
                                 const hdrDex = resp.headers.get('X-SusLabs-Dex') || 'classesN.dex';
-                                log(`[PATCH] ${fileObj.name} | Sus Labs integrated (${hdrXml}, ${hdrDex})`);
-                                reportLines.push(`PATCHED_SETTINGS ${fileObj.targetPath}${fileObj.name}: SusLabsActivity (${hdrDex}, ${hdrXml})`);
+                                log(`[PATCH] ${fileObj.name} | ${formatSmaliKitLabel(settingsKit)} (${hdrXml}, ${hdrDex})`);
+                                reportLines.push(`PATCHED_SETTINGS ${fileObj.targetPath}${fileObj.name}: ${settingsKit} (${hdrDex}, ${hdrXml})`);
                             } else {
                                 const ghRes = await runOneClickGithubSmali(
-                                    rawApkBytes, 'suslabs_settings', selectedApi,
+                                    rawApkBytes, settingsKit, selectedApi,
                                     basePct, slicePct, 'settings', 'apk', fileObj.name
                                 );
                                 if (!ghRes.bytes) {
                                     throw new Error('GitHub Actions finished without returning patched Settings.apk bytes.');
                                 }
                                 finalApkBytes = ghRes.bytes;
-                                log(`[PATCH] ${fileObj.name} | Sus Labs integrated & signed via GitHub Actions`);
-                                reportLines.push(`PATCHED_SETTINGS ${fileObj.targetPath}${fileObj.name}: SusLabsActivity (GitHub Actions, signed)`);
+                                log(`[PATCH] ${fileObj.name} | ${formatSmaliKitLabel(settingsKit)} via GitHub Actions`);
+                                reportLines.push(`PATCHED_SETTINGS ${fileObj.targetPath}${fileObj.name}: ${settingsKit} (GitHub Actions)`);
                             }
                             settingsApkPatched = true;
                             totalPatchedItems += 1;
                         } else {
-                            log(`[SKIP] ${fileObj.name} -> Sus Labs toggle is OFF`);
+                            log(`[SKIP] ${fileObj.name} -> Sus Labs & FrameworkForge toggles are OFF`);
                         }
 
                         moduleZip.file(`${fileObj.targetPath}${fileObj.name}`, finalApkBytes, { compression: 'STORE' });
@@ -8034,7 +8042,7 @@ if [ -f "$MODDIR/system/framework/framework.jar" ]; then
   fi
 fi
 
-for LIBF in "$MODDIR/system/lib64/libsuslabs_prop.so" "$MODDIR/system/lib/libsuslabs_prop.so"; do
+for LIBF in "$MODDIR/system/lib64/libnativespoof.so" "$MODDIR/system/lib/libnativespoof.so"; do
   [ -f "$LIBF" ] && chcon u:object_r:system_lib_file:s0 "$LIBF" 2>/dev/null || true
 done
 
@@ -8092,17 +8100,7 @@ sync
     done
   fi
 
-  # Independent boot-time security_patch sync (syncs any mismatched date, including 2026 ROMs)
-  if [ -n "$RP_BIN" ] && [ "$(settings get global suslabs_pif_enabled 2>/dev/null | tr -d '\\r\\n')" != "0" ]; then
-    PIF_SP=$(settings get global suslabs_pif_json 2>/dev/null | tr -d '\\r\\n' | sed -n 's/.*"SECURITY_PATCH"[ \\t]*:[ \\t]*"\\([^"]*\\)".*/\\1/p')
-    [ -z "$PIF_SP" ] && PIF_SP="2026-11-05"
-    for P_SP in ro.build.version.security_patch ro.vendor.build.security_patch; do
-      CUR_SP=$(getprop "$P_SP" 2>/dev/null | tr -d '\\r\\n')
-      if [ -n "$CUR_SP" ] && [ "$CUR_SP" != "$PIF_SP" ]; then
-        "$RP_BIN" -n "$P_SP" "$PIF_SP" >/dev/null 2>&1
-      fi
-    done
-  fi
+  # Play Integrity / PIF properties are managed natively by FrameworksForge/FrameworkForgePatcher
 ` : '';
 
                 const keepAliveSnippet = wantKeepAlive ? `
@@ -8307,15 +8305,15 @@ persist.sys.smartpower.fz.enable=false
                 moduleZip.file('module.prop',
 `id=dsv_corepatch_module
 name=${modName}
-version=v1.0.6
-versionCode=106
-author=${modAuthor}
-description=4-Byte ZipAligned CorePatch, DSV, Secure Flag${wantRootHiding ? ', Smali Root Hiding' : ''} & HyperOS CN Notification Fix (Android ${selectedAndroidVer}, Bootloop Guard) by ${modAuthor}
+version=v2.0.0
+versionCode=200
+author=${modAuthor}${wantFfpIntegrity ? ' (Integrity: FrameworksForge)' : ''}
+description=4-Byte ZipAligned CorePatch, DSV, Secure Flag${wantFfpIntegrity ? ', FrameworkForgePatcher Integrity' : ''}${wantRootHiding ? ', Smali Root Hiding' : ''} & HyperOS CN Notification Fix (Android ${selectedAndroidVer}, Bootloop Guard)
 `);
 
                 moduleZip.file('customize.sh',
 `ui_print "*************************************************"
-ui_print "   Framework-Patcher v1.0.6 FinalFix by ${modAuthor}"
+ui_print "   Framework-Patcher v2.0.0 + FrameworkForgePatcher by ${modAuthor}"
 ui_print "   Target Android: Android ${selectedAndroidVer} (ZipAligned 4)"
 ui_print "   Total Patched Targets: ${totalPatchedItems}"
 ui_print "   Bootloop Auto-Disable Guard: ENABLED"
@@ -8361,26 +8359,26 @@ for SDIR in /system/system_ext/priv-app/Settings /system/priv-app/Settings; do
   fi
 done
 
-# Extract embedded native libsuslabs_prop.so from framework.jar (zero extra modules)
+# Extract embedded FrameworkForgePatcher libnativespoof.so from framework.jar if bundled
 if [ -f "$MODPATH/system/framework/framework.jar" ]; then
-  if unzip -l "$MODPATH/system/framework/framework.jar" 2>/dev/null | grep -q "suslabs/lib64/libsuslabs_prop.so"; then
+  if unzip -l "$MODPATH/system/framework/framework.jar" 2>/dev/null | grep -q "ffp/lib64/libnativespoof.so"; then
     mkdir -p "$MODPATH/system/lib64"
-    unzip -p "$MODPATH/system/framework/framework.jar" "suslabs/lib64/libsuslabs_prop.so" > "$MODPATH/system/lib64/libsuslabs_prop.so" 2>/dev/null
-    chmod 0644 "$MODPATH/system/lib64/libsuslabs_prop.so" 2>/dev/null
-    ui_print "Staged native C++ property engine -> /system/lib64/libsuslabs_prop.so"
+    unzip -p "$MODPATH/system/framework/framework.jar" "ffp/lib64/libnativespoof.so" > "$MODPATH/system/lib64/libnativespoof.so" 2>/dev/null
+    chmod 0644 "$MODPATH/system/lib64/libnativespoof.so" 2>/dev/null
+    ui_print "Staged FrameworkForgePatcher -> /system/lib64/libnativespoof.so"
   fi
-  if unzip -l "$MODPATH/system/framework/framework.jar" 2>/dev/null | grep -q "suslabs/lib/libsuslabs_prop.so"; then
+  if unzip -l "$MODPATH/system/framework/framework.jar" 2>/dev/null | grep -q "ffp/lib/libnativespoof.so"; then
     mkdir -p "$MODPATH/system/lib"
-    unzip -p "$MODPATH/system/framework/framework.jar" "suslabs/lib/libsuslabs_prop.so" > "$MODPATH/system/lib/libsuslabs_prop.so" 2>/dev/null
-    chmod 0644 "$MODPATH/system/lib/libsuslabs_prop.so" 2>/dev/null
-    ui_print "Staged native C++ property engine -> /system/lib/libsuslabs_prop.so"
+    unzip -p "$MODPATH/system/framework/framework.jar" "ffp/lib/libnativespoof.so" > "$MODPATH/system/lib/libnativespoof.so" 2>/dev/null
+    chmod 0644 "$MODPATH/system/lib/libnativespoof.so" 2>/dev/null
+    ui_print "Staged FrameworkForgePatcher -> /system/lib/libnativespoof.so"
   fi
 fi
 
 set_perm_recursive $MODPATH/system 0 0 0755 0644
 
-# Enforce system_lib_file SELinux label so gms.unstable can dlopen libsuslabs_prop.so
-for LIBF in "$MODPATH/system/lib64/libsuslabs_prop.so" "$MODPATH/system/lib/libsuslabs_prop.so"; do
+# Enforce system_lib_file SELinux label so gms.unstable can dlopen libnativespoof.so
+for LIBF in "$MODPATH/system/lib64/libnativespoof.so" "$MODPATH/system/lib/libnativespoof.so"; do
   if [ -f "$LIBF" ]; then
     set_perm "$LIBF" 0 0 0644 u:object_r:system_lib_file:s0
     chcon u:object_r:system_lib_file:s0 "$LIBF" 2>/dev/null || true
@@ -8545,16 +8543,19 @@ ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART/ODEX caches cle
                     spoofBanner.className = 'spoof-status-banner';
                     const ppuOk = fwSpoofAudit.hasClass && fwSpoofAudit.hasInstHook && fwSpoofAudit.hasFeatHook;
                     const rhOk  = fwSpoofAudit.hasRootHideClass && fwSpoofAudit.rhPropHooks > 0 && fwSpoofAudit.rhPkgHooks > 0;
+                    const ffpOk = fwSpoofAudit.hasFfpHook || fwSpoofAudit.hasFfpNative;
                     const verifiedParts = [];
+                    if (ffpOk) {
+                        const natTag = fwSpoofAudit.hasFfpNative ? ' + libnativespoof.so' : '';
+                        verifiedParts.push(`FrameworkForgePatcher PIF${natTag}`);
+                    }
                     if (ppuOk) {
                         const dexTag = fwSpoofAudit.ppuDex ? ` (${fwSpoofAudit.ppuDex})` : '';
                         verifiedParts.push(`${fwSpoofAudit.className}${dexTag} + Instrumentation (${fwSpoofAudit.instHookCount}/2) + hasSystemFeature`);
                     }
                     if (rhOk) {
                         const rDex = fwSpoofAudit.rhuDex ? ` (${fwSpoofAudit.rhuDex})` : '';
-                        const kbTag = fwSpoofAudit.hasKeyboxEngine ? ', KeyboxEngine:OK' : '';
-                        const natTag = fwSpoofAudit.hasNativeLib ? ', NativeGOT:OK' : '';
-                        verifiedParts.push(`${fwSpoofAudit.rhuClassName}${rDex} [Props:${fwSpoofAudit.rhPropHooks}, Settings:${fwSpoofAudit.rhSettingsHooks}, Pkgs:${fwSpoofAudit.rhPkgHooks}, Build:${fwSpoofAudit.rhInstHooks}, KS:${fwSpoofAudit.rhDebugHooks}${kbTag}${natTag}]`);
+                        verifiedParts.push(`${fwSpoofAudit.rhuClassName}${rDex} [Props:${fwSpoofAudit.rhPropHooks}, Settings:${fwSpoofAudit.rhSettingsHooks}, Pkgs:${fwSpoofAudit.rhPkgHooks}, Build:${fwSpoofAudit.rhInstHooks}]`);
                     }
                     if (settingsApkPatched) {
                         verifiedParts.push('Sus Labs integrated natively inside Settings.apk');

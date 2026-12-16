@@ -5,10 +5,9 @@
   "dex_api": 35,
   "notes": "Android 16 (HyperOS 3): DEX 041 (API 35) + BroadcastQueueModernStubImpl + targeted GMS freezer bypass.",
   "framework": {
-    "hook_keystore2": true,
-    "hook_keystore1": false,
     "hook_sysprops": true,
-    "hook_settings": true
+    "hook_settings": true,
+    "ffp_pif": true
   },
   "services": [
     {
