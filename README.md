@@ -2,12 +2,12 @@
 
 # Framework-Patcher & Sus Labs
 
-**Static Android 12–17 Framework Patcher & Native Settings Suite for HyperOS, MIUI, and AOSP**
+**Android 12–17 Framework Patcher & Native Settings Suite for HyperOS, MIUI, and AOSP**
 
 [![Version](https://img.shields.io/badge/Version-v2.0.0-111827?style=flat-square)](https://github.com/dravyyyy/Framework-Patcher)
 [![Android](https://img.shields.io/badge/Android-12%E2%80%9317%20(API%2031%E2%80%9337)-16a34a?style=flat-square)](https://github.com/dravyyyy/Framework-Patcher)
 [![ROMs](https://img.shields.io/badge/ROMs-HyperOS%20%7C%20MIUI%20%7C%20AOSP-2563eb?style=flat-square)](https://github.com/dravyyyy/Framework-Patcher)
-[![Integrity](https://img.shields.io/badge/Integrity-FrameworkForgePatcher-7c3aed?style=flat-square)](https://github.com/FrameworksForge/FrameworkForgePatcher)
+[![Module](https://img.shields.io/badge/Module-Magisk%20%7C%20KernelSU%20%7C%20APatch-4b5563?style=flat-square)](https://github.com/dravyyyy/Framework-Patcher)
 
 </div>
 
@@ -17,20 +17,18 @@
 
 **Framework-Patcher & Sus Labs** is a browser-driven and CI-automated patching suite that modifies stock Android system archives (`framework.jar`, `services.jar`, `miui-services.jar`, and `Settings.apk`) and packages them into a single, 4-byte ZipAligned systemless module for **Magisk**, **KernelSU**, and **APatch**.
 
-Instead of relying on persistent Xposed/LSPosed runtime hooks, patches are injected directly into framework bytecode and native libraries, with live controls integrated natively into the stock Android **Settings** app.
+Rather than relying on persistent Xposed/LSPosed runtime hooks, patches are injected directly into framework bytecode and native libraries, with live controls integrated natively into the stock Android **Settings** app.
 
 ---
 
 ## Features
 
-### Play Integrity & Spoof UI (`FrameworkForgePatcher`)
-
-Powered by the vendored [FrameworksForge/FrameworkForgePatcher](https://github.com/FrameworksForge/FrameworkForgePatcher) stack via `ffp_bridge.py`:
+### Play Integrity & Spoof UI
 
 | Component | Target | Capabilities |
 | :--- | :--- | :--- |
-| **Native & Java PIF (`pif`)** | `framework.jar` | Injects `NativeSpoofHook`, `libnativespoof.so`, and KeyStore attestation interception for Play Integrity. |
-| **Spoof UI (`spoof-ui`)** | `Settings.apk` | Adds `SpoofSettingsFragment` directly inside Settings for on-device PIF, keybox, and per-app spoof management. |
+| **Native & Java PIF** | `framework.jar` | Injects `NativeSpoofHook`, `libnativespoof.so`, and KeyStore attestation interception for Play Integrity. |
+| **Native Spoof UI** | `Settings.apk` | Adds `SpoofSettingsFragment` directly inside Settings for on-device PIF, keybox, and per-app spoof management. |
 | **SELinux & Lib Staging** | Module Scripts | Extracts `libnativespoof.so` during flash and enforces `u:object_r:system_lib_file:s0` contexts at install and boot. |
 
 ### Sus Labs — Native `Settings.apk` Suite
@@ -56,7 +54,7 @@ Injects `com.android.settings.suslabs` directly into stock `Settings.apk`, opera
 | Stage | Description |
 | :--- | :--- |
 | **CorePatch Studio UI** | Browser interface supporting local multi-file uploads, remote cloud links (Google Drive, Pixeldrain, Gofile), and post-patch DEX verification. |
-| **GitHub Actions CI** | Compiles DEX artifacts, runs `FrameworkForgePatcher`, preserves platform signatures, and validates injected classes automatically. |
+| **GitHub Actions CI** | Compiles DEX artifacts, runs automated framework patching, preserves platform signatures, and validates injected classes. |
 | **Module Packaging** | Generates flash-ready, 4-byte ZipAligned ZIPs with proper partition mapping (`system/framework` and `system/system_ext`). |
 
 ---
