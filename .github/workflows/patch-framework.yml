@@ -292,7 +292,7 @@ jobs:
         env:
           KIT: ${{ inputs.kit }}
           API_LEVEL: ${{ inputs.api_level }}
-          APKEDITOR_XMX: 2048m
+          APKEDITOR_XMX: 4096m
           DEX_MAX_WORKERS: 1
         run: |
           set -e
@@ -467,7 +467,7 @@ jobs:
           MIUI_URL: ${{ inputs.miui_services_url }}
           FW_KIT: ${{ inputs.kit }}
           API_LVL: ${{ inputs.api_level }}
-          APKEDITOR_XMX: 2048m
+          APKEDITOR_XMX: 4096m
           DEX_MAX_WORKERS: 1
         run: |
           set -e
