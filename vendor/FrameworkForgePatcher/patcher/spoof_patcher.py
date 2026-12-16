@@ -238,7 +238,14 @@ def patch_disable_secure_param(
     override_val: str,
     label_tag: str,
     desc: str,
+    optional: bool = False,
 ) -> str:
+    resolved = _resolve_method_header(content, method_sig)
+    if not resolved:
+        if optional:
+            print(f"[SKIP] {desc}: method not present on this Android version")
+            return content
+        raise RuntimeError(f"Could not locate method for {desc}: {method_sig}")
     hook = (
         "\n    # --- Native Spoof Disable Secure Window Override ---\n"
         '    const-string v0, "persist.sys.spoof.disable_secure_window"\n\n'
@@ -250,7 +257,7 @@ def patch_disable_secure_param(
         f"    :cond_{label_tag}\n"
         "    # -------------------------------------------------\n"
     )
-    return inject_after_prologue(content, method_sig, hook, desc, min_locals=2)
+    return inject_after_prologue(content, resolved, hook, desc, min_locals=2)
 
 
 def patch_window_state(content: str) -> str:
@@ -347,42 +354,8 @@ def patch_framework(
     enable_pif: bool = True,
     enable_flag_secure: bool = True,
 ):
-    import re
-    import struct
-
-    def _dex_defined_classes(dex_path: Path) -> set[str]:
-        data = dex_path.read_bytes()
-        if len(data) < 112 or not data.startswith(b"dex\n"):
-            return set()
-        str_cnt, str_off = struct.unpack_from("<II", data, 56)
-        type_cnt, type_off = struct.unpack_from("<II", data, 64)
-        cls_cnt, cls_off = struct.unpack_from("<II", data, 96)
-        out: set[str] = set()
-        for i in range(cls_cnt):
-            (class_idx,) = struct.unpack_from("<I", data, cls_off + i * 32)
-            if class_idx >= type_cnt:
-                continue
-            (desc_idx,) = struct.unpack_from("<I", data, type_off + class_idx * 4)
-            if desc_idx >= str_cnt:
-                continue
-            (s_off,) = struct.unpack_from("<I", data, str_off + desc_idx * 4)
-            pos = s_off
-            while pos < len(data) and (data[pos] & 0x80):
-                pos += 1
-            pos += 1
-            end = data.find(b"\x00", pos)
-            if end != -1:
-                out.add(data[pos:end].decode("utf-8", errors="ignore"))
-        return out
-
-    def _dex_index(name: str) -> int:
-        m = re.fullmatch(r"classes(\d*)\.dex", name)
-        if not m:
-            return 0
-        return int(m.group(1)) if m.group(1) else 1
-
     print("\n" + "=" * 65)
-    print(f">>> PATCHING FRAMEWORK.JAR (pif={enable_pif}, flag_secure={enable_flag_secure})")
+    print(f">>> PATCHING FRAMEWORK.JAR [A12-A17] (pif={enable_pif}, flag_secure={enable_flag_secure})")
     print("=" * 65)
 
     fw_work = work_dir / "framework"
@@ -403,52 +376,67 @@ def patch_framework(
         for desc in _dex_defined_classes(d):
             class_to_dex.setdefault(desc, d.name)
 
-    tasks_by_dex: dict[str, list[tuple[str, object]]] = {}
+    tasks_by_dex: dict[str, list[tuple[str, object, bool]]] = {}
 
-    def _queue(rel: str, fn):
+    def _queue(rel: str, fn, optional: bool = False):
         desc = "L" + rel.removesuffix(".smali") + ";"
         dex_name = class_to_dex.get(desc)
         if not dex_name:
+            if optional:
+                print(f"[SKIP] {rel} not present on this Android version")
+                return
             raise FileNotFoundError(f"Class {desc} ({rel}) not found in any classes*.dex of {fw_in.name}")
-        tasks_by_dex.setdefault(dex_name, []).append((rel, fn))
+        tasks_by_dex.setdefault(dex_name, []).append((rel, fn, optional))
 
     if enable_pif:
-        for rel, fn in [
-            ("android/app/ActivityThread.smali", patch_activity_thread),
-            ("android/app/ApplicationPackageManager.smali", patch_application_package_manager),
-            ("android/os/Build.smali", patch_build_fields),
-            ("android/os/Build$VERSION.smali", patch_build_version_fields),
-            ("android/security/keystore2/AndroidKeyStoreSpi.smali", patch_keystore_spi),
-            ("android/os/SystemProperties.smali", patch_system_properties),
+        for rel, fn, opt in [
+            ("android/app/ActivityThread.smali", patch_activity_thread, False),
+            ("android/app/ApplicationPackageManager.smali", patch_application_package_manager, False),
+            ("android/os/Build.smali", patch_build_fields, False),
+            ("android/os/Build$VERSION.smali", patch_build_version_fields, False),
+            ("android/security/keystore2/AndroidKeyStoreSpi.smali", patch_keystore_spi, True),
+            ("android/os/SystemProperties.smali", patch_system_properties, False),
         ]:
-            _queue(rel, fn)
+            _queue(rel, fn, optional=opt)
 
     if enable_flag_secure:
-        for rel, sig, preg, val, desc in [
-            ("android/view/SurfaceView.smali", ".method public whitelist setSecure(Z)V", "p1", "0x0", "SurfaceView.setSecure"),
-            ("android/view/SurfaceControl$Builder.smali", ".method public greylist-max-o setSecure(Z)Landroid/view/SurfaceControl$Builder;", "p1", "0x0", "SurfaceControl$Builder.setSecure"),
-            ("android/view/SurfaceControl$Transaction.smali", ".method public greylist-max-o setSecure(Landroid/view/SurfaceControl;Z)Landroid/view/SurfaceControl$Transaction;", "p2", "0x0", "SurfaceControl$Transaction.setSecure"),
-            ("android/window/ScreenCaptureInternal$CaptureArgs$Builder.smali", ".method public blacklist setSecureContentPolicy(I)Landroid/window/ScreenCaptureInternal$CaptureArgs$Builder;", "p1", "0x1", "ScreenCaptureInternal.setSecureContentPolicy"),
-            ("android/window/ScreenCapture$ScreenCaptureParams$Builder.smali", ".method public blacklist setSecureContentPolicy(I)Landroid/window/ScreenCapture$ScreenCaptureParams$Builder;", "p1", "0x1", "ScreenCaptureParams.setSecureContentPolicy"),
+        for rel, sig, preg, val, desc, opt in [
+            ("android/view/SurfaceView.smali", ".method public whitelist setSecure(Z)V", "p1", "0x0", "SurfaceView.setSecure", False),
+            ("android/view/SurfaceControl$Builder.smali", ".method public greylist-max-o setSecure(Z)Landroid/view/SurfaceControl$Builder;", "p1", "0x0", "SurfaceControl$Builder.setSecure", True),
+            ("android/view/SurfaceControl$Transaction.smali", ".method public greylist-max-o setSecure(Landroid/view/SurfaceControl;Z)Landroid/view/SurfaceControl$Transaction;", "p2", "0x0", "SurfaceControl$Transaction.setSecure", True),
+            ("android/window/ScreenCaptureInternal$CaptureArgs$Builder.smali", ".method public blacklist setSecureContentPolicy(I)Landroid/window/ScreenCaptureInternal$CaptureArgs$Builder;", "p1", "0x1", "ScreenCaptureInternal.setSecureContentPolicy", True),
+            ("android/window/ScreenCapture$ScreenCaptureParams$Builder.smali", ".method public blacklist setSecureContentPolicy(I)Landroid/window/ScreenCapture$ScreenCaptureParams$Builder;", "p1", "0x1", "ScreenCaptureParams.setSecureContentPolicy", True),
         ]:
             tag = desc.replace(".", "_").replace("$", "_")
-            _queue(rel, lambda s, _sig=sig, _p=preg, _v=val, _t=tag, _d=desc: patch_disable_secure_param(s, _sig, _p, _v, _t, _d))
+            _queue(
+                rel,
+                lambda s, _sig=sig, _p=preg, _v=val, _t=tag, _d=desc, _o=opt: patch_disable_secure_param(
+                    s, _sig, _p, _v, _t, _d, optional=_o
+                ),
+                optional=opt,
+            )
 
     diffs: list[str] = []
     touched_dexes: set[str] = set()
 
     for dex_name in sorted(tasks_by_dex, key=_dex_index):
         items = tasks_by_dex[dex_name]
-        names_preview = ", ".join(Path(r).stem for r, _ in items)
+        names_preview = ", ".join(Path(r).stem for r, _, _ in items)
         print(f"\n[*] Disassembling {dex_name} ({names_preview})...")
         smali_dir = fw_work / f"smali_{dex_name.removesuffix('.dex')}"
         disassemble_dex(unpacked / dex_name, smali_dir)
 
-        for rel, fn in items:
+        for rel, fn, opt in items:
             fp = smali_dir / "smali" / rel
             print(f"[*] Patching {dex_name}/{fp.name}...")
             orig = fp.read_text(encoding="utf-8")
-            patched = fn(orig)
+            try:
+                patched = fn(orig)
+            except Exception as exc:
+                if opt:
+                    print(f"[SKIP] {fp.name} not applicable on this Android version: {exc}")
+                    continue
+                raise
             fp.write_text(patched, encoding="utf-8")
             diffs.append(make_diff(rel, orig, patched))
 
@@ -482,7 +470,7 @@ def patch_framework(
 
 def patch_services(srv_in: Path, srv_out: Path, patches_dir: Path, work_dir: Path):
     print("\n" + "=" * 65)
-    print(">>> PATCHING SERVICES.JAR (FLAG_SECURE BYPASS)")
+    print(">>> PATCHING SERVICES.JAR (FLAG_SECURE BYPASS, A12-A17)")
     print("=" * 65)
 
     srv_work = work_dir / "services"
@@ -494,41 +482,71 @@ def patch_services(srv_in: Path, srv_out: Path, patches_dir: Path, work_dir: Pat
     with zipfile.ZipFile(srv_in, "r") as zf:
         zf.extractall(unpacked)
 
-    stock_hashes = {}
-    for d in sorted(unpacked.glob("classes*.dex")):
+    dex_files = sorted(unpacked.glob("classes*.dex"), key=lambda p: _dex_index(p.name))
+    stock_hashes: dict[str, str] = {}
+    class_to_dex: dict[str, str] = {}
+    for d in dex_files:
         stock_hashes[d.name] = sha256_file(d)
         print(f"[*] Stock services {d.name}: {stock_hashes[d.name]}")
+        for desc in _dex_defined_classes(d):
+            class_to_dex.setdefault(desc, d.name)
 
-    smali_c4 = srv_work / "smali_classes4"
-    disassemble_dex(unpacked / "classes4.dex", smali_c4)
+    def _patch_ws(orig_ws: str) -> str:
+        p = patch_window_state(orig_ws)
+        return patch_disable_secure_param(
+            p, ".method setSecureLocked(Z)V", "p1", "0x0", "spoof_ws_set_sec", "WindowState.setSecureLocked", optional=True
+        )
 
-    ws_file = smali_c4 / "smali/com/android/server/wm/WindowState.smali"
-    print("[*] Patching WindowState.smali (isSecureLocked, setSecureLocked)...")
-    orig_ws = ws_file.read_text(encoding="utf-8")
-    patched_ws = patch_window_state(orig_ws)
-    patched_ws = patch_disable_secure_param(
-        patched_ws, ".method setSecureLocked(Z)V", "p1", "0x0", "spoof_ws_set_sec", "WindowState.setSecureLocked"
-    )
-    ws_file.write_text(patched_ws, encoding="utf-8")
+    def _patch_wms(orig_wms: str) -> str:
+        p = patch_window_manager_service(orig_wms)
+        return patch_disable_secure_param(
+            p,
+            ".method getCaptureArgs(ILandroid/window/ScreenCaptureInternal$CaptureArgs;I)Landroid/window/ScreenCaptureInternal$LayerCaptureArgs;",
+            "p3",
+            "0x0",
+            "spoof_wms_cap_err",
+            "WindowManagerService.getCaptureArgs",
+            optional=True,
+        )
 
-    wms_file = smali_c4 / "smali/com/android/server/wm/WindowManagerService.smali"
-    print("[*] Patching WindowManagerService.smali (getDisableSecureWindows, getCaptureArgs)...")
-    orig_wms = wms_file.read_text(encoding="utf-8")
-    patched_wms = patch_window_manager_service(orig_wms)
-    patched_wms = patch_disable_secure_param(
-        patched_wms,
-        ".method getCaptureArgs(ILandroid/window/ScreenCaptureInternal$CaptureArgs;I)Landroid/window/ScreenCaptureInternal$LayerCaptureArgs;",
-        "p3",
-        "0x0",
-        "spoof_wms_cap_err",
-        "WindowManagerService.getCaptureArgs",
-    )
-    wms_file.write_text(patched_wms, encoding="utf-8")
+    tasks_by_dex: dict[str, list[tuple[str, object, bool]]] = {}
+    for rel, fn, opt in [
+        ("com/android/server/wm/WindowState.smali", _patch_ws, False),
+        ("com/android/server/wm/WindowManagerService.smali", _patch_wms, True),
+    ]:
+        desc = "L" + rel.removesuffix(".smali") + ";"
+        dex_name = class_to_dex.get(desc)
+        if not dex_name:
+            if opt:
+                print(f"[SKIP] {rel} not present in {srv_in.name}")
+                continue
+            raise FileNotFoundError(f"Class {desc} not found in any classes*.dex of {srv_in.name}")
+        tasks_by_dex.setdefault(dex_name, []).append((rel, fn, opt))
 
-    assemble_smali(smali_c4, unpacked / "classes4.dex")
-    print(f"[+] Patched classes4.dex: {sha256_file(unpacked / 'classes4.dex')}")
+    diffs: list[str] = []
+    touched_dexes: set[str] = set()
+    for dex_name in sorted(tasks_by_dex, key=_dex_index):
+        smali_dir = srv_work / f"smali_{dex_name.removesuffix('.dex')}"
+        print(f"[*] Disassembling services {dex_name}...")
+        disassemble_dex(unpacked / dex_name, smali_dir)
+        for rel, fn, opt in tasks_by_dex[dex_name]:
+            fp = smali_dir / "smali" / rel
+            print(f"[*] Patching {dex_name}/{fp.name}...")
+            orig = fp.read_text(encoding="utf-8")
+            try:
+                patched = fn(orig)
+            except Exception as exc:
+                if opt:
+                    print(f"[SKIP] {fp.name} hook not applicable on this Android version: {exc}")
+                    continue
+                raise
+            fp.write_text(patched, encoding="utf-8")
+            diffs.append(make_diff(rel, orig, patched))
+        assemble_smali(smali_dir, unpacked / dex_name)
+        touched_dexes.add(dex_name)
+        print(f"[+] Patched {dex_name}: {sha256_file(unpacked / dex_name)}")
 
-    for u in ("classes.dex", "classes2.dex", "classes3.dex"):
+    for u in sorted((n for n in stock_hashes if n not in touched_dexes), key=_dex_index):
         curr = sha256_file(unpacked / u)
         assert curr == stock_hashes[u], f"Hash mismatch on untouched {u} in services.jar!"
         print(f"    [OK] {u} untouched: {curr}")
@@ -537,17 +555,13 @@ def patch_services(srv_in: Path, srv_out: Path, patches_dir: Path, work_dir: Pat
     print(f"[+] Generated services.jar (SHA-256: {sha256_file(srv_out)})")
 
     diff_path = patches_dir / "services_hooks.diff"
-    diff_path.write_text(
-        make_diff("com/android/server/wm/WindowState.smali", orig_ws, patched_ws)
-        + make_diff("com/android/server/wm/WindowManagerService.smali", orig_wms, patched_wms),
-        encoding="utf-8",
-    )
+    diff_path.write_text("".join(diffs), encoding="utf-8")
     print(f"[+] Saved services diff to {diff_path}")
 
 
 def patch_miui_services_secure(miui_in: Path, miui_out: Path, patches_dir: Path, work_dir: Path):
     print("\n" + "=" * 65)
-    print(">>> PATCHING MIUI-SERVICES.JAR (HYPEROS CAPTURE BYPASS)")
+    print(">>> PATCHING MIUI-SERVICES.JAR (MIUI/HYPEROS CAPTURE BYPASS, A12-A17)")
     print("=" * 65)
 
     ms_work = work_dir / "miui_services_secure"
@@ -559,18 +573,40 @@ def patch_miui_services_secure(miui_in: Path, miui_out: Path, patches_dir: Path,
     with zipfile.ZipFile(miui_in, "r") as zf:
         zf.extractall(unpacked)
 
-    c2_hash = sha256_file(unpacked / "classes2.dex")
-    smali_c1 = ms_work / "smali_c1"
-    disassemble_dex(unpacked / "classes.dex", smali_c1)
+    dex_files = sorted(unpacked.glob("classes*.dex"), key=lambda p: _dex_index(p.name))
+    stock_hashes: dict[str, str] = {}
+    class_to_dex: dict[str, str] = {}
+    for d in dex_files:
+        stock_hashes[d.name] = sha256_file(d)
+        for desc in _dex_defined_classes(d):
+            class_to_dex.setdefault(desc, d.name)
 
-    wms_impl = smali_c1 / "smali/com/android/server/wm/WindowManagerServiceImpl.smali"
-    print("[*] Patching WindowManagerServiceImpl.smali (notAllowCaptureDisplay, onSecureChangedListener)...")
-    orig = wms_impl.read_text(encoding="utf-8")
-    patched = patch_miui_wms_impl(orig)
-    wms_impl.write_text(patched, encoding="utf-8")
+    rel = "com/android/server/wm/WindowManagerServiceImpl.smali"
+    target_dex = class_to_dex.get("Lcom/android/server/wm/WindowManagerServiceImpl;")
+    diffs: list[str] = []
+    touched_dexes: set[str] = set()
 
-    assemble_smali(smali_c1, unpacked / "classes.dex")
-    assert sha256_file(unpacked / "classes2.dex") == c2_hash, "classes2.dex mismatch!"
+    if target_dex:
+        smali_dir = ms_work / f"smali_{target_dex.removesuffix('.dex')}"
+        print(f"[*] Disassembling {target_dex} for WindowManagerServiceImpl...")
+        disassemble_dex(unpacked / target_dex, smali_dir)
+        wms_impl = smali_dir / "smali" / rel
+        orig = wms_impl.read_text(encoding="utf-8")
+        try:
+            patched = patch_miui_wms_impl(orig)
+            wms_impl.write_text(patched, encoding="utf-8")
+            diffs.append(make_diff(rel, orig, patched))
+            assemble_smali(smali_dir, unpacked / target_dex)
+            touched_dexes.add(target_dex)
+            print(f"[+] Patched {target_dex}: {sha256_file(unpacked / target_dex)}")
+        except Exception as exc:
+            print(f"[SKIP] WindowManagerServiceImpl hook not applicable on this MIUI/HyperOS build: {exc}")
+    else:
+        print(f"[SKIP] {rel} not present in {miui_in.name}")
+
+    for u in sorted((n for n in stock_hashes if n not in touched_dexes), key=_dex_index):
+        curr = sha256_file(unpacked / u)
+        assert curr == stock_hashes[u], f"Hash mismatch on untouched {u} in miui-services.jar!"
 
     tmp_out = ms_work / "miui-services.jar"
     repack_archive(unpacked, miui_in, tmp_out)
@@ -579,8 +615,5 @@ def patch_miui_services_secure(miui_in: Path, miui_out: Path, patches_dir: Path,
     print(f"[+] Generated miui-services.jar (SHA-256: {sha256_file(miui_out)})")
 
     diff_path = patches_dir / "miui_services_secure_hooks.diff"
-    diff_path.write_text(
-        make_diff("com/android/server/wm/WindowManagerServiceImpl.smali", orig, patched),
-        encoding="utf-8",
-    )
+    diff_path.write_text("".join(diffs), encoding="utf-8")
     print(f"[+] Saved miui-services secure diff to {diff_path}")

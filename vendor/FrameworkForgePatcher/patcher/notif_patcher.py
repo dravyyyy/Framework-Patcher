@@ -625,8 +625,42 @@ def patch_miui_services_notif(
     patches_dir: Path,
     work_dir: Path,
 ):
+    import re
+    import struct
+
+    def _dex_defined_classes(dex_path: Path) -> set[str]:
+        data = dex_path.read_bytes()
+        if len(data) < 112 or not data.startswith(b"dex\n"):
+            return set()
+        str_cnt, str_off = struct.unpack_from("<II", data, 56)
+        type_cnt, type_off = struct.unpack_from("<II", data, 64)
+        cls_cnt, cls_off = struct.unpack_from("<II", data, 96)
+        out: set[str] = set()
+        for i in range(cls_cnt):
+            (class_idx,) = struct.unpack_from("<I", data, cls_off + i * 32)
+            if class_idx >= type_cnt:
+                continue
+            (desc_idx,) = struct.unpack_from("<I", data, type_off + class_idx * 4)
+            if desc_idx >= str_cnt:
+                continue
+            (s_off,) = struct.unpack_from("<I", data, str_off + desc_idx * 4)
+            pos = s_off
+            while pos < len(data) and (data[pos] & 0x80):
+                pos += 1
+            pos += 1
+            end = data.find(b"\x00", pos)
+            if end != -1:
+                out.add(data[pos:end].decode("utf-8", errors="ignore"))
+        return out
+
+    def _dex_index(name: str) -> int:
+        m = re.fullmatch(r"classes(\d*)\.dex", name)
+        if not m:
+            return 0
+        return int(m.group(1)) if m.group(1) else 1
+
     print("\n" + "=" * 65)
-    print(">>> PATCHING MIUI-SERVICES.JAR (CN NOTIFICATION FIX)")
+    print(">>> PATCHING MIUI-SERVICES.JAR (CN NOTIFICATION FIX, A12-A17)")
     print("=" * 65)
 
     ms_work = work_dir / "miui_services_notif"
@@ -638,40 +672,20 @@ def patch_miui_services_notif(
     with zipfile.ZipFile(miui_in, "r") as zf:
         zf.extractall(unpacked)
 
-    print(f"[*] Target classes.dex : {sha256_file(unpacked / 'classes.dex')}")
-    print(f"[*] Target classes2.dex: {sha256_file(unpacked / 'classes2.dex')}")
+    dex_files = sorted(unpacked.glob("classes*.dex"), key=lambda p: _dex_index(p.name))
+    class_to_dex: dict[str, str] = {}
+    for d in dex_files:
+        print(f"[*] Target {d.name}: {sha256_file(d)}")
+        for desc in _dex_defined_classes(d):
+            class_to_dex.setdefault(desc, d.name)
 
-    diffs = []
-
-    smali_c1 = ms_work / "smali_c1"
-    disassemble_dex(unpacked / "classes.dex", smali_c1)
-    c1_targets = [
+    all_targets = [
         ("com/android/server/job/JobServiceContextImpl.smali", patch_job_service_context),
         ("com/android/server/notification/NotificationManagerServiceImpl.smali", patch_notification_manager_impl),
         ("com/android/server/am/BroadcastQueueModernStubImpl.smali", patch_broadcast_queue_stub),
         ("com/android/server/am/AutoStartManagerServiceStubImpl.smali", patch_autostart_stub),
         ("com/android/server/am/ProcessManagerService.smali", patch_process_manager_service),
         ("com/android/server/am/ProcessSceneCleaner.smali", patch_process_scene_cleaner),
-    ]
-    for rel, fn in c1_targets:
-        fp = smali_c1 / "smali" / rel
-        print(f"[*] Patching classes.dex/{rel}...")
-        orig = fp.read_text(encoding="utf-8")
-        patched = fn(orig)
-        fp.write_text(patched, encoding="utf-8")
-        diffs.append(make_diff(rel, orig, patched))
-
-    assemble_smali(smali_c1, unpacked / "classes.dex")
-    print(f"[+] Patched classes.dex: {sha256_file(unpacked / 'classes.dex')}")
-
-    smali_c2 = ms_work / "smali_c2"
-    disassemble_dex(unpacked / "classes2.dex", smali_c2)
-    hook_dst = smali_c2 / "smali/com/miui/server/notiffix"
-    hook_dst.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(notif_dir / "smali/com/miui/server/notiffix/CnNotifFixHook.smali", hook_dst / "CnNotifFixHook.smali")
-    print("[+] Injected com/miui/server/notiffix/CnNotifFixHook.smali into classes2.dex")
-
-    c2_targets = [
         ("com/miui/server/greeze/PolicyManagerConfig.smali", patch_policy_manager_config),
         ("com/miui/server/greeze/DomesticPolicyManager.smali", patch_domestic_policy_manager),
         ("com/miui/server/greeze/InternationalPolicyManager.smali", patch_international_policy_manager),
@@ -681,19 +695,57 @@ def patch_miui_services_notif(
         ("com/miui/server/greeze/power/PolicyMaker.smali", patch_policy_maker),
         ("com/miui/server/WakePathChecker.smali", patch_wake_path_checker),
     ]
-    for rel, fn in c2_targets:
-        fp = smali_c2 / "smali" / rel
-        print(f"[*] Patching classes2.dex/{rel}...")
-        orig = fp.read_text(encoding="utf-8")
-        patched = fn(orig)
-        fp.write_text(patched, encoding="utf-8")
-        diffs.append(make_diff(rel, orig, patched))
 
-    assemble_smali(smali_c2, unpacked / "classes2.dex")
-    print(f"[+] Patched classes2.dex: {sha256_file(unpacked / 'classes2.dex')}")
+    tasks_by_dex: dict[str, list[tuple[str, object]]] = {}
+    for rel, fn in all_targets:
+        desc = "L" + rel.removesuffix(".smali") + ";"
+        dex_name = class_to_dex.get(desc)
+        if not dex_name:
+            print(f"[SKIP] {rel} not present on this MIUI/HyperOS build")
+            continue
+        tasks_by_dex.setdefault(dex_name, []).append((rel, fn))
+
+    if not tasks_by_dex:
+        raise RuntimeError("No CN notification fix target classes found in miui-services.jar")
+
+    hook_target_dex = sorted(tasks_by_dex, key=_dex_index)[-1]
+    diffs = []
+    applied_count = 0
+
+    for dex_name in sorted(tasks_by_dex, key=_dex_index):
+        smali_dir = ms_work / f"smali_{dex_name.removesuffix('.dex')}"
+        disassemble_dex(unpacked / dex_name, smali_dir)
+
+        if dex_name == hook_target_dex:
+            hook_dst = smali_dir / "smali/com/miui/server/notiffix"
+            hook_dst.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(
+                notif_dir / "smali/com/miui/server/notiffix/CnNotifFixHook.smali",
+                hook_dst / "CnNotifFixHook.smali",
+            )
+            print(f"[+] Injected com/miui/server/notiffix/CnNotifFixHook.smali into {dex_name}")
+
+        for rel, fn in tasks_by_dex[dex_name]:
+            fp = smali_dir / "smali" / rel
+            print(f"[*] Patching {dex_name}/{rel}...")
+            orig = fp.read_text(encoding="utf-8")
+            try:
+                patched = fn(orig)
+            except Exception as exc:
+                print(f"[SKIP] {rel} pattern not matched on this Android/MIUI version: {exc}")
+                continue
+            fp.write_text(patched, encoding="utf-8")
+            diffs.append(make_diff(rel, orig, patched))
+            applied_count += 1
+
+        assemble_smali(smali_dir, unpacked / dex_name)
+        print(f"[+] Patched {dex_name}: {sha256_file(unpacked / dex_name)}")
+
+    if applied_count == 0:
+        raise RuntimeError("Zero CN notification hooks matched in miui-services.jar")
 
     repack_archive(unpacked, miui_in, miui_out)
-    print(f"[+] Generated miui-services.jar (SHA-256: {sha256_file(miui_out)})")
+    print(f"[+] Generated miui-services.jar ({applied_count} class(es) patched, SHA-256: {sha256_file(miui_out)})")
 
     diff_path = patches_dir / "miui_services_notiffix.diff"
     diff_path.write_text("".join(diffs), encoding="utf-8")

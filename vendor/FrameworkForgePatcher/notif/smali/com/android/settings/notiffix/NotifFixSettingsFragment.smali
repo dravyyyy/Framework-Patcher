@@ -855,12 +855,15 @@
     move-result v0
 
     .line 44
-    if-eqz v0, :cond_1
+    if-eqz v0, :cond_prog_pref
 
-    .line 45
     invoke-virtual {p0, v0}, Lcom/android/settings/notiffix/NotifFixSettingsFragment;->addPreferencesFromResource(I)V
 
-    .line 48
+    goto :cond_1
+
+    :cond_prog_pref
+    invoke-direct {p0, p1}, Lcom/android/settings/notiffix/NotifFixSettingsFragment;->buildProgrammaticPreferences(Landroid/content/Context;)V
+
     :cond_1
     const-string v0, "persist.sys.notiffix.enable"
 
@@ -997,5 +1000,198 @@
     invoke-direct {p0}, Lcom/android/settings/notiffix/NotifFixSettingsFragment;->updateStatusSummary()V
 
     .line 90
+    return-void
+.end method
+
+.method private addMiuiPref(Landroidx/preference/PreferenceCategory;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V
+    .locals 2
+
+    const/4 v0, 0x0
+
+    const/4 v1, 0x1
+
+    if-ne p6, v1, :cond_check_val
+
+    new-instance v1, Lcom/android/settingslib/miuisettings/preference/CheckBoxPreference;
+
+    invoke-direct {v1, p2, v0}, Lcom/android/settingslib/miuisettings/preference/CheckBoxPreference;-><init>(Landroid/content/Context;Landroid/util/AttributeSet;)V
+
+    sget-object v0, Ljava/lang/Boolean;->TRUE:Ljava/lang/Boolean;
+
+    invoke-virtual {v1, v0}, Landroidx/preference/Preference;->setDefaultValue(Ljava/lang/Object;)V
+
+    goto :cond_cfg
+
+    :cond_check_val
+    const/4 v1, 0x2
+
+    if-ne p6, v1, :cond_plain
+
+    new-instance v1, Lcom/android/settingslib/miuisettings/preference/ValuePreference;
+
+    invoke-direct {v1, p2, v0}, Lcom/android/settingslib/miuisettings/preference/ValuePreference;-><init>(Landroid/content/Context;Landroid/util/AttributeSet;)V
+
+    :try_start_arrow
+    const/4 v0, 0x1
+
+    invoke-virtual {v1, v0}, Lcom/android/settingslib/miuisettings/preference/ValuePreference;->setShowRightArrow(Z)V
+    :try_end_arrow
+    .catch Ljava/lang/Throwable; {:try_start_arrow .. :try_end_arrow} :catch_arrow
+
+    :catch_arrow
+    goto :cond_cfg
+
+    :cond_plain
+    new-instance v1, Lcom/android/settingslib/miuisettings/preference/Preference;
+
+    invoke-direct {v1, p2, v0}, Lcom/android/settingslib/miuisettings/preference/Preference;-><init>(Landroid/content/Context;Landroid/util/AttributeSet;)V
+
+    :cond_cfg
+    invoke-virtual {v1, p3}, Landroidx/preference/Preference;->setKey(Ljava/lang/String;)V
+
+    invoke-virtual {v1, p4}, Landroidx/preference/Preference;->setTitle(Ljava/lang/CharSequence;)V
+
+    invoke-virtual {v1, p5}, Landroidx/preference/Preference;->setSummary(Ljava/lang/CharSequence;)V
+
+    invoke-virtual {p1, v1}, Landroidx/preference/PreferenceGroup;->addPreference(Landroidx/preference/Preference;)Z
+
+    return-void
+.end method
+
+.method private addMiuiCat(Landroidx/preference/PreferenceScreen;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Landroidx/preference/PreferenceCategory;
+    .locals 2
+
+    const/4 v0, 0x0
+
+    new-instance v1, Lcom/android/settingslib/miuisettings/preference/PreferenceCategory;
+
+    invoke-direct {v1, p2, v0}, Lcom/android/settingslib/miuisettings/preference/PreferenceCategory;-><init>(Landroid/content/Context;Landroid/util/AttributeSet;)V
+
+    invoke-virtual {v1, p3}, Landroidx/preference/Preference;->setKey(Ljava/lang/String;)V
+
+    invoke-virtual {v1, p4}, Landroidx/preference/Preference;->setTitle(Ljava/lang/CharSequence;)V
+
+    invoke-virtual {p1, v1}, Landroidx/preference/PreferenceGroup;->addPreference(Landroidx/preference/Preference;)Z
+
+    return-object v1
+.end method
+
+.method private buildProgrammaticPreferences(Landroid/content/Context;)V
+    .locals 9
+
+    invoke-virtual {p0}, Lcom/android/settings/notiffix/NotifFixSettingsFragment;->getPreferenceManager()Landroidx/preference/PreferenceManager;
+
+    move-result-object v0
+
+    if-nez v0, :cond_has_pm
+
+    return-void
+
+    :cond_has_pm
+    invoke-virtual {v0}, Landroidx/preference/PreferenceManager;->getContext()Landroid/content/Context;
+
+    move-result-object v4
+
+    if-nez v4, :cond_has_ctx
+
+    move-object v4, p1
+
+    :cond_has_ctx
+    invoke-virtual {v0, v4}, Landroidx/preference/PreferenceManager;->createPreferenceScreen(Landroid/content/Context;)Landroidx/preference/PreferenceScreen;
+
+    move-result-object v0
+
+    const-string v5, "CN notification fix"
+
+    invoke-virtual {v0, v5}, Landroidx/preference/PreferenceScreen;->setTitle(Ljava/lang/CharSequence;)V
+
+    invoke-virtual {p0, v0}, Lcom/android/settings/notiffix/NotifFixSettingsFragment;->setPreferenceScreen(Landroidx/preference/PreferenceScreen;)V
+
+    move-object v2, p0
+
+    const-string v5, "notiffix_master_category"
+
+    const-string v6, "Master switch"
+
+    invoke-direct {p0, v0, v4, v5, v6}, Lcom/android/settings/notiffix/NotifFixSettingsFragment;->addMiuiCat(Landroidx/preference/PreferenceScreen;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Landroidx/preference/PreferenceCategory;
+
+    move-result-object v3
+
+    const-string v5, "persist.sys.notiffix.enable"
+
+    const-string v6, "Fix CN notifications"
+
+    const-string v7, "Deliver push notifications reliably without switching ROM UI to Global"
+
+    const/4 v8, 0x1
+
+    invoke-direct/range {v2 .. v8}, Lcom/android/settings/notiffix/NotifFixSettingsFragment;->addMiuiPref(Landroidx/preference/PreferenceCategory;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V
+
+    const-string v5, "notiffix_rules_category"
+
+    const-string v6, "Delivery & keep-alive rules"
+
+    invoke-direct {p0, v0, v4, v5, v6}, Lcom/android/settings/notiffix/NotifFixSettingsFragment;->addMiuiCat(Landroidx/preference/PreferenceScreen;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Landroidx/preference/PreferenceCategory;
+
+    move-result-object v3
+
+    const-string v5, "persist.sys.notiffix.keep_gms"
+
+    const-string v6, "Keep GMS & FCM push unfrozen"
+
+    const-string v7, "Prevent Greeze and PowerKeeper from freezing Play Services and deferring GCM/FCM broadcasts while screen is off"
+
+    const/4 v8, 0x1
+
+    invoke-direct/range {v2 .. v8}, Lcom/android/settings/notiffix/NotifFixSettingsFragment;->addMiuiPref(Landroidx/preference/PreferenceCategory;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V
+
+    const-string v5, "persist.sys.notiffix.bypass_bg"
+
+    const-string v6, "Global background push policy"
+
+    const-string v7, "Use Global Greeze push exemption, keep JobScheduler jobs, allow WakePath/AutoStart push restarts, and allow full-screen call alerts"
+
+    const/4 v8, 0x1
+
+    invoke-direct/range {v2 .. v8}, Lcom/android/settings/notiffix/NotifFixSettingsFragment;->addMiuiPref(Landroidx/preference/PreferenceCategory;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V
+
+    const-string v5, "persist.sys.notiffix.swipe_protect"
+
+    const-string v6, "Protect push apps on Recents swipe"
+
+    const-string v7, "Close only the UI task card without killing FCM/push-capable background app processes when swiped from Recents"
+
+    const/4 v8, 0x1
+
+    invoke-direct/range {v2 .. v8}, Lcom/android/settings/notiffix/NotifFixSettingsFragment;->addMiuiPref(Landroidx/preference/PreferenceCategory;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V
+
+    const-string v5, "notiffix_actions_category"
+
+    const-string v6, "Diagnostics & tools"
+
+    invoke-direct {p0, v0, v4, v5, v6}, Lcom/android/settings/notiffix/NotifFixSettingsFragment;->addMiuiCat(Landroidx/preference/PreferenceScreen;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Landroidx/preference/PreferenceCategory;
+
+    move-result-object v3
+
+    const-string v5, "notiffix_apply_now"
+
+    const-string v6, "Apply & wake GMS / push"
+
+    const-string v7, "Clear Greeze GMS net limit, disable GMS idle throttle, and reset PowerKeeper GMS limit state now"
+
+    const/4 v8, 0x0
+
+    invoke-direct/range {v2 .. v8}, Lcom/android/settings/notiffix/NotifFixSettingsFragment;->addMiuiPref(Landroidx/preference/PreferenceCategory;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V
+
+    const-string v5, "notiffix_status"
+
+    const-string v6, "Current policy status"
+
+    const-string v7, "Checking active hooks..."
+
+    const/4 v8, 0x0
+
+    invoke-direct/range {v2 .. v8}, Lcom/android/settings/notiffix/NotifFixSettingsFragment;->addMiuiPref(Landroidx/preference/PreferenceCategory;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V
+
     return-void
 .end method
