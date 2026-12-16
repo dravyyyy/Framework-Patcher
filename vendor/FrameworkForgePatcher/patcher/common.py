@@ -84,33 +84,63 @@ def inject_after_prologue(
         raise ValueError(f"Missing .end method for {method_sig} ({desc})")
     body = content[idx:end_idx]
     loc_m = re.search(r"\.locals\s+(\d+)", body)
-    if not loc_m:
-        raise ValueError(f"Missing .locals in {method_sig} ({desc})")
-    if min_locals is not None and int(loc_m.group(1)) < min_locals:
-        body = body[: loc_m.start(1)] + str(min_locals) + body[loc_m.end(1) :]
-        loc_m = re.search(r"\.locals\s+(\d+)", body)
+    if loc_m:
+        if min_locals is not None and int(loc_m.group(1)) < min_locals:
+            body = body[: loc_m.start(1)] + str(min_locals) + body[loc_m.end(1) :]
+            loc_m = re.search(r"\.locals\s+(\d+)", body)
+    else:
+        loc_m = re.search(r"\.registers\s+(\d+)", body)
+        if not loc_m:
+            raise ValueError(f"Missing .locals/.registers in {method_sig} ({desc})")
+        if min_locals is not None and int(loc_m.group(1)) < min_locals + 4:
+            body = body[: loc_m.start(1)] + str(min_locals + 4) + body[loc_m.end(1) :]
+            loc_m = re.search(r"\.registers\s+(\d+)", body)
 
-    insert_pos = loc_m.end()
+    tail_lines = body[loc_m.end():].splitlines(keepends=True)
     offset = 0
     in_annot = False
-    for ln in body[insert_pos:].splitlines(keepends=True):
+    in_param = False
+    for j, ln in enumerate(tail_lines):
         s = ln.strip()
-        if s.startswith(".annotation"):
-            in_annot = True
-            offset += len(ln)
-            continue
         if in_annot:
             offset += len(ln)
             if s == ".end annotation":
                 in_annot = False
             continue
-        if s == "" or s.startswith((".param", ".line", ".local")):
+        if in_param:
+            offset += len(ln)
+            if s == ".end param":
+                in_param = False
+            continue
+        if s == "" or s.startswith(("#", ".line", ".local", ".prologue")):
             offset += len(ln)
             continue
+        if s.startswith(".annotation"):
+            in_annot = True
+            offset += len(ln)
+            continue
+        if s.startswith(".param"):
+            offset += len(ln)
+            ann_depth = 0
+            for k in range(j + 1, len(tail_lines)):
+                ks = tail_lines[k].strip()
+                if ks.startswith(".annotation"):
+                    ann_depth += 1
+                elif ks == ".end annotation":
+                    ann_depth = max(0, ann_depth - 1)
+                elif ann_depth == 0:
+                    if ks == ".end param":
+                        in_param = True
+                        break
+                    if ks != "" and not ks.startswith("#"):
+                        break
+            continue
         break
-    pos = insert_pos + offset
-    new_body = body[:pos] + hook_smali + body[pos:]
+
+    pos = loc_m.end() + offset
+    new_body = body[:pos] + "\n" + hook_smali.strip("\n") + "\n\n" + body[pos:]
     return content[:idx] + new_body + content[end_idx:]
+
 
 
 def _load_apkeditor_server():

@@ -2439,7 +2439,12 @@ def apkeditor_build_dex(project_dir: Path, built_archive: Path, dex_name: str, d
 
     log_text = log_path.read_text(encoding="utf-8", errors="replace")[-5000:]
     if proc.returncode != 0:
-        raise RuntimeError(f"APKEditor build failed for {dex_name}: {log_text}")
+        err_lines = [
+            ln for ln in log_text.splitlines()
+            if any(k in ln for k in ("Exception", "Error", "[line=", ".smali", "Register ", "Unexpected", "expecting"))
+        ]
+        summary = "\n".join(err_lines[:15])
+        raise RuntimeError(f"APKEditor build failed for {dex_name}:\n{log_text}\n=== SMALI ERROR SUMMARY ===\n{summary}")
     if not built_archive.is_file() or not zipfile.is_zipfile(built_archive):
         raise RuntimeError(
             f"APKEditor did not produce a valid output archive for {dex_name}. {log_text}"

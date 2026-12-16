@@ -41,22 +41,12 @@ def patch_activity_thread(content: str) -> str:
 
 
 def patch_application_package_manager(content: str) -> str:
-    target_sig = ".method public whitelist hasSystemFeature(Ljava/lang/String;I)Z"
-    idx = content.find(target_sig)
-    if idx == -1:
-        target_sig = ".method public hasSystemFeature(Ljava/lang/String;I)Z"
-        idx = content.find(target_sig)
-    if idx == -1:
+    resolved = _resolve_method_header(content, ".method public hasSystemFeature(Ljava/lang/String;I)Z")
+    if not resolved:
         raise ValueError("Could not find hasSystemFeature(Ljava/lang/String;I)Z in ApplicationPackageManager.smali")
-
-    method_body_start = content.find("\n", idx) + 1
-    p2_idx = content.find(".param p2", method_body_start)
-    if p2_idx == -1:
-        raise ValueError("Could not locate parameter declaration in hasSystemFeature")
-    p2_end = content.find("\n", p2_idx) + 1
-
-    hook = """
-    # --- Native Spoof SystemFeature Hook ---
+    if "NativeSpoofHook;->hasSystemFeature" in content:
+        return content
+    hook = '''    # --- Native Spoof SystemFeature Hook ---
     invoke-static {p1, p2}, Landroid/security/spoof/NativeSpoofHook;->hasSystemFeature(Ljava/lang/String;I)Ljava/lang/Boolean;
     move-result-object v0
     if-eqz v0, :cond_stock_has_feature
@@ -64,9 +54,9 @@ def patch_application_package_manager(content: str) -> str:
     move-result v0
     return v0
     :cond_stock_has_feature
-    # ---------------------------------------
-"""
-    return content[:p2_end] + hook + content[p2_end:]
+    # ---------------------------------------'''
+    return inject_after_prologue(content, resolved, hook, "ApplicationPackageManager.hasSystemFeature", min_locals=1)
+
 
 
 def patch_build_fields(content: str) -> str:
@@ -91,11 +81,18 @@ def patch_build_fields(content: str) -> str:
     patched = content
     for f in fields:
         patched = re.sub(
-            rf"(\.field public static(?: [a-z\-]+)*) final(.*? {f}:Ljava/lang/String;)",
+            rf"^(\.field public static(?: [a-z\-]+)*) final([^\r\n]*? {f}:Ljava/lang/String;)(?:\s*=\s*[^\r\n]*)?$",
             r"\1\2 = null",
             patched,
+            flags=re.MULTILINE,
         )
-    return re.sub(r"(\.field public static(?: [a-z\-]+)*) final(.*? TIME:J)", r"\1\2", patched)
+    return re.sub(
+        r"^(\.field public static(?: [a-z\-]+)*) final([^\r\n]*? TIME:J)",
+        r"\1\2",
+        patched,
+        flags=re.MULTILINE,
+    )
+
 
 
 def patch_build_version_fields(content: str) -> str:
@@ -118,48 +115,33 @@ def patch_build_version_fields(content: str) -> str:
 
 
 def patch_system_properties(content: str) -> str:
-    p1 = re.compile(
-        r"(\.method public static(?: [a-z\-]+)* get\(Ljava/lang/String;\)Ljava/lang/String;[\s\S]*?\.annotation[\s\S]*?\.end annotation\s+)([\s\S]*?invoke-static \{p0\}, Landroid/os/SystemProperties;->native_get)"
-    )
-    m1 = p1.search(content)
-    if not m1:
-        raise ValueError("Could not find get(String) in SystemProperties.smali")
-    hook1 = """
-    # --- Native Spoof SystemProperties Hook ---
+    specs = [
+        (
+            ".method public static get(Ljava/lang/String;)Ljava/lang/String;",
+            "SystemProperties.get(String)",
+            '''    # --- Native Spoof SystemProperties Hook ---
     invoke-static {p0}, Landroid/security/spoof/NativeSpoofHook;->onGetProperty(Ljava/lang/String;)Ljava/lang/String;
     move-result-object v0
     if-eqz v0, :cond_stock_get
     return-object v0
     :cond_stock_get
-    # ------------------------------------------
-    """
-    content = content[: m1.start(2)] + hook1 + content[m1.start(2) :]
-
-    p2 = re.compile(
-        r"(\.method public static(?: [a-z\-]+)* get\(Ljava/lang/String;Ljava/lang/String;\)Ljava/lang/String;[\s\S]*?\.annotation[\s\S]*?\.end annotation\s+)([\s\S]*?invoke-static \{p0, p1\}, Landroid/os/SystemProperties;->native_get)"
-    )
-    m2 = p2.search(content)
-    if not m2:
-        raise ValueError("Could not find get(String, String) in SystemProperties.smali")
-    hook2 = """
-    # --- Native Spoof SystemProperties Hook ---
+    # ------------------------------------------''',
+        ),
+        (
+            ".method public static get(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+            "SystemProperties.get(String, String)",
+            '''    # --- Native Spoof SystemProperties Hook ---
     invoke-static {p0, p1}, Landroid/security/spoof/NativeSpoofHook;->onGetProperty(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
     move-result-object v0
     if-eqz v0, :cond_stock_get_def
     return-object v0
     :cond_stock_get_def
-    # ------------------------------------------
-    """
-    content = content[: m2.start(2)] + hook2 + content[m2.start(2) :]
-
-    p3 = re.compile(
-        r"(\.method public static(?: [a-z\-]+)* getInt\(Ljava/lang/String;I\)I[\s\S]*?\.annotation[\s\S]*?\.end annotation\s+)([\s\S]*?invoke-static \{p0, p1\}, Landroid/os/SystemProperties;->native_get_int)"
-    )
-    m3 = p3.search(content)
-    if not m3:
-        raise ValueError("Could not find getInt(String, int) in SystemProperties.smali")
-    hook3 = """
-    # --- Native Spoof SystemProperties Hook ---
+    # ------------------------------------------''',
+        ),
+        (
+            ".method public static getInt(Ljava/lang/String;I)I",
+            "SystemProperties.getInt(String, int)",
+            '''    # --- Native Spoof SystemProperties Hook ---
     invoke-static {p0, p1}, Landroid/security/spoof/NativeSpoofHook;->onGetIntProperty(Ljava/lang/String;I)Ljava/lang/Integer;
     move-result-object v0
     if-eqz v0, :cond_stock_get_int
@@ -167,18 +149,12 @@ def patch_system_properties(content: str) -> str:
     move-result v0
     return v0
     :cond_stock_get_int
-    # ------------------------------------------
-    """
-    content = content[: m3.start(2)] + hook3 + content[m3.start(2) :]
-
-    p4 = re.compile(
-        r"(\.method public static(?: [a-z\-]+)* getBoolean\(Ljava/lang/String;Z\)Z[\s\S]*?\.annotation[\s\S]*?\.end annotation\s+)([\s\S]*?invoke-static \{p0, p1\}, Landroid/os/SystemProperties;->native_get_boolean)"
-    )
-    m4 = p4.search(content)
-    if not m4:
-        raise ValueError("Could not find getBoolean(String, boolean) in SystemProperties.smali")
-    hook4 = """
-    # --- Native Spoof SystemProperties Hook ---
+    # ------------------------------------------''',
+        ),
+        (
+            ".method public static getBoolean(Ljava/lang/String;Z)Z",
+            "SystemProperties.getBoolean(String, boolean)",
+            '''    # --- Native Spoof SystemProperties Hook ---
     invoke-static {p0, p1}, Landroid/security/spoof/NativeSpoofHook;->onGetBooleanProperty(Ljava/lang/String;Z)Ljava/lang/Boolean;
     move-result-object v0
     if-eqz v0, :cond_stock_get_bool
@@ -186,9 +162,16 @@ def patch_system_properties(content: str) -> str:
     move-result v0
     return v0
     :cond_stock_get_bool
-    # ------------------------------------------
-    """
-    return content[: m4.start(2)] + hook4 + content[m4.start(2) :]
+    # ------------------------------------------''',
+        ),
+    ]
+    for sig, desc, hook in specs:
+        resolved = _resolve_method_header(content, sig)
+        if not resolved:
+            raise ValueError(f"Could not find {desc} in SystemProperties.smali")
+        content = inject_after_prologue(content, resolved, hook, desc, min_locals=1)
+    return content
+
 
 
 def patch_keystore_spi(content: str) -> str:
