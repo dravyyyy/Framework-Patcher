@@ -231,6 +231,53 @@ def patch_keystore_spi(content: str) -> str:
 # ==========================================
 
 
+def _dex_defined_classes(dex_path: Path) -> set[str]:
+    import struct
+    data = dex_path.read_bytes()
+    if len(data) < 112 or not data.startswith(b"dex\n"):
+        return set()
+    str_cnt, str_off = struct.unpack_from("<II", data, 56)
+    type_cnt, type_off = struct.unpack_from("<II", data, 64)
+    cls_cnt, cls_off = struct.unpack_from("<II", data, 96)
+    out: set[str] = set()
+    for i in range(cls_cnt):
+        (class_idx,) = struct.unpack_from("<I", data, cls_off + i * 32)
+        if class_idx >= type_cnt:
+            continue
+        (desc_idx,) = struct.unpack_from("<I", data, type_off + class_idx * 4)
+        if desc_idx >= str_cnt:
+            continue
+        (s_off,) = struct.unpack_from("<I", data, str_off + desc_idx * 4)
+        pos = s_off
+        while pos < len(data) and (data[pos] & 0x80):
+            pos += 1
+        pos += 1
+        end = data.find(b"\x00", pos)
+        if end != -1:
+            out.add(data[pos:end].decode("utf-8", errors="ignore"))
+    return out
+
+
+def _dex_index(name: str) -> int:
+    import re
+    m = re.fullmatch(r"classes(\d*)\.dex", name)
+    if not m:
+        return 0
+    return int(m.group(1)) if m.group(1) else 1
+
+
+def _resolve_method_header(content: str, method_sig: str):
+    import re
+    if method_sig in content:
+        return method_sig
+    m = re.search(r"([A-Za-z0-9_$<>]+\([^\n]*\)[^\s\n]+)\s*$", method_sig.strip())
+    if not m:
+        return None
+    name_and_desc = re.escape(m.group(1))
+    hit = re.search(rf"^(\.method[^\n]*\s{name_and_desc})\s*$", content, re.MULTILINE)
+    return hit.group(1) if hit else None
+
+
 def patch_disable_secure_param(
     content: str,
     method_sig: str,

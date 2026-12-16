@@ -5,7 +5,12 @@ import sys
 import zipfile
 from pathlib import Path
 
-from .common import assemble_smali, disassemble_dex, run_cmd, sanitize_smali_dir, sha256_file
+from .common import assemble_smali, disassemble_dex, run_cmd, sha256_file
+try:
+    from .common import sanitize_smali_dir
+except ImportError:
+    def sanitize_smali_dir(_smali_dir: Path) -> None:
+        return None
 
 
 def _load_server_module():
