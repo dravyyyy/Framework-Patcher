@@ -61,8 +61,8 @@ Injects `com.android.settings.suslabs` directly into stock `Settings.apk`, opera
 
 ## Credits & Attribution
 
-| Contributor / Project | Role |
-| :--- | :--- |
-| **[FrameworksForge / Jefino9488 — FrameworkForgePatcher](https://github.com/FrameworksForge/FrameworkForgePatcher)** | Play Integrity & Spoof UI stack (`NativeSpoofHook`, `libnativespoof.so`, KeyStore attestation hooks, `SpoofSettingsFragment`). All upstream source files, copyright headers, and the original `LICENSE` are preserved verbatim under `vendor/FrameworkForgePatcher/`. Commercial/paid distribution and removal of original authorship notices are strictly prohibited per upstream license terms. |
-| **[susdraven (`dravyyyy`)](https://github.com/dravyyyy/Framework-Patcher)** | CorePatch Studio Web UI, GitHub Actions & Vercel pipeline, `server.py` Smali engine, `ffp_bridge.py`, Sus Labs native `Settings.apk` suite, `RootHideUtils`, `PixelPropsUtils`, and HyperOS CN Notification Fix. |
-| **Upstream Tooling & Community** | **smali / baksmali** & **Android SDK Build-Tools** (`d8`, `zipalign`, `apksigner`), **CorePatch / LSPosed** signature-bypass research, and **Magisk / KernelSU / APatch** systemless module standards. |
+* **[FrameworkForgePatcher](https://github.com/FrameworksForge/FrameworkForgePatcher)** by **FrameworksForge / Jefino9488** — Play Integrity & Spoof UI stack (`NativeSpoofHook`, `libnativespoof.so`, KeyStore hooks, and `SpoofSettingsFragment`).
+* **[Framework-Patcher](https://github.com/dravyyyy/Framework-Patcher)** by **susdraven (`dravyyyy`)** — CorePatch Studio Web UI, CI/Vercel pipeline, `server.py`, `ffp_bridge.py`, Sus Labs native Settings suite, `RootHideUtils`, `PixelPropsUtils`, and HyperOS CN Notification Fix.
+* **Open-Source Ecosystem** — **smali / baksmali**, **Android SDK Build-Tools** (`d8`, `zipalign`, `apksigner`), **CorePatch / LSPosed** community research, and **Magisk / KernelSU / APatch**.
+
+> **License Note:** Upstream source files, copyright headers, and the original `LICENSE` for `FrameworkForgePatcher` are preserved verbatim under `vendor/FrameworkForgePatcher/`. Commercial/paid distribution and removal of original authorship notices are not permitted.
