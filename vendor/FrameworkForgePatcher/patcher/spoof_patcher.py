@@ -347,6 +347,40 @@ def patch_framework(
     enable_pif: bool = True,
     enable_flag_secure: bool = True,
 ):
+    import re
+    import struct
+
+    def _dex_defined_classes(dex_path: Path) -> set[str]:
+        data = dex_path.read_bytes()
+        if len(data) < 112 or not data.startswith(b"dex\n"):
+            return set()
+        str_cnt, str_off = struct.unpack_from("<II", data, 56)
+        type_cnt, type_off = struct.unpack_from("<II", data, 64)
+        cls_cnt, cls_off = struct.unpack_from("<II", data, 96)
+        out: set[str] = set()
+        for i in range(cls_cnt):
+            (class_idx,) = struct.unpack_from("<I", data, cls_off + i * 32)
+            if class_idx >= type_cnt:
+                continue
+            (desc_idx,) = struct.unpack_from("<I", data, type_off + class_idx * 4)
+            if desc_idx >= str_cnt:
+                continue
+            (s_off,) = struct.unpack_from("<I", data, str_off + desc_idx * 4)
+            pos = s_off
+            while pos < len(data) and (data[pos] & 0x80):
+                pos += 1
+            pos += 1
+            end = data.find(b"\x00", pos)
+            if end != -1:
+                out.add(data[pos:end].decode("utf-8", errors="ignore"))
+        return out
+
+    def _dex_index(name: str) -> int:
+        m = re.fullmatch(r"classes(\d*)\.dex", name)
+        if not m:
+            return 0
+        return int(m.group(1)) if m.group(1) else 1
+
     print("\n" + "=" * 65)
     print(f">>> PATCHING FRAMEWORK.JAR (pif={enable_pif}, flag_secure={enable_flag_secure})")
     print("=" * 65)
@@ -360,101 +394,79 @@ def patch_framework(
     with zipfile.ZipFile(fw_in, "r") as zf:
         zf.extractall(unpacked)
 
-    stock_hashes = {}
-    for d in sorted(unpacked.glob("classes*.dex")):
+    dex_files = sorted(unpacked.glob("classes*.dex"), key=lambda p: _dex_index(p.name))
+    stock_hashes: dict[str, str] = {}
+    class_to_dex: dict[str, str] = {}
+    for d in dex_files:
         stock_hashes[d.name] = sha256_file(d)
         print(f"[*] Stock {d.name}: {stock_hashes[d.name]}")
+        for desc in _dex_defined_classes(d):
+            class_to_dex.setdefault(desc, d.name)
 
-    diffs: list[str] = []
-    untouched = ["classes2.dex", "classes6.dex"]
+    tasks_by_dex: dict[str, list[tuple[str, object]]] = {}
+
+    def _queue(rel: str, fn):
+        desc = "L" + rel.removesuffix(".smali") + ";"
+        dex_name = class_to_dex.get(desc)
+        if not dex_name:
+            raise FileNotFoundError(f"Class {desc} ({rel}) not found in any classes*.dex of {fw_in.name}")
+        tasks_by_dex.setdefault(dex_name, []).append((rel, fn))
 
     if enable_pif:
-        print("\n[*] Disassembling classes.dex (ActivityThread / ApplicationPackageManager)...")
-        smali_c1 = fw_work / "smali_classes1"
-        disassemble_dex(unpacked / "classes.dex", smali_c1)
-
         for rel, fn in [
             ("android/app/ActivityThread.smali", patch_activity_thread),
             ("android/app/ApplicationPackageManager.smali", patch_application_package_manager),
-        ]:
-            fp = smali_c1 / "smali" / rel
-            print(f"[*] Patching {fp.name}...")
-            orig = fp.read_text(encoding="utf-8")
-            patched = fn(orig)
-            fp.write_text(patched, encoding="utf-8")
-            diffs.append(make_diff(rel, orig, patched))
-
-        assemble_smali(smali_c1, unpacked / "classes.dex")
-        print(f"[+] Patched classes.dex: {sha256_file(unpacked / 'classes.dex')}")
-
-        print("\n[*] Disassembling classes3.dex (Build / KeyStore / SystemProperties)...")
-        smali_c3 = fw_work / "smali_classes3"
-        disassemble_dex(unpacked / "classes3.dex", smali_c3)
-
-        for rel, fn in [
             ("android/os/Build.smali", patch_build_fields),
             ("android/os/Build$VERSION.smali", patch_build_version_fields),
             ("android/security/keystore2/AndroidKeyStoreSpi.smali", patch_keystore_spi),
             ("android/os/SystemProperties.smali", patch_system_properties),
         ]:
-            fp = smali_c3 / "smali" / rel
-            print(f"[*] Patching {fp.name}...")
+            _queue(rel, fn)
+
+    if enable_flag_secure:
+        for rel, sig, preg, val, desc in [
+            ("android/view/SurfaceView.smali", ".method public whitelist setSecure(Z)V", "p1", "0x0", "SurfaceView.setSecure"),
+            ("android/view/SurfaceControl$Builder.smali", ".method public greylist-max-o setSecure(Z)Landroid/view/SurfaceControl$Builder;", "p1", "0x0", "SurfaceControl$Builder.setSecure"),
+            ("android/view/SurfaceControl$Transaction.smali", ".method public greylist-max-o setSecure(Landroid/view/SurfaceControl;Z)Landroid/view/SurfaceControl$Transaction;", "p2", "0x0", "SurfaceControl$Transaction.setSecure"),
+            ("android/window/ScreenCaptureInternal$CaptureArgs$Builder.smali", ".method public blacklist setSecureContentPolicy(I)Landroid/window/ScreenCaptureInternal$CaptureArgs$Builder;", "p1", "0x1", "ScreenCaptureInternal.setSecureContentPolicy"),
+            ("android/window/ScreenCapture$ScreenCaptureParams$Builder.smali", ".method public blacklist setSecureContentPolicy(I)Landroid/window/ScreenCapture$ScreenCaptureParams$Builder;", "p1", "0x1", "ScreenCaptureParams.setSecureContentPolicy"),
+        ]:
+            tag = desc.replace(".", "_").replace("$", "_")
+            _queue(rel, lambda s, _sig=sig, _p=preg, _v=val, _t=tag, _d=desc: patch_disable_secure_param(s, _sig, _p, _v, _t, _d))
+
+    diffs: list[str] = []
+    touched_dexes: set[str] = set()
+
+    for dex_name in sorted(tasks_by_dex, key=_dex_index):
+        items = tasks_by_dex[dex_name]
+        names_preview = ", ".join(Path(r).stem for r, _ in items)
+        print(f"\n[*] Disassembling {dex_name} ({names_preview})...")
+        smali_dir = fw_work / f"smali_{dex_name.removesuffix('.dex')}"
+        disassemble_dex(unpacked / dex_name, smali_dir)
+
+        for rel, fn in items:
+            fp = smali_dir / "smali" / rel
+            print(f"[*] Patching {dex_name}/{fp.name}...")
             orig = fp.read_text(encoding="utf-8")
             patched = fn(orig)
             fp.write_text(patched, encoding="utf-8")
             diffs.append(make_diff(rel, orig, patched))
 
-        assemble_smali(smali_c3, unpacked / "classes3.dex")
-        print(f"[+] Patched classes3.dex: {sha256_file(unpacked / 'classes3.dex')}")
+        assemble_smali(smali_dir, unpacked / dex_name)
+        touched_dexes.add(dex_name)
+        print(f"[+] Patched {dex_name}: {sha256_file(unpacked / dex_name)}")
 
+    if enable_pif:
         payload_dex = spoof_dir / "bin/classes.dex"
         if not payload_dex.is_file():
             raise RuntimeError(f"NativeSpoofHook classes.dex not found at {payload_dex}")
-        shutil.copyfile(payload_dex, unpacked / "classes7.dex")
-        print(f"[+] Injected classes7.dex: {sha256_file(unpacked / 'classes7.dex')}")
-    else:
-        untouched.extend(["classes.dex", "classes3.dex"])
-
-    if enable_flag_secure:
-        print("\n[*] Disassembling classes4.dex (SurfaceView / SurfaceControl FLAG_SECURE)...")
-        smali_c4 = fw_work / "smali_classes4"
-        disassemble_dex(unpacked / "classes4.dex", smali_c4)
-
-        for rel, sig, preg, desc in [
-            ("android/view/SurfaceView.smali", ".method public whitelist setSecure(Z)V", "p1", "SurfaceView.setSecure"),
-            ("android/view/SurfaceControl$Builder.smali", ".method public greylist-max-o setSecure(Z)Landroid/view/SurfaceControl$Builder;", "p1", "SurfaceControl$Builder.setSecure"),
-            ("android/view/SurfaceControl$Transaction.smali", ".method public greylist-max-o setSecure(Landroid/view/SurfaceControl;Z)Landroid/view/SurfaceControl$Transaction;", "p2", "SurfaceControl$Transaction.setSecure"),
-        ]:
-            fp = smali_c4 / "smali" / rel
-            orig = fp.read_text(encoding="utf-8")
-            patched = patch_disable_secure_param(orig, sig, preg, "0x0", desc.replace(".", "_").replace("$", "_"), desc)
-            fp.write_text(patched, encoding="utf-8")
-            diffs.append(make_diff(rel, orig, patched))
-
-        assemble_smali(smali_c4, unpacked / "classes4.dex")
-        print(f"[+] Patched classes4.dex: {sha256_file(unpacked / 'classes4.dex')}")
-
-        print("\n[*] Disassembling classes5.dex (ScreenCapture policy bypass)...")
-        smali_c5 = fw_work / "smali_classes5"
-        disassemble_dex(unpacked / "classes5.dex", smali_c5)
-
-        for rel, sig, desc in [
-            ("android/window/ScreenCaptureInternal$CaptureArgs$Builder.smali", ".method public blacklist setSecureContentPolicy(I)Landroid/window/ScreenCaptureInternal$CaptureArgs$Builder;", "ScreenCaptureInternal.setSecureContentPolicy"),
-            ("android/window/ScreenCapture$ScreenCaptureParams$Builder.smali", ".method public blacklist setSecureContentPolicy(I)Landroid/window/ScreenCapture$ScreenCaptureParams$Builder;", "ScreenCaptureParams.setSecureContentPolicy"),
-        ]:
-            fp = smali_c5 / "smali" / rel
-            orig = fp.read_text(encoding="utf-8")
-            patched = patch_disable_secure_param(orig, sig, "p1", "0x1", desc.replace(".", "_"), desc)
-            fp.write_text(patched, encoding="utf-8")
-            diffs.append(make_diff(rel, orig, patched))
-
-        assemble_smali(smali_c5, unpacked / "classes5.dex")
-        print(f"[+] Patched classes5.dex: {sha256_file(unpacked / 'classes5.dex')}")
-    else:
-        untouched.extend(["classes4.dex", "classes5.dex"])
+        next_idx = max((_dex_index(d.name) for d in dex_files), default=1) + 1
+        payload_name = f"classes{next_idx}.dex"
+        shutil.copyfile(payload_dex, unpacked / payload_name)
+        print(f"[+] Injected {payload_name}: {sha256_file(unpacked / payload_name)}")
 
     print("\n[*] Verifying untouched framework DEX splits...")
-    for u in sorted(untouched):
+    for u in sorted((n for n in stock_hashes if n not in touched_dexes), key=_dex_index):
         curr = sha256_file(unpacked / u)
         assert curr == stock_hashes[u], f"Hash mismatch on untouched {u}!"
         print(f"    [OK] {u} untouched: {curr}")
