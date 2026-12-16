@@ -26,7 +26,7 @@ function jsonResponse(status, payload, extraHeaders = {}) {
   });
 }
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 25000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 45000) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -157,8 +157,9 @@ async function pruneStaleStagingAssets(cfg, assets) {
     const ts = new Date(a.updated_at || a.created_at || 0).getTime();
     return ts > 0 && ts < cutoff;
   });
-  for (let i = 0; i < stale.length; i += 8) {
-    await Promise.all(stale.slice(i, i + 8).map(a => deleteAssetById(cfg, a.id)));
+  const batch = stale.slice(0, 12);
+  for (let i = 0; i < batch.length; i += 6) {
+    await Promise.all(batch.slice(i, i + 6).map(a => deleteAssetById(cfg, a.id)));
   }
 }
 
@@ -175,7 +176,7 @@ async function uploadBufferToReleaseAsset(cfg, releaseId, assetName, bytes, cont
       'Content-Length': String(bytes.byteLength)
     },
     body: bytes
-  });
+  }, 90000);
   if (!upRes.ok) {
     const errTxt = await upRes.text();
     throw new Error(`GitHub asset upload failed (${upRes.status}): ${errTxt.slice(0, 240)}`);
@@ -206,7 +207,7 @@ async function fetchReleaseAssetBytes(cfg, assetId) {
     const dlRes = await fetchWithTimeout(loc, {
       headers: { 'User-Agent': 'Framework-Patcher-Cloudflare' },
       redirect: 'follow'
-    });
+    }, 90000);
     if (!dlRes.ok) {
       const txt = await dlRes.text();
       throw new Error(`Release asset blob fetch failed (${dlRes.status}): ${txt.slice(0, 200)}`);
