@@ -253,6 +253,14 @@ jobs:
           PYEOF
           ls -lh work/input_archive.bin
 
+      - name: Install Apktool
+        run: |
+          sudo mkdir -p /usr/local/bin
+          curl -fsSL https://github.com/iBotPeaches/Apktool/releases/download/v2.12.1/apktool_2.12.1.jar -o /tmp/apktool.jar
+          sudo install -m 0644 /tmp/apktool.jar /usr/local/bin/apktool.jar
+          printf '#!/bin/sh\nexec java -Xmx4g -jar /usr/local/bin/apktool.jar "$@"\n' | sudo tee /usr/local/bin/apktool >/dev/null
+          sudo chmod +x /usr/local/bin/apktool
+          apktool --version
       - name: "[Studio] Patch single target (Pure-Python AXML / Parallel Smali)"
         id: studio_patch
         if: steps.ctx.outputs.run_mode == 'studio'
