@@ -157,3 +157,11 @@ LOG="$MODDIR/bootloop_guard.log"
     am broadcast -a com.google.android.intent.action.GCM_RECONNECT -p com.google.android.gms >/dev/null 2>&1
   fi
 ) >/dev/null 2>&1 &
+
+# Ensure custom keybox.xml remains readable by GMS / Settings under enforcing SELinux
+for kb in /data/system/keybox.xml /data/local/tmp/keybox.xml; do
+  if [ -f "$kb" ]; then
+    chmod 644 "$kb" 2>/dev/null || true
+    chcon u:object_r:system_file:s0 "$kb" 2>/dev/null || true
+  fi
+done

@@ -67,11 +67,14 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Cache baksmali & smali 3.0.10
-        uses: actions/cache@v4
-        with:
-          path: tools
-          key: smali-3.0.10
+      - name: Verify bundled APKEditor DEX engine
+        run: |
+          set -euo pipefail
+          test -s tools/APKEditor-1.4.9.jar
+          unzip -tq tools/APKEditor-1.4.9.jar >/dev/null
+          version_output="$(java -Xmx512m -jar tools/APKEditor-1.4.9.jar -version 2>&1 || true)"
+          echo "$version_output"
+          grep -Fq "APKEditor version 1.4.9" <<< "$version_output"
 
       - name: Cache compiled Sus Labs DEX
         uses: actions/cache@v4
@@ -283,14 +286,14 @@ jobs:
           if ! command -v zipalign >/dev/null 2>&1; then
             sudo apt-get update -qq && sudo apt-get install -y -qq zipalign
           fi
-      - name: "[Studio] Patch single target (Pure-Python AXML / Parallel Smali)"
+      - name: "[Studio] Patch single target (Pure-Python AXML / APKEditor DEX)"
         id: studio_patch
         if: steps.ctx.outputs.run_mode == 'studio'
         env:
           KIT: ${{ inputs.kit }}
           API_LEVEL: ${{ inputs.api_level }}
-          SMALI_XMX: 2048m
-          DEX_MAX_WORKERS: 4
+          APKEDITOR_XMX: 2048m
+          DEX_MAX_WORKERS: 1
         run: |
           set -e
           mkdir -p work/out .suslabs-cache
@@ -464,8 +467,8 @@ jobs:
           MIUI_URL: ${{ inputs.miui_services_url }}
           FW_KIT: ${{ inputs.kit }}
           API_LVL: ${{ inputs.api_level }}
-          SMALI_XMX: 2048m
-          DEX_MAX_WORKERS: 4
+          APKEDITOR_XMX: 2048m
+          DEX_MAX_WORKERS: 1
         run: |
           set -e
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
@@ -540,7 +543,7 @@ jobs:
             curl -fL --retry 3 "$(normalize_url "$SETTINGS_URL")" -o work/Settings.apk
             BATCH_SETTINGS_IN="work/Settings.apk"
             if [[ "$EFFECTIVE_FW_KIT" == ffp_pif* ]]; then
-              FFP_EMBED_IN_SUSLABS=$([ "${KIT}" = "ffp_settings" ] && echo 0 || echo 1) python3 ffp_bridge.py --patch-settings "$BATCH_SETTINGS_IN" work/Settings_ffp.apk --api "$API_LVL"
+              FFP_EMBED_IN_SUSLABS=1 python3 ffp_bridge.py --patch-settings "$BATCH_SETTINGS_IN" work/Settings_ffp.apk --api "$API_LVL"
               BATCH_SETTINGS_IN="work/Settings_ffp.apk"
             fi
             python3 server.py --patch-settings "$BATCH_SETTINGS_IN" work/Settings_unsigned.apk --dex .suslabs-cache/suslabs_classes.dex | tee work/batch_settings_meta.log

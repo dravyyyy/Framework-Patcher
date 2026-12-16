@@ -2,8 +2,8 @@
   "android_version": 17,
   "api_min": 37,
   "api_max": 37,
-  "dex_api": 35,
-  "notes": "Android 17 (HyperOS 4): DEX 041 (API 35) + BroadcastQueueModernStubImpl + targeted GMS freezer bypass.",
+  "dex_api": 37,
+  "notes": "Android 17 (HyperOS 4): rebuild modified DEX files as DEX 041 with 120-byte headers (API 37) + BroadcastQueueModernStubImpl + targeted GMS freezer bypass.",
   "framework": {
     "hook_sysprops": true,
     "hook_settings": true,

@@ -113,10 +113,41 @@ def inject_after_prologue(
     return content[:idx] + new_body + content[end_idx:]
 
 
+def _load_apkeditor_server():
+    import sys
+    candidates = []
+    for env_key in ("FRAMEWORK_PATCHER_ROOT", "GITHUB_WORKSPACE"):
+        val = os.environ.get(env_key)
+        if val:
+            candidates.append(Path(val))
+    candidates.append(Path.cwd())
+    candidates.extend(Path(__file__).resolve().parents)
+    candidates.append(Path.home() / "Framework-Patcher")
+    seen = set()
+    for base in candidates:
+        bstr = str(base)
+        if bstr in seen:
+            continue
+        seen.add(bstr)
+        if (base / "server.py").is_file():
+            if bstr not in sys.path:
+                sys.path.insert(0, bstr)
+            import server
+            return server
+    return None
+
+
 def disassemble_dex(dex_path: Path, out_dir: Path):
     if out_dir.exists():
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    srv = _load_apkeditor_server()
+    if srv is not None and hasattr(srv, "apkeditor_decode_dex"):
+        ws = out_dir / "_ae_ws"
+        ae_smali = srv.apkeditor_decode_dex(dex_path.read_bytes(), "classes.dex", ws)
+        shutil.move(str(ae_smali), str(out_dir / "smali"))
+        shutil.rmtree(ws, ignore_errors=True)
+        return
     temp_jar = out_dir.parent / f"temp_{dex_path.stem}.jar"
     with zipfile.ZipFile(temp_jar, "w") as zf:
         zf.write(dex_path, arcname="classes.dex")
@@ -126,6 +157,13 @@ def disassemble_dex(dex_path: Path, out_dir: Path):
 
 
 def assemble_smali(smali_root: Path, out_dex: Path):
+    srv = _load_apkeditor_server()
+    if srv is not None and hasattr(srv, "assemble_smali_dir"):
+        api_lvl = int(os.environ.get("FFP_API_LEVEL", "37"))
+        srv.assemble_smali_dir(smali_root / "smali", out_dex, api_level=api_lvl, dex_name="classes.dex")
+        if not out_dex.exists() or out_dex.stat().st_size == 0:
+            raise RuntimeError(f"Assembled DEX missing or empty: {out_dex}")
+        return
     temp_out_jar = smali_root.parent / f"built_{out_dex.stem}.jar"
     if temp_out_jar.exists():
         temp_out_jar.unlink()
@@ -138,6 +176,7 @@ def assemble_smali(smali_root: Path, out_dex: Path):
         temp_out_jar.unlink()
     if not out_dex.exists() or out_dex.stat().st_size == 0:
         raise RuntimeError(f"Assembled DEX missing or empty: {out_dex}")
+
 
 
 def repack_archive(unpacked_dir: Path, orig_archive: Path, out_archive: Path):

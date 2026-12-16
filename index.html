@@ -4038,7 +4038,7 @@
                     throw new Error(data && data.java === false ? 'Java missing on backend' : 'Not a Smali backend endpoint');
                 }
                 backendOnline = true;
-                backendEngineInfo = data.engine || 'baksmali/smali';
+                backendEngineInfo = data.engine || 'APKEditor 1.4.9';
                 setEngineStatusUI('online', `Online • ${backendEngineInfo}`);
                 if (verbose) {
                     showToast('Smali Backend connected', 'ok');

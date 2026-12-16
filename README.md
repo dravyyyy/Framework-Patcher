@@ -54,8 +54,12 @@ Injects `com.android.settings.suslabs` directly into stock `Settings.apk`, opera
 | Stage | Description |
 | :--- | :--- |
 | **CorePatch Studio UI** | Browser interface supporting local multi-file uploads, remote cloud links (Google Drive, Pixeldrain, Gofile), and post-patch DEX verification. |
-| **GitHub Actions CI** | Compiles DEX artifacts, runs automated framework patching, preserves platform signatures, and validates injected classes. |
+| **GitHub Actions CI** | Uses APKEditor’s internal DEX engine for decode/rebuild, validates DEX headers and checksums, preserves platform signatures, and verifies injected classes. |
 | **Module Packaging** | Generates flash-ready, 4-byte ZipAligned ZIPs with proper partition mapping (`system/framework` and `system/system_ext`). |
+
+**Android 17 DEX handling:** API 37 rebuilds use DEX 041 and a 120-byte header. The backend checks the DEX magic/version, `file_size`, `header_size`, DEX 041 `container_size` / `header_offset`, SHA-1 signature, and Adler-32 checksum before replacing an archive entry. It also verifies injected helper descriptors and final JAR CRCs / four-byte alignment. Unmodified input DEX entries retain their original format; a 112-byte header is valid for DEX 039, but not for DEX 041.
+
+`APKEDITOR_XMX` controls the APKEditor JVM heap, `DEX_MAX_WORKERS` controls parallel DEX builds, and `APKEDITOR_WORK_DIR` can override the default temporary work directory.
 
 ---
 
@@ -63,6 +67,14 @@ Injects `com.android.settings.suslabs` directly into stock `Settings.apk`, opera
 
 * **[FrameworkForgePatcher](https://github.com/FrameworksForge/FrameworkForgePatcher)** by **FrameworksForge / Jefino9488** — Play Integrity & Spoof UI stack (`NativeSpoofHook`, `libnativespoof.so`, KeyStore hooks, and `SpoofSettingsFragment`).
 * **[Framework-Patcher](https://github.com/dravyyyy/Framework-Patcher)** by **susdraven (`dravyyyy`)** — CorePatch Studio Web UI, CI/Vercel pipeline, `server.py`, `ffp_bridge.py`, Sus Labs native Settings suite, `RootHideUtils`, `PixelPropsUtils`, and HyperOS CN Notification Fix.
-* **Open-Source Ecosystem** — **smali / baksmali**, **Android SDK Build-Tools** (`d8`, `zipalign`, `apksigner`), **CorePatch / LSPosed** community research, and **Magisk / KernelSU / APatch**.
+* **[APKEditor](https://github.com/REAndroid/APKEditor)** by **REAndroid** — internal DEX decode/rebuild engine (bundled v1.4.9); Android 17 rebuilt DEX files are emitted as DEX 041 with 120-byte headers and validated checksums.
+* **Android SDK Build-Tools** (`d8`, `zipalign`, `apksigner`), **CorePatch / LSPosed** community research, and **Magisk / KernelSU / APatch**.
 
 > **License Note:** Upstream source files, copyright headers, and the original `LICENSE` for `FrameworkForgePatcher` are preserved verbatim under `vendor/FrameworkForgePatcher/`. Commercial/paid distribution and removal of original authorship notices are not permitted.
+
+### FrameworkForgePatcher Settings.apk integration
+
+FrameworkForgePatcher is executed from an isolated temporary copy. The bridge now passes
+`FRAMEWORK_PATCHER_ROOT` to that subprocess so its Settings.apk patcher can import this
+repository's `server.py` (`BinaryAxml`) even when the subprocess working directory is outside
+the main checkout. A regression test covers this isolated-working-directory case.

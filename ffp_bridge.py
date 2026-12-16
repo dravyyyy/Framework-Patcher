@@ -40,6 +40,21 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _build_ffp_subprocess_env(rom_dir: Path, out_dir: Path) -> dict[str, str]:
+    """Build an isolated FFP environment while retaining access to this project's backend.
+
+    FrameworkForgePatcher is copied into a temporary directory before execution. Its
+    Settings.apk patcher imports BinaryAxml from this repository's server.py, so the
+    temporary child process must be told where the parent Framework-Patcher checkout is.
+    """
+    env = os.environ.copy()
+    env["PYTHONUNBUFFERED"] = "1"
+    env["ROM_DIR"] = str(rom_dir)
+    env["OUT_DIR"] = str(out_dir)
+    env["FRAMEWORK_PATCHER_ROOT"] = str(BASE_DIR.resolve())
+    return env
+
+
 def _build_zipaligned_jar(entries: list[tuple[str, bytes]]) -> bytes:
     """Repack JAR entries uncompressed (STORE) with exact 4-byte alignment."""
     local_chunks = []
@@ -334,10 +349,11 @@ def _run_ffp_feature(
         if cli["no_deploy_flag"] and cli["no_deploy_flag"] != "--dry-run":
             cmd.append(cli["no_deploy_flag"])
 
-        env = os.environ.copy()
-        env["PYTHONUNBUFFERED"] = "1"
-        env["ROM_DIR"] = str(rom_dir)
-        env["OUT_DIR"] = str(out_dir)
+        # FFP runs from a copied temporary checkout. Explicitly pass the parent
+        # Framework-Patcher root so settings_patcher._load_server_module() can
+        # import this project's BinaryAxml implementation for Settings.apk.
+        env = _build_ffp_subprocess_env(rom_dir, out_dir)
+        env["FFP_API_LEVEL"] = str(api_level)
 
         print(f"[ffp] Executing: {' '.join(cmd)}", flush=True)
         proc = subprocess.run(cmd, cwd=str(run_repo), env=env, capture_output=True, text=True)

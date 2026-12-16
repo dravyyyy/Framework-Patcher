@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
-CorePatch Studio — Lightweight Smali Backend
-Directly compiles and injects Android 17 / HyperOS 4-safe PixelPropsUtils
-(Google Photos Unlimited Pixel XL + optional 120FPS Game Spoofs) into framework.jar,
-and repacks with uncompressed STORE + exact 4-byte ZipAlign.
+CorePatch Studio — APKEditor-backed DEX patching backend
+Directly patches framework DEX files and rebuilds Android 17 outputs as DEX 041
+(120-byte headers), then repacks with uncompressed STORE + exact 4-byte ZipAlign.
 
-Zero external Python dependencies (uses Python 3 standard library + Java + baksmali/smali).
+Zero external Python dependencies (Python standard library + Java + bundled APKEditor).
 Run locally:  python3 server.py
 GitHub Actions: python3 server.py --inject input.jar output.jar --kit gphotos --api 37
 """
 
+import hashlib
 import json
 import os
 import re
@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 import urllib.parse
 import urllib.request
@@ -29,18 +30,20 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 TOOLS_DIR = Path(os.environ.get("TOOLS_DIR", str(BASE_DIR / "tools"))).resolve()
-BAKSMALI_JAR = TOOLS_DIR / "baksmali.jar"
-SMALI_JAR = TOOLS_DIR / "smali.jar"
-
-SMALI_VERSION = "3.0.10"
-BAKSMALI_URL = f"https://github.com/baksmali/smali/releases/download/{SMALI_VERSION}/baksmali-{SMALI_VERSION}-fat.jar"
-SMALI_URL = f"https://github.com/baksmali/smali/releases/download/{SMALI_VERSION}/smali-{SMALI_VERSION}-fat.jar"
+APKEDITOR_VERSION = "1.4.9"
+APKEDITOR_JAR = TOOLS_DIR / f"APKEditor-{APKEDITOR_VERSION}.jar"
+# Use a dedicated writable temp work directory for APKEditor projects/archives.
+APKEDITOR_WORK_DIR = Path(
+    os.environ.get("APKEDITOR_WORK_DIR", str(Path(tempfile.gettempdir()) / "corepatch-apkeditor-work"))
+).resolve()
 
 HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "8080"))
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "250")) * 1024 * 1024
-SMALI_XMX = os.environ.get("SMALI_XMX", "1536m").strip() or "1536m"
-DEX_MAX_WORKERS = max(1, min(4, int(os.environ.get("DEX_MAX_WORKERS", str(os.cpu_count() or 4)))))
+APKEDITOR_XMX = os.environ.get("APKEDITOR_XMX", os.environ.get("SMALI_XMX", "1536m")).strip() or "1536m"
+# APKEditor is memory-hungry on framework DEX files; two concurrent workers
+# keep parallelism without multiplying JVM heaps beyond common CI limits.
+DEX_MAX_WORKERS = max(1, min(2, int(os.environ.get("DEX_MAX_WORKERS", str(os.cpu_count() or 2)))))
 _TOOLS_LOCK = threading.Lock()
 
 INST_DESC = "Landroid/app/Instrumentation;"
@@ -89,7 +92,7 @@ def load_android_patch_profile(requested_api: int) -> tuple[str, dict]:
         return pf.name, json.loads(pf.read_text(encoding="utf-8"))
     return f"builtin_android_{ver}", {
         "android_version": ver,
-        "dex_api": min(max(requested_api, 29), 35),
+        "dex_api": max(requested_api, 29),
         "framework": {"ffp_pif": True, "hook_sysprops": True, "hook_settings": True},
         "services": [],
         "miui-services": [],
@@ -1752,6 +1755,13 @@ def dex_info(dex_bytes: bytes) -> tuple[str, set[str]]:
     return version, classes
 
 
+def require_dex_class(dex_bytes: bytes, class_desc: str, dex_name: str) -> None:
+    """Fail closed if a rebuilt DEX is missing a class the pipeline promised to inject."""
+    _, classes = dex_info(dex_bytes)
+    if class_desc not in classes:
+        raise RuntimeError(f"Rebuilt {dex_name} is missing required class {class_desc}.")
+
+
 def build_zipaligned_jar(entries: list[tuple[str, bytes]]) -> bytes:
     """Repack entries uncompressed (STORE) with exact 4-byte local-header alignment."""
     local_chunks = []
@@ -2250,23 +2260,16 @@ def hook_settings_smali(text: str) -> tuple[str, bool]:
 # ---------------------------------------------------------------------------
 
 def ensure_tools() -> tuple[bool, str]:
-    java_bin = shutil.which("java")
-    if not java_bin:
-        return False, "Java runtime ('java') not found in PATH."
-    with _TOOLS_LOCK:
-        TOOLS_DIR.mkdir(parents=True, exist_ok=True)
-        for jar_path, url in [(BAKSMALI_JAR, BAKSMALI_URL), (SMALI_JAR, SMALI_URL)]:
-            if not jar_path.exists() or jar_path.stat().st_size < 100_000 or jar_path.read_bytes()[:4] != b"PK\x03\x04":
-                print(f"[tools] Downloading {jar_path.name} ({SMALI_VERSION})...", flush=True)
-                req = urllib.request.Request(url, headers={"User-Agent": "CorePatch-Studio-Backend/1.0"})
-                with urllib.request.urlopen(req, timeout=60) as resp:
-                    tmp = jar_path.with_suffix(f".{os.getpid()}.tmp")
-                    with open(tmp, "wb") as fout:
-                        shutil.copyfileobj(resp, fout)
-                    if tmp.read_bytes()[:4] != b"PK\x03\x04":
-                        tmp.unlink(missing_ok=True)
-                        raise RuntimeError(f"Downloaded {jar_path.name} from {url} is not a valid JAR archive.")
-                    tmp.replace(jar_path)
+    """Check the bundled APKEditor backend and Java runtime."""
+    if not shutil.which("java"):
+        return False, "Java runtime ('java') not found in PATH. Install OpenJDK 17 or newer."
+    if not APKEDITOR_JAR.is_file() or APKEDITOR_JAR.stat().st_size < 1_000_000:
+        return False, (
+            f"APKEditor {APKEDITOR_VERSION} is missing or incomplete: {APKEDITOR_JAR}. "
+            "Restore the bundled tools/APKEditor-1.4.9.jar file."
+        )
+    if not zipfile.is_zipfile(APKEDITOR_JAR):
+        return False, f"APKEditor JAR is not a valid ZIP/JAR archive: {APKEDITOR_JAR}"
     return True, "ok"
 
 
@@ -2274,47 +2277,264 @@ def run_cmd(cmd: list[str]) -> str:
     proc = subprocess.run(cmd, capture_output=True, text=True)
     combined = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
     if proc.returncode != 0:
-        raise RuntimeError(f"Command failed ({' '.join(cmd[:6])}): {combined[:800]}")
+        raise RuntimeError(f"Command failed ({' '.join(cmd[:6])}): {combined[:1200]}")
     return combined
 
 
-def assemble_smali_dir(smali_dir: Path, out_dex: Path, api_level: int, jobs: int = 0) -> None:
-    """Assemble a smali directory to a single DEX file with tuned JVM & thread flags."""
+def dex_version_for_api(api_level: int, source_version: str | int | None = None) -> int:
+    """Choose a DEX format, promoting Android 17 output to DEX 041."""
+    try:
+        existing = int(source_version) if source_version is not None else 0
+    except (TypeError, ValueError):
+        existing = 0
+
+    if api_level >= 37:
+        return max(existing, 41)
+    if api_level >= 35:
+        target = 41
+    elif api_level >= 30:
+        target = 40
+    elif api_level >= 28:
+        target = 39
+    elif api_level >= 26:
+        target = 38
+    elif api_level >= 24:
+        target = 37
+    else:
+        target = 35
+    return max(existing, target)
+
+
+def validate_rebuilt_dex(dex_bytes: bytes, expected_version: int, dex_name: str) -> None:
+    """Reject malformed DEX headers/checksums before replacing the source entry."""
+    expected_header_size = 120 if expected_version >= 41 else 112
+    if len(dex_bytes) < expected_header_size or dex_bytes[:4] != b"dex\n":
+        raise RuntimeError(f"APKEditor produced an invalid or truncated DEX for {dex_name}.")
+
+    version = dex_bytes[4:7].decode("ascii", errors="ignore")
+    if version != f"{expected_version:03d}":
+        raise RuntimeError(
+            f"APKEditor emitted DEX {version} for {dex_name}; expected {expected_version:03d}."
+        )
+
+    file_size = struct.unpack_from("<I", dex_bytes, 32)[0]
+    header_size = struct.unpack_from("<I", dex_bytes, 36)[0]
+    if file_size != len(dex_bytes):
+        raise RuntimeError(
+            f"Malformed {dex_name}: file_size={file_size}, actual={len(dex_bytes)}."
+        )
+    if header_size != expected_header_size:
+        raise RuntimeError(
+            f"Malformed {dex_name}: DEX {version} header is {header_size} bytes; "
+            f"expected {expected_header_size}."
+        )
+
+    if expected_version >= 41:
+        container_size, header_offset = struct.unpack_from("<II", dex_bytes, 112)
+        if container_size != len(dex_bytes) or header_offset != 0:
+            raise RuntimeError(
+                f"Malformed DEX 041 container in {dex_name}: "
+                f"container_size={container_size}, header_offset={header_offset}."
+            )
+
+    expected_sha1 = hashlib.sha1(dex_bytes[32:]).digest()
+    if dex_bytes[12:32] != expected_sha1:
+        raise RuntimeError(f"DEX SHA-1 signature validation failed for {dex_name}.")
+    expected_adler = zlib.adler32(dex_bytes[12:]) & 0xFFFFFFFF
+    actual_adler = struct.unpack_from("<I", dex_bytes, 8)[0]
+    if actual_adler != expected_adler:
+        raise RuntimeError(f"DEX Adler-32 checksum validation failed for {dex_name}.")
+
+
+def apkeditor_decode_dex(dex_bytes: bytes, dex_name: str, workspace: Path) -> Path:
+    """Decode one DEX through APKEditor's internal DEX backend.
+
+    A one-entry JAR wrapper keeps memory bounded and avoids decoding unrelated
+    DEX files. The returned path is the actual smali/classesN directory.
+    """
+    if not re.fullmatch(r"classes\d*\.dex", dex_name):
+        raise RuntimeError(f"Unsafe or unsupported DEX entry name: {dex_name}")
+    workspace.mkdir(parents=True, exist_ok=True)
+    input_archive = workspace / f"apkeditor_input_{dex_name}.jar"
+    project_dir = workspace / f"apkeditor_decoded_{Path(dex_name).stem}"
+    if project_dir.exists():
+        shutil.rmtree(project_dir)
+
+    with zipfile.ZipFile(input_archive, "w", compression=zipfile.ZIP_STORED) as zout:
+        zout.writestr(dex_name, dex_bytes, compress_type=zipfile.ZIP_STORED)
+
+    run_cmd([
+        "java", "-Xms128m", f"-Xmx{APKEDITOR_XMX}", "-XX:+UseParallelGC",
+        "-jar", str(APKEDITOR_JAR), "d",
+        "-i", str(input_archive), "-o", str(project_dir),
+        "-no-cache", "-load-dex", "1", "-dex-lib", "internal",
+        "-comment-level", "off",
+    ])
+
+    smali_dir = project_dir / "smali" / Path(dex_name).stem
+    if not smali_dir.is_dir() or not any(smali_dir.rglob("*.smali")):
+        raise RuntimeError(
+            f"APKEditor did not produce smali files for {dex_name} "
+            f"(expected {smali_dir})."
+        )
+    return smali_dir
+
+
+def _create_minimal_apkeditor_project(project_dir: Path, smali_dir: Path, dex_name: str) -> Path:
+    """Create an APKEditor project around newly generated helper smali."""
+    target_smali = project_dir / "smali" / Path(dex_name).stem
+    target_smali.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(smali_dir, target_smali, dirs_exist_ok=True)
+
+    (project_dir / "AndroidManifest.xml").write_text(
+        "<?xml version='1.0' encoding='utf-8' ?>\n<x />\n", encoding="utf-8"
+    )
+    (project_dir / "archive-info.json").write_text(
+        json.dumps({"dos_time": 0, "ceh_version_made_by": 20, "lfh_version_made_by": 20, "version_extract": 20}),
+        encoding="utf-8",
+    )
+    (project_dir / "uncompressed-files.json").write_text(
+        json.dumps({"extensions": [], "paths": [dex_name, "resources.arsc"]}),
+        encoding="utf-8",
+    )
+    (project_dir / "path-map.json").write_text("[]", encoding="utf-8")
+    public_xml = project_dir / "resources" / "package_1" / "res" / "values" / "public.xml"
+    public_xml.parent.mkdir(parents=True, exist_ok=True)
+    public_xml.write_text(
+        "<?xml version='1.0' encoding='utf-8' ?>\n"
+        '<resources package="empty-package" null-table="true">\n</resources>\n',
+        encoding="utf-8",
+    )
+    (project_dir / "root").mkdir(parents=True, exist_ok=True)
+    return target_smali
+
+
+def apkeditor_build_dex(project_dir: Path, built_archive: Path, dex_name: str, dex_version: int) -> bytes:
+    """Build one DEX with APKEditor and validate the completed archive.
+
+    Use a normal bounded subprocess run instead of polling the output ZIP while
+    APKEditor is still writing it. The latter can race the ZIP central directory
+    and is unnecessary: APKEditor exits cleanly after its archive is saved.
+    """
+    built_archive.parent.mkdir(parents=True, exist_ok=True)
+    log_path = built_archive.with_suffix(built_archive.suffix + ".log")
+    cmd = [
+        "java", "-Xms128m", f"-Xmx{APKEDITOR_XMX}", "-XX:+UseParallelGC",
+        "-jar", str(APKEDITOR_JAR), "b",
+        "-i", str(project_dir), "-o", str(built_archive),
+        "-no-cache", "-dex-lib", "internal",
+    ]
+    timeout_seconds = max(60, int(os.environ.get("APKEDITOR_BUILD_TIMEOUT", "600")))
+    try:
+        with log_path.open("w", encoding="utf-8") as log_file:
+            proc = subprocess.run(
+                cmd, stdout=log_file, stderr=subprocess.STDOUT,
+                text=True, timeout=timeout_seconds, check=False,
+            )
+    except subprocess.TimeoutExpired as exc:
+        log_text = log_path.read_text(encoding="utf-8", errors="replace")[-5000:]
+        raise RuntimeError(
+            f"APKEditor build timed out after {timeout_seconds}s for {dex_name}. {log_text}"
+        ) from exc
+
+    log_text = log_path.read_text(encoding="utf-8", errors="replace")[-5000:]
+    if proc.returncode != 0:
+        raise RuntimeError(f"APKEditor build failed for {dex_name}: {log_text}")
+    if not built_archive.is_file() or not zipfile.is_zipfile(built_archive):
+        raise RuntimeError(
+            f"APKEditor did not produce a valid output archive for {dex_name}. {log_text}"
+        )
+
+    try:
+        with zipfile.ZipFile(built_archive, "r") as zin:
+            bad_member = zin.testzip()
+            if bad_member is not None:
+                raise RuntimeError(f"APKEditor output ZIP failed CRC validation at {bad_member}")
+            if dex_name not in zin.namelist():
+                raise RuntimeError(f"APKEditor output is missing {dex_name}")
+            rebuilt = zin.read(dex_name)
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise RuntimeError(f"APKEditor produced an unreadable archive for {dex_name}: {exc}") from exc
+
+    validate_rebuilt_dex(rebuilt, dex_version, dex_name)
+    return rebuilt
+
+
+def assemble_smali_dir(
+    smali_dir: Path,
+    out_dex: Path,
+    api_level: int,
+    jobs: int = 0,
+    dex_name: str = "classes.dex",
+    dex_version: int | None = None,
+) -> None:
+    """Build one DEX with APKEditor and validate its header/checksums."""
     if out_dex.exists():
         out_dex.unlink()
+    out_dex.parent.mkdir(parents=True, exist_ok=True)
 
     smali_files = list(smali_dir.rglob("*.smali"))
     if not smali_files:
-        raise RuntimeError(f"No .smali files found in {smali_dir.name} (baksmali produced empty output).")
+        raise RuntimeError(f"No .smali files found in {smali_dir.name} (APKEditor decode produced empty output).")
 
-    j_threads = jobs if jobs > 0 else max(1, os.cpu_count() or 4)
-    cmd = [
-        "java",
-        "-Xms256m",
-        f"-Xmx{SMALI_XMX}",
-        "-XX:+UseParallelGC",
-        "-XX:+TieredCompilation",
-        "-XX:TieredStopAtLevel=1",
-        "-jar",
-        str(SMALI_JAR),
-        "a",
-        "-j",
-        str(j_threads),
-        "--api",
-        str(api_level),
-        "-o",
-        str(out_dex),
-        str(smali_dir),
-    ]
-    out_log = run_cmd(cmd)
+    if not re.fullmatch(r"classes\d*\.dex", dex_name):
+        raise RuntimeError(f"Unsafe or unsupported output DEX name: {dex_name}")
 
-    if not out_dex.exists() or out_dex.stat().st_size < 112:
-        siblings = sorted(p.name for p in out_dex.parent.iterdir())
-        raise RuntimeError(
-            f"smali {SMALI_VERSION} exited 0 without writing {out_dex.name} "
-            f"(api={api_level}, smali_files={len(smali_files)}, dir={siblings}, out={out_log[:500]!r})"
+    # Reuse decoded APKEditor projects for source DEX files. Keep helper-only
+    # projects in the stable APKEditor work directory so request-scoped source
+    # workspaces stay limited to their input archive and decoded smali tree.
+    build_temp = None
+    if smali_dir.parent.name == "smali" and (smali_dir.parent.parent / "archive-info.json").is_file():
+        project_dir = smali_dir.parent.parent
+        target_smali_dir = smali_dir
+    else:
+        APKEDITOR_WORK_DIR.mkdir(parents=True, exist_ok=True)
+        build_temp = tempfile.TemporaryDirectory(prefix="apkeditor_project_", dir=str(APKEDITOR_WORK_DIR))
+        project_dir = Path(build_temp.name) / "project"
+        project_dir.mkdir(parents=True, exist_ok=True)
+        target_smali_dir = _create_minimal_apkeditor_project(project_dir, smali_dir, dex_name)
+
+    try:
+        metadata_path = target_smali_dir / "dex-file.json"
+        metadata = {}
+        if metadata_path.is_file():
+            try:
+                metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise RuntimeError(f"Invalid APKEditor DEX metadata in {metadata_path}: {exc}") from exc
+
+        if dex_version is None:
+            dex_version = dex_version_for_api(api_level, metadata.get("version"))
+        metadata["version"] = int(dex_version)
+        # D8 build markers are compiler diagnostics, not runtime bytecode. Their
+        # embedded digest describes the original DEX, so do not carry stale
+        # markers into a rebuilt file. Leave all non-D8 markers untouched.
+        markers = metadata.get("markers")
+        if isinstance(markers, list):
+            markers = [m for m in markers if not (isinstance(m, str) and m.startswith("~~D8{"))]
+            if markers:
+                metadata["markers"] = markers
+            else:
+                metadata.pop("markers", None)
+        metadata_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+
+        # Stage the rebuilt APKEditor archive in the stable work directory,
+        # separate from the request-scoped source project. Use a unique name so
+        # parallel DEX builds cannot collide.
+        APKEDITOR_WORK_DIR.mkdir(parents=True, exist_ok=True)
+        safe_stem = re.sub(r"[^A-Za-z0-9_.-]", "_", dex_name)
+        built_archive = APKEDITOR_WORK_DIR / (
+            f"{os.getpid()}_{threading.get_ident()}_{time.time_ns()}_{safe_stem}.apkeditor.jar"
         )
-
+        rebuilt = apkeditor_build_dex(project_dir, built_archive, dex_name, int(dex_version))
+        out_dex.parent.mkdir(parents=True, exist_ok=True)
+        out_dex.write_bytes(rebuilt)
+    finally:
+        if build_temp is not None:
+            build_temp.cleanup()
+        if "built_archive" in locals():
+            built_archive.unlink(missing_ok=True)
+            built_archive.with_suffix(built_archive.suffix + ".log").unlink(missing_ok=True)
 
 def dex_sort_key(name: str) -> int:
     if name == "classes.dex":
@@ -2372,7 +2592,7 @@ def inject_framework_jar(
             "rh_pkg_hooks": 0,
             "rh_debug_hooks": 0,
             "aligned_entries": aligned_cnt,
-            "dex_api": min(max(requested_api, 29), 35),
+            "dex_api": max(requested_api, 29),
             "ffp_pif": True,
             "ffp_native_libs": ffp_meta.get("native_libs", []),
         }
@@ -2424,7 +2644,7 @@ def inject_framework_jar(
         profile_name, profile_cfg = load_android_patch_profile(requested_api)
         fw_cfg = profile_cfg.get("framework", {})
         primary_ver = dex_meta[inst_dex][0]
-        target_dex_api = int(profile_cfg.get("dex_api", min(max(requested_api, 29), 35)))
+        target_dex_api = int(profile_cfg.get("dex_api", max(requested_api, 29)))
         compile_api = max(DEX_VERSION_TO_API.get(primary_ver, target_dex_api), target_dex_api)
 
         dexes_to_patch = {inst_dex, apm_dex}
@@ -2453,15 +2673,18 @@ def inject_framework_jar(
         ppu_updated_inplace = False
         rhu_updated_inplace = False
 
+        # Decode all target DEX files before rebuilding any of them. APKEditor
+        # can retain sizeable native/heap state in a JVM after a large build;
+        # front-loading decode avoids starting another decode after a rebuild.
+        decoded_fw_smali = {
+            name: apkeditor_decode_dex(entry_map[name], name, tmp_dir)
+            for name in sorted(dexes_to_patch, key=dex_sort_key)
+        }
+
         def _patch_one_fw_dex(dex_name: str):
-            dex_in = tmp_dir / dex_name
-            dex_in.write_bytes(entry_map[dex_name])
-            smali_out = tmp_dir / f"smali_{dex_name}"
             dex_ver = dex_meta[dex_name][0]
             dex_api = max(DEX_VERSION_TO_API.get(dex_ver, compile_api), compile_api)
-
-            j_per_worker = max(1, (os.cpu_count() or 4) // max(1, min(DEX_MAX_WORKERS, len(dexes_to_patch))))
-            run_cmd(["java", "-Xms256m", f"-Xmx{SMALI_XMX}", "-XX:+UseParallelGC", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", "-jar", str(BAKSMALI_JAR), "d", "-j", str(j_per_worker), "--api", str(dex_api), "-o", str(smali_out), str(dex_in)])
+            smali_out = decoded_fw_smali[dex_name]
 
             l_inst = 0
             l_rh_inst = 0
@@ -2476,7 +2699,7 @@ def inject_framework_jar(
             if dex_name == inst_dex:
                 inst_smali = smali_out / "android" / "app" / "Instrumentation.smali"
                 if not inst_smali.exists():
-                    raise RuntimeError("baksmali did not produce android/app/Instrumentation.smali")
+                    raise RuntimeError("APKEditor did not produce android/app/Instrumentation.smali")
                 patched_text, ppu_cnt, rh_cnt = hook_instrumentation_smali(
                     inst_smali.read_text(encoding="utf-8"),
                     include_ppu=include_ppu,
@@ -2493,7 +2716,7 @@ def inject_framework_jar(
             if dex_name == apm_dex:
                 apm_smali = smali_out / "android" / "app" / "ApplicationPackageManager.smali"
                 if not apm_smali.exists():
-                    raise RuntimeError("baksmali did not produce android/app/ApplicationPackageManager.smali")
+                    raise RuntimeError("APKEditor did not produce android/app/ApplicationPackageManager.smali")
                 patched_text, ok_feat, rh_pkg_cnt = hook_apm_smali(
                     apm_smali.read_text(encoding="utf-8"),
                     include_ppu=include_ppu,
@@ -2510,7 +2733,7 @@ def inject_framework_jar(
             if include_root_hide and dex_name == sysprop_dex:
                 sp_smali = smali_out / "android" / "os" / "SystemProperties.smali"
                 if not sp_smali.exists():
-                    raise RuntimeError("baksmali did not produce android/os/SystemProperties.smali")
+                    raise RuntimeError("APKEditor did not produce android/os/SystemProperties.smali")
                 patched_text, sp_cnt = hook_sysprops_smali(sp_smali.read_text(encoding="utf-8"))
                 if sp_cnt == 0:
                     raise RuntimeError("Could not match SystemProperties.get() methods for RootHideUtils.")
@@ -2546,11 +2769,15 @@ def inject_framework_jar(
                 l_rhu_ip = True
 
             dex_rebuilt = tmp_dir / f"rebuilt_{dex_name}"
-            assemble_smali_dir(smali_out, dex_rebuilt, dex_api, jobs=j_per_worker)
+            assemble_smali_dir(
+                smali_out, dex_rebuilt, dex_api,
+                dex_name=dex_name,
+                dex_version=dex_version_for_api(requested_api, dex_ver),
+            )
             return dex_name, dex_rebuilt.read_bytes(), l_inst, l_rh_inst, l_feat, l_rh_pkg, l_rh_prop, l_rh_set, l_rh_dbg, l_ppu_ip, l_rhu_ip
 
         sorted_fw_dexes = sorted(dexes_to_patch, key=dex_sort_key)
-        if len(sorted_fw_dexes) > 1:
+        if DEX_MAX_WORKERS > 1 and len(sorted_fw_dexes) > 1:
             with ThreadPoolExecutor(max_workers=min(DEX_MAX_WORKERS, len(sorted_fw_dexes))) as pool:
                 fw_results = list(pool.map(_patch_one_fw_dex, sorted_fw_dexes))
         else:
@@ -2596,7 +2823,7 @@ def inject_framework_jar(
             shared_dex = f"classes{next_idx}.dex"
             next_idx += 1
             out_dex = tmp_dir / f"rebuilt_{shared_dex}"
-            assemble_smali_dir(shared_dir, out_dex, compile_api)
+            assemble_smali_dir(shared_dir, out_dex, compile_api, dex_name=shared_dex, dex_version=dex_version_for_api(requested_api))
             entry_map[shared_dex] = out_dex.read_bytes()
             added_dexes.append(shared_dex)
             ppu_target_dex = shared_dex
@@ -2613,7 +2840,7 @@ def inject_framework_jar(
                     next_idx += 1
                     added_dexes.append(ppu_target_dex)
                 out_dex = tmp_dir / f"rebuilt_{ppu_target_dex}"
-                assemble_smali_dir(ppu_dir, out_dex, compile_api)
+                assemble_smali_dir(ppu_dir, out_dex, compile_api, dex_name=ppu_target_dex, dex_version=dex_version_for_api(requested_api, dex_meta[ppu_target_dex][0] if ppu_target_dex in dex_meta else None))
                 entry_map[ppu_target_dex] = out_dex.read_bytes()
 
             if need_rhu_compile:
@@ -2627,8 +2854,18 @@ def inject_framework_jar(
                     next_idx += 1
                     added_dexes.append(rhu_target_dex)
                 out_dex = tmp_dir / f"rebuilt_{rhu_target_dex}"
-                assemble_smali_dir(rhu_dir, out_dex, compile_api)
+                assemble_smali_dir(rhu_dir, out_dex, compile_api, dex_name=rhu_target_dex, dex_version=dex_version_for_api(requested_api, dex_meta[rhu_target_dex][0] if rhu_target_dex in dex_meta else None))
                 entry_map[rhu_target_dex] = out_dex.read_bytes()
+
+        # Verify that helper classes survived APKEditor assembly before packaging.
+        if include_ppu and (not ppu_target_dex or ppu_target_dex not in entry_map):
+            raise RuntimeError("PixelPropsUtils helper DEX was not produced.")
+        if include_ppu:
+            require_dex_class(entry_map[ppu_target_dex], PPU_DESC, ppu_target_dex)
+        if include_root_hide and (not rhu_target_dex or rhu_target_dex not in entry_map):
+            raise RuntimeError("RootHideUtils helper DEX was not produced.")
+        if include_root_hide:
+            require_dex_class(entry_map[rhu_target_dex], RHU_DESC, rhu_target_dex)
 
         # Preserve original entry order (including any FFP embedded libnativespoof.so) + append new classesN.dex
         final_entries: list[tuple[str, bytes]] = []
@@ -3200,7 +3437,7 @@ def patch_system_jar_suslabs(jar_bytes: bytes, mode: str, requested_api: int) ->
         dex_names.sort(key=dex_sort_key)
         entry_map = {name: data for name, data in entries}
         primary_ver = dex_meta[dex_names[0]][0]
-        target_dex_api = min(max(requested_api, 29), 35)
+        target_dex_api = max(requested_api, 29)
         compile_api = max(DEX_VERSION_TO_API.get(primary_ver, target_dex_api), target_dex_api)
 
         rules_by_class: dict[str, list[tuple]] = {}
@@ -3222,13 +3459,15 @@ def patch_system_jar_suslabs(jar_bytes: bytes, mode: str, requested_api: int) ->
         hooked_details: list[str] = []
         flags_updated_inplace = False
 
+        decoded_sys_smali = {
+            name: apkeditor_decode_dex(entry_map[name], name, tmp_dir)
+            for name in sorted(dexes_to_patch, key=dex_sort_key)
+        }
+
         def _patch_one_sys_dex(dname: str):
-            dex_in = tmp_dir / dname
-            dex_in.write_bytes(entry_map[dname])
-            smali_out = tmp_dir / f"smali_{dname}"
-            d_api = max(DEX_VERSION_TO_API.get(dex_meta[dname][0], compile_api), compile_api)
-            j_per_worker = max(1, (os.cpu_count() or 4) // max(1, min(DEX_MAX_WORKERS, len(dexes_to_patch))))
-            run_cmd(["java", "-Xms256m", f"-Xmx{SMALI_XMX}", "-XX:+UseParallelGC", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", "-jar", str(BAKSMALI_JAR), "d", "-j", str(j_per_worker), "--api", str(d_api), "-o", str(smali_out), str(dex_in)])
+            dex_ver = dex_meta[dname][0]
+            d_api = max(DEX_VERSION_TO_API.get(dex_ver, compile_api), compile_api)
+            smali_out = decoded_sys_smali[dname]
 
             local_counts = {"flag_secure": 0, "corepatch": 0, "cn_notif": 0}
             local_details: list[str] = []
@@ -3269,11 +3508,15 @@ def patch_system_jar_suslabs(jar_bytes: bytes, mode: str, requested_api: int) ->
                 local_flags_inplace = True
 
             dex_rebuilt = tmp_dir / f"rebuilt_{dname}"
-            assemble_smali_dir(smali_out, dex_rebuilt, d_api, jobs=j_per_worker)
+            assemble_smali_dir(
+                smali_out, dex_rebuilt, d_api,
+                dex_name=dname,
+                dex_version=dex_version_for_api(requested_api, dex_ver),
+            )
             return dname, dex_rebuilt.read_bytes(), local_counts, local_details, local_flags_inplace
 
         sorted_sys_dexes = sorted(dexes_to_patch, key=dex_sort_key)
-        if len(sorted_sys_dexes) > 1:
+        if DEX_MAX_WORKERS > 1 and len(sorted_sys_dexes) > 1:
             with ThreadPoolExecutor(max_workers=min(DEX_MAX_WORKERS, len(sorted_sys_dexes))) as pool:
                 sys_results = list(pool.map(_patch_one_sys_dex, sorted_sys_dexes))
         else:
@@ -3302,8 +3545,12 @@ def patch_system_jar_suslabs(jar_bytes: bytes, mode: str, requested_api: int) ->
                 flags_dex = f"classes{next_idx}.dex"
                 added_dexes.append(flags_dex)
             out_dex = tmp_dir / f"rebuilt_{flags_dex}"
-            assemble_smali_dir(fdir, out_dex, compile_api)
+            assemble_smali_dir(fdir, out_dex, compile_api, dex_name=flags_dex, dex_version=dex_version_for_api(requested_api, dex_meta[flags_dex][0] if flags_dex in dex_meta else None))
             entry_map[flags_dex] = out_dex.read_bytes()
+
+        if not flags_dex or flags_dex not in entry_map:
+            raise RuntimeError(f"{mode} flags helper DEX was not produced.")
+        require_dex_class(entry_map[flags_dex], flags_desc, flags_dex)
 
         final_entries: list[tuple[str, bytes]] = []
         seen = set()
@@ -4070,10 +4317,10 @@ class CorePatchHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/health":
             java_ok = shutil.which("java") is not None
-            tools_ready = BAKSMALI_JAR.exists() and SMALI_JAR.exists()
+            tools_ready = APKEDITOR_JAR.is_file() and zipfile.is_zipfile(APKEDITOR_JAR)
             self.send_json(200, {
                 "ok": java_ok,
-                "engine": f"baksmali/smali {SMALI_VERSION}",
+                "engine": f"APKEditor {APKEDITOR_VERSION} (internal DEX)",
                 "java": java_ok,
                 "tools_ready": tools_ready,
             })
