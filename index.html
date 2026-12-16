@@ -4085,8 +4085,8 @@
             const seq = ++healthCheckSeq;
             setEngineStatusUI('', 'Checking...');
             if (window.location.protocol === 'file:') {
-                setEngineStatusUI('offline', 'Deploy on Vercel');
-                if (verbose) showToast('GitHub Actions proxy requires Vercel hosting', 'warn');
+                setEngineStatusUI('offline', 'Deploy on Cloudflare');
+                if (verbose) showToast('GitHub Actions proxy requires Cloudflare Pages hosting', 'warn');
                 return false;
             }
             try {
@@ -4109,7 +4109,7 @@
                 if (seq !== healthCheckSeq || smaliEngineMode !== 'github') return false;
                 setEngineStatusUI('offline', 'Setup Required');
                 if (verbose) {
-                    showToast('GitHub Actions needs Vercel env vars', 'warn');
+                    showToast('GitHub Actions needs Cloudflare env vars', 'warn');
                 }
                 return false;
             }
@@ -4191,7 +4191,7 @@
                 });
                 const data = await safeParseJson(res);
                 if (!res.ok || !data || !data.ok) {
-                    throw new Error((data && data.error) || `HTTP ${res.status} (check Vercel /api/github-workflow & GITHUB_TOKEN)`);
+                    throw new Error((data && data.error) || `HTTP ${res.status} (check Cloudflare /api/github-workflow & GITHUB_TOKEN)`);
                 }
 
                 const triggeredAt = data.triggered_at || Date.now();
@@ -7249,7 +7249,7 @@
             if (wrap) wrap.style.display = 'none';
         }
 
-        const STAGE_CHUNK_BYTES = 3670016; // 3.5 MiB (safely under Vercel 4.5 MB request/response limit)
+        const STAGE_CHUNK_BYTES = 3670016; // 3.5 MiB chunk size for reliable GitHub Release staging
 
         function postSingleChunkOnce(assetName, idx, total, chunkBytes, releaseId, isRetry) {
             return new Promise((resolve, reject) => {
