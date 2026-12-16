@@ -327,7 +327,7 @@ def _run_ffp_feature(
             cmd.extend([cli["work_dir_flag"], str(tmp_dir / "ffp_tmp")])
         if cli["export_module_flag"]:
             # Check if --export-module takes a path or is a boolean flag
-            if re.search(r"--export-module\s+[A-Z_<]", cli["help"]):
+            if re.search(r"--export-module[ =](?:[A-Z][A-Z0-9_]+|<[^>]+>)(?=\s{2,}|\]|\n|$)", cli["help"]):
                 cmd.extend([cli["export_module_flag"], str(out_dir / "ffp_module.zip")])
             else:
                 cmd.append(cli["export_module_flag"])
@@ -352,7 +352,7 @@ def _run_ffp_feature(
                 retry_cmd.extend([cli["mode_flag"], "spoof"])
             if cli["rom_dir_flag"]:
                 retry_cmd.extend([cli["rom_dir_flag"], str(rom_dir)])
-            if cli["export_module_flag"] and not re.search(r"--export-module\s+[A-Z_<]", cli["help"]):
+            if cli["export_module_flag"] and not re.search(r"--export-module[ =](?:[A-Z][A-Z0-9_]+|<[^>]+>)(?=\s{2,}|\]|\n|$)", cli["help"]):
                 retry_cmd.append(cli["export_module_flag"])
             if retry_cmd != cmd:
                 print(f"[ffp] Primary invocation exited {proc.returncode}; retrying: {' '.join(retry_cmd)}", flush=True)
