@@ -1481,4 +1481,73 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
             f.setReadable(true, false);
         } catch (Throwable ignored) {}
     }
+
+    private void addIntegrityPref(
+            androidx.preference.PreferenceCategory cat,
+            Context ctx,
+            String key,
+            String title,
+            String summary,
+            int kind) {
+        androidx.preference.Preference pref;
+        if (kind == 1) {
+            CheckBoxPreference cb = new CheckBoxPreference(ctx, null);
+            cb.setDefaultValue(Boolean.TRUE);
+            pref = cb;
+        } else if (kind == 2) {
+            ValuePreference vp = new ValuePreference(ctx, null);
+            try { vp.setShowRightArrow(true); } catch (Throwable ignored) {}
+            pref = vp;
+        } else {
+            pref = new com.android.settingslib.miuisettings.preference.Preference(ctx, null);
+        }
+        pref.setKey(key);
+        pref.setTitle(title);
+        pref.setSummary(summary);
+        cat.addPreference(pref);
+    }
+
+    private androidx.preference.PreferenceCategory addIntegrityCat(
+            androidx.preference.PreferenceScreen screen,
+            Context ctx,
+            String key,
+            String title) {
+        com.android.settingslib.miuisettings.preference.PreferenceCategory cat =
+                new com.android.settingslib.miuisettings.preference.PreferenceCategory(ctx, null);
+        cat.setKey(key);
+        cat.setTitle(title);
+        screen.addPreference(cat);
+        return cat;
+    }
+
+    private void buildProgrammaticIntegrityScreen(Context fallbackCtx) {
+        androidx.preference.PreferenceManager pm = getPreferenceManager();
+        if (pm == null) return;
+        Context ctx = pm.getContext();
+        if (ctx == null) ctx = fallbackCtx;
+        androidx.preference.PreferenceScreen screen = pm.createPreferenceScreen(ctx);
+        screen.setTitle("Integrity");
+        setPreferenceScreen(screen);
+
+        androidx.preference.PreferenceCategory catMaster = addIntegrityCat(screen, ctx, "master_controls_category", "Master switch");
+        addIntegrityPref(catMaster, ctx, PROP_MASTER, "Enable Integrity spoofing", "Global switch for Play Integrity, keybox & app spoofing", 1);
+
+        androidx.preference.PreferenceCategory catPif = addIntegrityCat(screen, ctx, "features_category", "Play Integrity");
+        addIntegrityPref(catPif, ctx, PROP_PIF_GMS, "Google Play Services", "Pass Play Integrity verification checks", 1);
+        addIntegrityPref(catPif, ctx, PROP_PIF_VENDING, "Google Play Store", "Spoof Store identity using active PIF profile", 1);
+
+        androidx.preference.PreferenceCategory catProfile = addIntegrityCat(screen, ctx, "pif_profile_category", "Device profile");
+        addIntegrityPref(catProfile, ctx, "select_pif_file", "Active profile", "Tap to import custom .json or .prop file", 2);
+        addIntegrityPref(catProfile, ctx, "clear_pif_file", "Clear custom profile", "Revert to default built-in profile", 0);
+
+        androidx.preference.PreferenceCategory catKb = addIntegrityCat(screen, ctx, "keybox_category", "Hardware keystore");
+        addIntegrityPref(catKb, ctx, "select_keybox_file", "Attestation keybox", "Tap to import custom keybox .xml file (Strong Integrity)", 2);
+        addIntegrityPref(catKb, ctx, "clear_keybox_file", "Clear custom keybox", "Revert to device physical hardware TEE", 0);
+
+        androidx.preference.PreferenceCategory catApps = addIntegrityCat(screen, ctx, "app_spoof_category", "App spoofing");
+        addIntegrityPref(catApps, ctx, "manage_app_spoof", "Configured applications", "Select apps and choose specific device profiles", 2);
+        addIntegrityPref(catApps, ctx, "manage_custom_profiles", "Custom device profiles", "Create, edit, and save custom device models", 2);
+        addIntegrityPref(catApps, ctx, "kill_spoofed_apps", "Restart spoofed applications", "Force stop configured apps to apply changes immediately", 0);
+    }
+
 }
