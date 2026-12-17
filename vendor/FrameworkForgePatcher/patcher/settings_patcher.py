@@ -178,8 +178,15 @@ def patch_settings(
         raise RuntimeError(f"Seed classes.dex not found at {seed_dex}")
 
     ui_dex = settings_work / "ffp_integrity_ui.dex"
-    print("[*] Assembling Integrity UI Smali into standalone DEX...")
-    _assemble_ui_dex(smali_sources, seed_dex, settings_work, ui_dex)
+    compiled_ui_dex = spoof_dir / "bin/spoof_ui.dex"
+    if compiled_ui_dex.is_file() and compiled_ui_dex.stat().st_size > 0:
+        print("[*] Converting compiled spoof_ui.dex via APKEditor for target Android API...")
+        ui_stage = settings_work / "compiled_ui_stage"
+        disassemble_dex(compiled_ui_dex, ui_stage)
+        assemble_smali(ui_stage, ui_dex)
+    else:
+        print("[*] Assembling Integrity UI Smali into standalone DEX...")
+        _assemble_ui_dex(smali_sources, seed_dex, settings_work, ui_dex)
     dex_bytes = ui_dex.read_bytes()
     print(f"[+] Built Integrity UI DEX ({len(dex_bytes)} bytes, SHA-256: {sha256_file(ui_dex)})")
 

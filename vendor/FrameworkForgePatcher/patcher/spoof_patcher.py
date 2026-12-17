@@ -181,32 +181,40 @@ def patch_keystore_spi(content: str) -> str:
         raise ValueError("Could not find engineGetCertificateChain in AndroidKeyStoreSpi.smali")
 
     end_idx = content.find(".end method", idx)
+    if end_idx == -1:
+        raise ValueError("Missing .end method for engineGetCertificateChain")
     method_chunk = content[idx:end_idx]
+    if "NativeSpoofHook;->interceptCertificateChain" in method_chunk:
+        return content
 
-    ret_pattern = re.compile(r"aput-object\s+[vp]\d+,\s*([vp]\d+),\s*[vp]\d+\s+return-object\s+\1")
-    m = ret_pattern.search(method_chunk)
-    if not m:
-        ret_matches = list(re.finditer(r"return-object\s+([vp]\d+)", method_chunk))
-        if len(ret_matches) < 2:
-            raise ValueError("Could not identify return-object anchor in engineGetCertificateChain")
-        target_ret = ret_matches[-2]
-        reg = target_ret.group(1)
-        hook = (
-            f"invoke-static {{{reg}}}, Landroid/security/spoof/NativeSpoofHook;->interceptCertificateChain([Ljava/security/cert/Certificate;)[Ljava/security/cert/Certificate;\n"
-            f"    move-result-object {reg}\n    "
-        )
-        new_chunk = method_chunk[: target_ret.start()] + hook + method_chunk[target_ret.start() :]
-    else:
-        reg = m.group(1)
-        hook = (
-            f"aput-object v2, {reg}, v4\n"
-            f"    invoke-static {{{reg}}}, Landroid/security/spoof/NativeSpoofHook;->interceptCertificateChain([Ljava/security/cert/Certificate;)[Ljava/security/cert/Certificate;\n"
-            f"    move-result-object {reg}\n"
-            f"    return-object {reg}"
-        )
-        new_chunk = method_chunk[: m.start()] + hook + method_chunk[m.end() :]
+    lines = method_chunk.splitlines(keepends=True)
+    out = []
+    hooked = 0
+    for j, ln in enumerate(lines):
+        m = re.match(r"^(\s*)return-object\s+([vp]\d+)\s*$", ln)
+        if m:
+            indent, reg = m.group(1), m.group(2)
+            prev_nonempty = ""
+            for k in range(j - 1, -1, -1):
+                s = lines[k].strip()
+                if s and not s.startswith((".line", "#", ":")):
+                    prev_nonempty = s
+                    break
+            if prev_nonempty == f"const/4 {reg}, 0x0":
+                out.append(ln)
+                continue
+            out.append(
+                f"{indent}invoke-static/range {{{reg} .. {reg}}}, "
+                f"Landroid/security/spoof/NativeSpoofHook;->interceptCertificateChain([Ljava/security/cert/Certificate;)[Ljava/security/cert/Certificate;\n"
+            )
+            out.append(f"{indent}move-result-object {reg}\n")
+            hooked += 1
+        out.append(ln)
 
-    return content[:idx] + new_chunk + content[end_idx:]
+    if hooked == 0:
+        raise ValueError("Could not locate any non-null return-object in engineGetCertificateChain")
+    return content[:idx] + "".join(out) + content[end_idx:]
+
 
 
 # ==========================================
@@ -425,6 +433,7 @@ def patch_framework(
             ("android/os/Build.smali", patch_build_fields, False),
             ("android/os/Build$VERSION.smali", patch_build_version_fields, False),
             ("android/security/keystore2/AndroidKeyStoreSpi.smali", patch_keystore_spi, True),
+            ("android/security/keystore/AndroidKeyStoreSpi.smali", patch_keystore_spi, True),
             ("android/os/SystemProperties.smali", patch_system_properties, False),
         ]:
             _queue(rel, fn, optional=opt)

@@ -110,6 +110,10 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
     private static final String PIF_TMP_PATH = "/data/local/tmp/pif.json";
     private static final String KEYBOX_XML_PATH = "/data/system/keybox.xml";
     private static final String KEYBOX_TMP_PATH = "/data/local/tmp/keybox.xml";
+    private static final String ROM_KEYBOX_PATH = "/system/etc/suslabs/keybox.xml";
+    private static final String PRODUCT_KEYBOX_PATH = "/product/etc/suslabs/keybox.xml";
+    private static final String SETTINGS_GLOBAL_KEYBOX_KEY = "suslabs_keybox_xml";
+    private static final String SETTINGS_GLOBAL_PIF_KEY = "suslabs_pif_json";
 
     private static final String DEFAULT_FP = "google/bluejay_beta/bluejay:CANARY/ZP11.261016.008/16754936:user/release-keys";
     private static final String DEFAULT_MODEL = "Pixel 6a";
@@ -162,6 +166,8 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
         int xmlId = getResources().getIdentifier("device_spoof_pif_settings", "xml", context.getPackageName());
         if (xmlId != 0) {
             addPreferencesFromResource(xmlId);
+        } else {
+            buildProgrammaticIntegrityScreen(context);
         }
 
         // Master Switch
@@ -389,12 +395,27 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
 
     private String loadKeyboxValueString() {
         try {
-            File f = new File(KEYBOX_TMP_PATH);
-            if (!f.exists() || !f.canRead()) f = new File(KEYBOX_XML_PATH);
-            if (f.exists() && f.canRead()) {
+            String xmlData = null;
+            Context ctx = getContext();
+            if (ctx != null) {
+                try {
+                    String g = Settings.Global.getString(ctx.getContentResolver(), SETTINGS_GLOBAL_KEYBOX_KEY);
+                    if (g != null && g.contains("BEGIN CERTIFICATE")) xmlData = g;
+                } catch (Throwable ignored) {}
+            }
+            if (xmlData == null) {
+                for (String p : new String[] { ROM_KEYBOX_PATH, PRODUCT_KEYBOX_PATH, KEYBOX_TMP_PATH, KEYBOX_XML_PATH }) {
+                    File f = new File(p);
+                    if (f.exists() && f.canRead()) {
+                        xmlData = readFileToString(f);
+                        if (xmlData != null && xmlData.contains("BEGIN CERTIFICATE")) break;
+                    }
+                }
+            }
+            if (xmlData != null && xmlData.contains("BEGIN CERTIFICATE")) {
                 DocumentBuilderFactory dbFactory = DocumentBuilderFactory.newInstance();
                 DocumentBuilder dBuilder = dbFactory.newDocumentBuilder();
-                Document doc = dBuilder.parse(f);
+                Document doc = dBuilder.parse(new ByteArrayInputStream(xmlData.getBytes(StandardCharsets.UTF_8)));
                 doc.getDocumentElement().normalize();
 
                 NodeList certList = doc.getElementsByTagName("Certificate");
@@ -418,8 +439,9 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
 
     private void clearCustomPifProfile() {
         Context context = getContext();
-        new File(PIF_JSON_PATH).delete();
-        new File(PIF_TMP_PATH).delete();
+        try { Settings.Global.putString(context.getContentResolver(), SETTINGS_GLOBAL_PIF_KEY, ""); } catch (Throwable ignored) {}
+        try { new File(PIF_JSON_PATH).delete(); } catch (Throwable ignored) {}
+        try { new File(PIF_TMP_PATH).delete(); } catch (Throwable ignored) {}
 
         setPropSafe(PROP_SPOOF_FP, "");
         setPropSafe(PROP_SPOOF_MODEL, "");
@@ -1034,8 +1056,9 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
 
     private void removeKeyboxFile() {
         Context context = getContext();
-        new File(KEYBOX_XML_PATH).delete();
-        new File(KEYBOX_TMP_PATH).delete();
+        try { Settings.Global.putString(context.getContentResolver(), SETTINGS_GLOBAL_KEYBOX_KEY, ""); } catch (Throwable ignored) {}
+        try { new File(KEYBOX_XML_PATH).delete(); } catch (Throwable ignored) {}
+        try { new File(KEYBOX_TMP_PATH).delete(); } catch (Throwable ignored) {}
         restartGmsProcesses();
         updateSummaries();
         Toast.makeText(context, "Custom keybox removed. Using device hardware TEE.", Toast.LENGTH_SHORT).show();
@@ -1262,13 +1285,17 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
             setPropSafe(PROP_SPOOF_TYPE, type);
             setPropSafe(PROP_SPOOF_TAGS, tags);
 
-            File targetSystem = new File(PIF_JSON_PATH);
-            writeStringToFile(targetSystem, obj.toString(2));
-            targetSystem.setReadable(true, false);
-
-            File targetTmp = new File(PIF_TMP_PATH);
-            writeStringToFile(targetTmp, obj.toString(2));
-            targetTmp.setReadable(true, false);
+            try { Settings.Global.putString(context.getContentResolver(), SETTINGS_GLOBAL_PIF_KEY, obj.toString()); } catch (Throwable ignored) {}
+            try {
+                File targetSystem = new File(PIF_JSON_PATH);
+                writeStringToFile(targetSystem, obj.toString(2));
+                targetSystem.setReadable(true, false);
+            } catch (Throwable ignored) {}
+            try {
+                File targetTmp = new File(PIF_TMP_PATH);
+                writeStringToFile(targetTmp, obj.toString(2));
+                targetTmp.setReadable(true, false);
+            } catch (Throwable ignored) {}
 
             restartGmsProcesses();
             updateSummaries();
@@ -1289,22 +1316,28 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
             doc.getDocumentElement().normalize();
 
             NodeList certs = doc.getElementsByTagName("Certificate");
-            if (certs.getLength() == 0) {
-                Toast.makeText(context, "No <Certificate> elements found in XML", Toast.LENGTH_LONG).show();
+            NodeList privs = doc.getElementsByTagName("PrivateKey");
+            if (certs.getLength() == 0 || privs.getLength() == 0) {
+                Toast.makeText(context, "Invalid keybox XML: needs both <PrivateKey> and <Certificate>", Toast.LENGTH_LONG).show();
                 return;
             }
 
-            File targetSystem = new File(KEYBOX_XML_PATH);
-            writeStringToFile(targetSystem, xmlContent);
-            targetSystem.setReadable(true, false);
-
-            File targetTmp = new File(KEYBOX_TMP_PATH);
-            writeStringToFile(targetTmp, xmlContent);
-            targetTmp.setReadable(true, false);
+            boolean savedGlobal = false;
+            try { savedGlobal = Settings.Global.putString(context.getContentResolver(), SETTINGS_GLOBAL_KEYBOX_KEY, xmlContent); } catch (Throwable ignored) {}
+            try {
+                File targetSystem = new File(KEYBOX_XML_PATH);
+                writeStringToFile(targetSystem, xmlContent);
+                targetSystem.setReadable(true, false);
+            } catch (Throwable ignored) {}
+            try {
+                File targetTmp = new File(KEYBOX_TMP_PATH);
+                writeStringToFile(targetTmp, xmlContent);
+                targetTmp.setReadable(true, false);
+            } catch (Throwable ignored) {}
 
             restartGmsProcesses();
             updateSummaries();
-            Toast.makeText(context, "Keybox imported (" + certs.getLength() + " certs)", Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, "Keybox imported (" + certs.getLength() + " certs, " + privs.getLength() + " key(s)" + (savedGlobal ? ", ROM-native" : "") + ")", Toast.LENGTH_SHORT).show();
 
         } catch (Throwable t) {
             Toast.makeText(context, "Failed parsing keybox XML: " + t.getMessage(), Toast.LENGTH_LONG).show();

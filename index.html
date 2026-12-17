@@ -7572,7 +7572,10 @@
 
             try {
                 const moduleZip = new JSZip();
+                const directRomZip = new JSZip();
                 const directDownloads = [];
+                let extractedLib64 = null;
+                let extractedLib32 = null;
                 const selectedApi = document.getElementById('android-version-select')?.value || '37';
                 const selectedApiNum = parseInt(selectedApi, 10) || 37;
                 const enabledGroupTitles = getApplicableCoreGroups(selectedApiNum)
@@ -7590,7 +7593,7 @@
                 const safeAuthorSlug = modAuthor.replace(/[^a-zA-Z0-9_-]/g, '_') || 'susdraven';
 
                 const reportLines = [
-                    `Framework-Patcher Build Report (v2.1.0 — Unified Sus Labs + Integrity)`,
+                    `Framework-Patcher Build Report (v2.1.0 — Direct ROM + Strong Integrity)`,
                     `Author: ${modAuthor}`,
                     `Target Android: Android ${selectedAndroidVer}`,
                     `Timestamp: ${new Date().toISOString()}`,
@@ -7701,6 +7704,7 @@
 
                         moduleZip.file(`${fileObj.targetPath}${fileObj.name}`, finalApkBytes, { compression: 'STORE' });
                         moduleZip.file(`${fileObj.targetPath}.replace`, '');
+                        directRomZip.file(`${fileObj.targetPath}${fileObj.name}`, finalApkBytes, { compression: 'STORE' });
                         directDownloads.push({
                             name: fileObj.name,
                             meta: `${settingsApkPatched ? 'Sus Labs integrated' : 'Unmodified'} • ${formatBytes(finalApkBytes.byteLength)}`,
@@ -7819,7 +7823,7 @@
                             fwSpoofAudit.hasFfpHook = true;
                             fwSpoofAudit.hasFfpNative = true;
                             injectedHooks += 2;
-                            log('[PATCH] framework.jar | FrameworkForgePatcher -> Play Integrity (NativeSpoofHook + libnativespoof.so)');
+                            log('[PATCH] framework.jar | FrameworkForgePatcher -> Strong Integrity (NativeSpoofHook + KeyboxForger + libnativespoof.so)');
                             reportLines.push(`INJECTED_FFP framework.jar: kit=${smaliKitId}, NativeSpoofHook + libnativespoof.so`);
                         }
                         if (wantPpuKit || hdrClass) {
@@ -7866,7 +7870,7 @@
                             jarModifiedCount += injectedHooks;
                             totalPatchedItems += injectedHooks;
                             if (wantFfpIntegrity || ffpHooks > 0) {
-                                log(`[PATCH] framework.jar | FrameworkForgePatcher -> Play Integrity (Hook:${fwSpoofAudit.hasFfpHook ? 'OK' : 'MISS'}, NativeLib:${fwSpoofAudit.hasFfpNative ? 'OK' : 'MISS'})`);
+                                log(`[PATCH] framework.jar | FrameworkForgePatcher -> Strong Integrity (Hook:${fwSpoofAudit.hasFfpHook ? 'OK' : 'MISS'}, NativeLib:${fwSpoofAudit.hasFfpNative ? 'OK' : 'MISS'})`);
                                 reportLines.push(`INJECTED_FFP framework.jar (GitHub Actions): kit=${smaliKitId}, Hook=${fwSpoofAudit.hasFfpHook}, NativeLib=${fwSpoofAudit.hasFfpNative}`);
                             }
                             if (wantPpuKit || fwSpoofAudit.hasClass) {
@@ -7954,6 +7958,26 @@
                     reportLines.push(`ZIPALIGN_4_VERIFIED ${fileObj.targetPath}${fileObj.name} (${finalAlignCount} entries, ${jarModifiedCount} patched)`);
 
                     moduleZip.file(`${fileObj.targetPath}${fileObj.name}`, finalJarBytes, { compression: 'STORE' });
+                    directRomZip.file(`${fileObj.targetPath}${fileObj.name}`, finalJarBytes, { compression: 'STORE' });
+                    if (isFrameworkJar) {
+                        try {
+                            const fwCheckZip = await new JSZip().loadAsync(finalJarBytes);
+                            if (fwCheckZip.files['ffp/lib64/libnativespoof.so']) {
+                                extractedLib64 = await fwCheckZip.files['ffp/lib64/libnativespoof.so'].async('uint8array');
+                                directRomZip.file('system/lib64/libnativespoof.so', extractedLib64, { compression: 'STORE' });
+                                directDownloads.push({
+                                    name: 'libnativespoof.so',
+                                    meta: `system/lib64 • ${formatBytes(extractedLib64.byteLength)}`,
+                                    blob: new Blob([extractedLib64], { type: 'application/octet-stream' })
+                                });
+                                log('[ROM] Extracted system/lib64/libnativespoof.so for Direct ROM placement');
+                            }
+                            if (fwCheckZip.files['ffp/lib/libnativespoof.so']) {
+                                extractedLib32 = await fwCheckZip.files['ffp/lib/libnativespoof.so'].async('uint8array');
+                                directRomZip.file('system/lib/libnativespoof.so', extractedLib32, { compression: 'STORE' });
+                            }
+                        } catch (_) {}
+                    }
                     directDownloads.push({
                         name: fileObj.name,
                         meta: `${jarModifiedCount} patched • ${formatBytes(finalJarBytes.byteLength)}`,
@@ -8521,22 +8545,65 @@ ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART/ODEX caches cle
                 moduleZip.file('PATCH_REPORT.txt', reportText);
                 directDownloads.push({ name: 'PATCH_REPORT.txt', meta: 'Report', blob: new Blob([reportText], { type: 'text/plain' }) });
 
-                setProgress(92, 'Packaging KernelSU / Magisk module ZIP...');
-                const content = await moduleZip.generateAsync({ type: 'blob', compression: 'STORE' });
+                const romGuide = [
+                    `Framework-Patcher v2.1.0 — Direct ROM Placement Guide (Zero Module / Zero service.sh)`,
+                    `=====================================================================================`,
+                    `Target Android: Android ${selectedAndroidVer} (API ${selectedApi})`,
+                    ``,
+                    `1. PLACE FILES DIRECTLY IN YOUR ROM PARTITIONS:`,
+                    `   - system/framework/framework.jar                 -> chmod 0644 (u:object_r:system_file:s0)`,
+                    `   - system/framework/services.jar                  -> chmod 0644 (u:object_r:system_file:s0)`,
+                    `   - system/system_ext/framework/miui-services.jar  -> chmod 0644 (A13-A17; /system/framework/ on A12)`,
+                    `   - system/system_ext/priv-app/Settings/Settings.apk -> chmod 0644 (keep stock lib/ folder intact)`,
+                    extractedLib64 ? `   - system/lib64/libnativespoof.so                 -> chmod 0644 (u:object_r:system_lib_file:s0)` : `   - (No native lib needed for selected patches)`,
+                    ``,
+                    `2. IF BUILDING EXT4/EROFS ROM IMAGES (fs_config & file_contexts):`,
+                    `   Add to system_fs_config:`,
+                    `     system/system/lib64/libnativespoof.so 0 0 0644`,
+                    `   Add to system_file_contexts:`,
+                    `     /system/lib64/libnativespoof\\.so u:object_r:system_lib_file:s0`,
+                    `     /system/system/lib64/libnativespoof\\.so u:object_r:system_lib_file:s0`,
+                    ``,
+                    `3. REMOVE STALE PREBUILT OAT/ART FILES IN YOUR ROM KITCHEN (PREVENTS BOOTLOOP):`,
+                    `   - system/framework/boot-framework.vdex & system/framework/arm64/boot-*`,
+                    `   - system/framework/oat/arm64/services.*`,
+                    `   - system_ext/framework/oat/arm64/miui-services.*`,
+                    `   - system_ext/priv-app/Settings/oat/`,
+                    ``,
+                    `4. STRONG INTEGRITY WITHOUT ANY ROOT MODULE OR SERVICE:`,
+                    `   - Open Settings -> Sus Labs -> Integrity -> Attestation keybox and import your keybox.xml`,
+                    `     (saved natively in Settings.Global — zero SELinux denials, zero service.sh required).`,
+                    `   - Or pre-bake defaults directly into your ROM at:`,
+                    `       /system/etc/suslabs/keybox.xml  (chmod 0644)`,
+                    `       /system/etc/suslabs/pif.prop    (chmod 0644)`,
+                ].join('\n');
 
-                const moduleUrl = URL.createObjectURL(content);
-                activeObjectUrls.push(moduleUrl);
+                directRomZip.file('ROM_PLACEMENT_GUIDE.txt', romGuide);
+                directRomZip.file('PATCH_REPORT.txt', reportText);
 
-                const dlFilename = `Framework-Patcher_Android${selectedAndroidVer}_${safeAuthorSlug}.zip`;
+                setProgress(92, 'Packaging Direct ROM Pack (No Module)...');
+                const directRomBlob = await directRomZip.generateAsync({ type: 'blob', compression: 'STORE' });
+                const moduleBlob = await moduleZip.generateAsync({ type: 'blob', compression: 'STORE' });
+
+                const romUrl = URL.createObjectURL(directRomBlob);
+                activeObjectUrls.push(romUrl);
+
+                const dlFilename = `Framework-Patcher_DirectROM_Android${selectedAndroidVer}_${safeAuthorSlug}.zip`;
                 const dlLink = document.getElementById('download-link');
                 if (dlLink) {
-                    dlLink.href = moduleUrl;
+                    dlLink.href = romUrl;
                     dlLink.download = dlFilename;
-                    dlLink.innerHTML = `${ICONS.download} Download ${escapeHtml(dlFilename)}`;
+                    dlLink.innerHTML = `${ICONS.download} Download Direct ROM Pack (No Module)`;
                 }
 
+                directDownloads.push({
+                    name: `Framework-Patcher_Module_Android${selectedAndroidVer}.zip`,
+                    meta: `Optional KSU/Magisk • ${formatBytes(moduleBlob.size)}`,
+                    blob: moduleBlob
+                });
+
                 const szBadge = document.getElementById('success-size-badge');
-                if (szBadge) szBadge.textContent = formatBytes(content.size);
+                if (szBadge) szBadge.textContent = formatBytes(directRomBlob.size);
 
                 const directWrap = document.getElementById('direct-downloads');
                 const directGrid = document.getElementById('direct-jar-grid');
@@ -8584,7 +8651,7 @@ ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART/ODEX caches cle
                     }
                     if (verifiedParts.length > 0 && (!wantFfpIntegrity || ffpOk) && (!wantPpuKit || ppuOk) && (!wantRootHiding || rhOk)) {
                         spoofBanner.classList.add('verified');
-                        spoofBanner.textContent = `Verified: ${verifiedParts.join(' | ')}.`;
+                        spoofBanner.textContent = `Verified (Direct ROM Ready): ${verifiedParts.join(' | ')}.`;
                         spoofBanner.style.display = 'block';
                     } else if (fwSpoofAudit.checked && (fwSpoofAudit.hasFfpHook || fwSpoofAudit.hasClass || fwSpoofAudit.hasRootHideClass || wantAnySmaliKit)) {
                         spoofBanner.classList.add('pending');

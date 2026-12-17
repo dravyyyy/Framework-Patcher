@@ -92,6 +92,44 @@ jobs:
           fi
           python3 ffp_bridge.py --ensure-repo
 
+      - name: Cache compiled FFP Integrity DEX (NativeSpoofHook + KeyboxForger + UI)
+        uses: actions/cache@v4
+        with:
+          path: .ffp-dex-cache
+          key: ffp-native-v2.1-dex-${{ hashFiles('vendor/FrameworkForgePatcher/spoof/src/**', 'vendor/FrameworkForgePatcher/spoof/stubs/**') }}
+
+      - name: Compile FFP Native Integrity & UI DEX from Java source
+        run: |
+          set -e
+          mkdir -p .ffp-dex-cache work/ffp_stubs work/ffp_fw_cls work/ffp_ui_cls work/ffp_fw_dex work/ffp_ui_dex
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          ANDROID_JAR=$(ls -v "$SDK_ROOT"/platforms/android-*/android.jar | tail -n 1)
+          BUILD_TOOLS=$(ls -dv "$SDK_ROOT"/build-tools/* | tail -n 1)
+          if [ ! -s .ffp-dex-cache/classes.dex ] || [ ! -s .ffp-dex-cache/spoof_ui.dex ]; then
+            find vendor/FrameworkForgePatcher/spoof/stubs -name "*.java" > work/ffp_stubs.list
+            javac --release 11 -cp "$ANDROID_JAR" -d work/ffp_stubs @work/ffp_stubs.list
+
+            # 1. Compile NativeSpoofHook + KeyboxAttestationForger -> classes.dex
+            find vendor/FrameworkForgePatcher/spoof/src/android/security/spoof -name "*.java" > work/ffp_fw.list
+            javac --release 11 -cp "$ANDROID_JAR:work/ffp_stubs" -d work/ffp_fw_cls @work/ffp_fw.list
+            "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --lib work/ffp_stubs --output work/ffp_fw_dex \
+              $(find work/ffp_fw_cls -name "*.class")
+            cp work/ffp_fw_dex/classes.dex .ffp-dex-cache/classes.dex
+
+            # 2. Compile SpoofSettingsFragment -> spoof_ui.dex
+            find vendor/FrameworkForgePatcher/spoof/src/com/android/settings/spoof -name "*.java" > work/ffp_ui.list
+            javac --release 11 -cp "$ANDROID_JAR:work/ffp_stubs:work/ffp_fw_cls" -d work/ffp_ui_cls @work/ffp_ui.list
+            "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --lib work/ffp_stubs --lib work/ffp_fw_cls --output work/ffp_ui_dex \
+              $(find work/ffp_ui_cls -name "*.class")
+            cp work/ffp_ui_dex/classes.dex .ffp-dex-cache/spoof_ui.dex
+          else
+            echo "Reusing cached FFP Integrity & UI DEX"
+          fi
+          mkdir -p vendor/FrameworkForgePatcher/spoof/bin
+          cp .ffp-dex-cache/classes.dex vendor/FrameworkForgePatcher/spoof/bin/classes.dex
+          cp .ffp-dex-cache/spoof_ui.dex vendor/FrameworkForgePatcher/spoof/bin/spoof_ui.dex
+          ls -lh vendor/FrameworkForgePatcher/spoof/bin/
+
       - name: Resolve execution mode & Android version label
         id: ctx
         env:
@@ -513,8 +551,9 @@ jobs:
             python3 server.py --inject work/framework.jar work/batch_out/rom_files/framework.jar --kit "$EFFECTIVE_FW_KIT" --api "$API_LVL"
             cp work/batch_out/rom_files/framework.jar work/mod/system/framework/framework.jar
             if unzip -l work/batch_out/rom_files/framework.jar 2>/dev/null | grep -q "ffp/lib64/libnativespoof.so"; then
-              mkdir -p work/mod/system/lib64
+              mkdir -p work/mod/system/lib64 work/batch_out/rom_files/system/lib64
               unzip -p work/batch_out/rom_files/framework.jar "ffp/lib64/libnativespoof.so" > work/mod/system/lib64/libnativespoof.so
+              cp work/mod/system/lib64/libnativespoof.so work/batch_out/rom_files/system/lib64/libnativespoof.so
             fi
             if unzip -l work/batch_out/rom_files/framework.jar 2>/dev/null | grep -q "ffp/lib/libnativespoof.so"; then
               mkdir -p work/mod/system/lib

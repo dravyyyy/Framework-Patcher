@@ -3,7 +3,10 @@ package android.security.spoof;
 import android.app.ActivityThread;
 import android.os.Build;
 import android.os.Process;
+import android.app.Application;
+import android.content.ContentResolver;
 import android.os.SystemProperties;
+import android.provider.Settings;
 import android.util.Log;
 
 import org.json.JSONObject;
@@ -78,6 +81,13 @@ public final class NativeSpoofHook {
     private static final String KEYBOX_XML_PATH = "/data/system/keybox.xml";
     private static final String KEYBOX_TMP_PATH = "/data/local/tmp/keybox.xml";
     private static final String TRICKY_KEYBOX_PATH = "/data/adb/tricky_store/keybox.xml";
+    private static final String ROM_KEYBOX_PATH = "/system/etc/suslabs/keybox.xml";
+    private static final String PRODUCT_KEYBOX_PATH = "/product/etc/suslabs/keybox.xml";
+    private static final String ROM_PIF_JSON_PATH = "/system/etc/suslabs/pif.json";
+    private static final String ROM_PIF_PROP_PATH = "/system/etc/suslabs/pif.prop";
+    private static final String PRODUCT_PIF_PROP_PATH = "/product/etc/suslabs/pif.prop";
+    private static final String SETTINGS_GLOBAL_KEYBOX_KEY = "suslabs_keybox_xml";
+    private static final String SETTINGS_GLOBAL_PIF_KEY = "suslabs_pif_json";
 
     // Proven Pixel 6a configuration replicating PlayIntegrityFix INJECT pif.prop exactly
     private static final String DEFAULT_FP = "google/bluejay_beta/bluejay:CANARY/ZP11.261016.008/16754936:user/release-keys";
@@ -383,9 +393,16 @@ public final class NativeSpoofHook {
                 return pifJson.optString("ID", def);
             }
 
-            // 7. Security Patch
-            if (pifJson.has("SECURITY_PATCH") && "ro.build.version.security_patch".equals(key)) {
+            // 7. Security Patch (system + vendor, zero service.sh required)
+            if (pifJson.has("SECURITY_PATCH") && ("ro.build.version.security_patch".equals(key)
+                    || "ro.vendor.build.security_patch".equals(key))) {
                 return pifJson.optString("SECURITY_PATCH", def);
+            }
+            if ("ro.build.tags".equals(key) || "ro.system.build.tags".equals(key) || "ro.vendor.build.tags".equals(key)) {
+                return "release-keys";
+            }
+            if ("ro.build.type".equals(key) || "ro.system.build.type".equals(key) || "ro.vendor.build.type".equals(key)) {
+                return "user";
             }
 
             // 8. First API Level (Enforces target device baseline)
@@ -466,120 +483,103 @@ public final class NativeSpoofHook {
      * - If keybox.xml is provided, returns genuine hardware keybox certificates (custom Strong Integrity).
      * - If keybox.xml is empty: DOES NOT SPOOF KEYBOX! Passes through genuine device physical hardware TEE certs.
      */
+    private static String readGlobalSettingSafe(String key) {
+        try {
+            Application app = ActivityThread.currentApplication();
+            if (app != null) {
+                ContentResolver cr = app.getContentResolver();
+                if (cr != null) {
+                    return Settings.Global.getString(cr, key);
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static String loadKeyboxXmlContent() {
+        // Layer 1: Settings.Global (written natively by Settings.apk, readable by ALL apps with zero SELinux/service.sh)
+        String fromGlobal = readGlobalSettingSafe(SETTINGS_GLOBAL_KEYBOX_KEY);
+        if (fromGlobal != null && fromGlobal.contains("BEGIN CERTIFICATE")) {
+            return fromGlobal;
+        }
+        // Layer 2: Pre-baked ROM files (auto-labeled system_file) or local fallbacks
+        String[] paths = new String[] {
+            ROM_KEYBOX_PATH,
+            PRODUCT_KEYBOX_PATH,
+            KEYBOX_TMP_PATH,
+            KEYBOX_XML_PATH,
+            TRICKY_KEYBOX_PATH
+        };
+        for (String p : paths) {
+            try {
+                File f = new File(p);
+                if (f.exists() && f.canRead()) {
+                    String content = readFileToString(f);
+                    if (content != null && content.contains("BEGIN CERTIFICATE")) {
+                        return content;
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        return null;
+    }
+
     public static Certificate[] interceptCertificateChain(Certificate[] chain) {
         try {
-            if (!isMasterEnabled()) {
+            if (!isMasterEnabled() || chain == null || chain.length == 0) {
                 return chain;
             }
 
-            StackTraceElement[] stack = Thread.currentThread().getStackTrace();
+            boolean hasAttest = KeyboxAttestationForger.hasAttestationExtension(chain);
             boolean isDroidGuard = false;
-            for (StackTraceElement element : stack) {
-                String className = element.getClassName();
-                if (className != null && className.toLowerCase(Locale.US).contains("droidguard")) {
-                    isDroidGuard = true;
-                    break;
+            String pkg = sCurrentPackageName;
+            if (pkg == null || pkg.isEmpty()) {
+                pkg = ActivityThread.currentPackageName();
+            }
+            boolean isIntegrityApp = "com.google.android.gms".equals(pkg)
+                    || "com.android.vending".equals(pkg)
+                    || "io.github.vvb2060.keyattestation".equals(pkg);
+
+            if (!isIntegrityApp) {
+                StackTraceElement[] stack = Thread.currentThread().getStackTrace();
+                for (StackTraceElement element : stack) {
+                    String className = element.getClassName();
+                    if (className != null && className.toLowerCase(Locale.US).contains("droidguard")) {
+                        isDroidGuard = true;
+                        break;
+                    }
                 }
             }
 
-            if (isDroidGuard) {
-                // 1. If custom keybox.xml exists, supply its certificate chain
-                Certificate[] keyboxCerts = getKeyboxCertificates();
-                if (keyboxCerts != null && keyboxCerts.length > 0) {
-                    Log.i(TAG, "DroidGuard key attestation: supplying custom keybox certificate chain ("
-                            + keyboxCerts.length + " certs) for Strong Integrity.");
-                    return keyboxCerts;
+            if (hasAttest || isDroidGuard || isIntegrityApp) {
+                String xmlContent = loadKeyboxXmlContent();
+                if (xmlContent != null && !xmlContent.isEmpty()) {
+                    JSONObject pifJson = loadPifJson();
+                    String rel = (pifJson != null) ? pifJson.optString("RELEASE", "") : "";
+                    String patch = (pifJson != null) ? pifJson.optString("SECURITY_PATCH", "") : "";
+                    Certificate[] forged = KeyboxAttestationForger.forgeChain(chain, xmlContent, rel, patch);
+                    if (forged != null && forged.length > 0) {
+                        return forged;
+                    }
                 }
 
-                // 2. If keybox is empty:
-                // Default false: passes through genuine hardware TEE certs (matches PIF spoofProvider=false).
-                // If persist.sys.spoof.keystore_bypass=true, blocks hardware attestation for software fallback.
-                boolean bypass = SystemProperties.getBoolean("persist.sys.spoof.keystore_bypass", false);
-                if (bypass) {
-                    Log.w(TAG, "DroidGuard key attestation: No custom keybox.xml found. Blocking hardware attestation to force fallback to Device Integrity.");
-                    throw new UnsupportedOperationException();
-                } else {
-                    Log.i(TAG, "DroidGuard key attestation: Keybox is empty. Passing through genuine hardware TEE certs.");
-                    return chain;
+                if (isDroidGuard) {
+                    boolean bypass = SystemProperties.getBoolean("persist.sys.spoof.keystore_bypass", false);
+                    if (bypass) {
+                        Log.w(TAG, "DroidGuard key attestation: No valid keybox. Blocking hardware attestation for software fallback.");
+                        throw new UnsupportedOperationException();
+                    } else {
+                        Log.i(TAG, "DroidGuard key attestation: No valid keybox loaded. Passing through hardware TEE certs.");
+                        return chain;
+                    }
                 }
             }
         } catch (UnsupportedOperationException e) {
             throw e;
-        } catch (Throwable ignored) {}
-        return chain;
-    }
-
-    /**
-     * Parses keybox.xml (from /data/local/tmp/keybox.xml, /data/system/keybox.xml or /data/adb/tricky_store/keybox.xml).
-     */
-    private static Certificate[] getKeyboxCertificates() {
-        try {
-            File f = new File(KEYBOX_TMP_PATH);
-            if (!f.exists() || !f.canRead()) {
-                f = new File(KEYBOX_XML_PATH);
-            }
-            if (!f.exists() || !f.canRead()) {
-                f = new File(TRICKY_KEYBOX_PATH);
-            }
-            if (!f.exists() || !f.canRead()) {
-                sCachedKeyboxCerts = null;
-                sKeyboxLastModified = 0;
-                return null;
-            }
-
-            long lastMod = f.lastModified();
-            if (sCachedKeyboxCerts != null && lastMod == sKeyboxLastModified) {
-                return sCachedKeyboxCerts;
-            }
-
-            DocumentBuilderFactory dbFactory = DocumentBuilderFactory.newInstance();
-            DocumentBuilder dBuilder = dbFactory.newDocumentBuilder();
-            Document doc = dBuilder.parse(f);
-            doc.getDocumentElement().normalize();
-
-            NodeList keyNodes = doc.getElementsByTagName("Key");
-            org.w3c.dom.Element selectedKey = null;
-            for (int i = 0; i < keyNodes.getLength(); i++) {
-                if (keyNodes.item(i) instanceof org.w3c.dom.Element) {
-                    org.w3c.dom.Element el = (org.w3c.dom.Element) keyNodes.item(i);
-                    if ("ecdsa".equalsIgnoreCase(el.getAttribute("algorithm"))) {
-                        selectedKey = el;
-                        break;
-                    }
-                    if (selectedKey == null) selectedKey = el;
-                }
-            }
-            NodeList certList = (selectedKey != null)
-                    ? selectedKey.getElementsByTagName("Certificate")
-                    : doc.getElementsByTagName("Certificate");
-            if (certList.getLength() == 0) {
-                sCachedKeyboxCerts = null;
-                return null;
-            }
-
-            CertificateFactory certFactory = CertificateFactory.getInstance("X.509");
-            List<Certificate> certs = new ArrayList<>();
-
-            for (int i = 0; i < certList.getLength(); i++) {
-                String pem = certList.item(i).getTextContent().trim();
-                if (pem.contains("-----BEGIN CERTIFICATE-----")) {
-                    ByteArrayInputStream bais = new ByteArrayInputStream(pem.getBytes(StandardCharsets.UTF_8));
-                    Certificate cert = certFactory.generateCertificate(bais);
-                    certs.add(cert);
-                }
-            }
-
-            if (!certs.isEmpty()) {
-                sCachedKeyboxCerts = certs.toArray(new Certificate[0]);
-                sKeyboxLastModified = lastMod;
-                Log.i(TAG, "Successfully loaded " + sCachedKeyboxCerts.length + " certs from " + f.getAbsolutePath());
-                return sCachedKeyboxCerts;
-            }
         } catch (Throwable t) {
-            Log.e(TAG, "Failed parsing keybox.xml: " + t.getMessage());
+            Log.e(TAG, "interceptCertificateChain error: " + t.getMessage());
         }
-        sCachedKeyboxCerts = null;
-        return null;
+        return chain;
     }
 
     /**
@@ -855,7 +855,10 @@ public final class NativeSpoofHook {
             if (!id.isEmpty()) { kList.add("ro.build.id"); vList.add(id); }
 
             String patch = json.optString("SECURITY_PATCH", "");
-            if (!patch.isEmpty()) { kList.add("ro.build.version.security_patch"); vList.add(patch); }
+            if (!patch.isEmpty()) {
+                kList.add("ro.build.version.security_patch"); vList.add(patch);
+                kList.add("ro.vendor.build.security_patch"); vList.add(patch);
+            }
 
             String sdk = json.optString("DEVICE_INITIAL_SDK_INT", "");
             if (!sdk.isEmpty()) {
@@ -1068,6 +1071,29 @@ public final class NativeSpoofHook {
                 String tags = SystemProperties.get(PROP_SPOOF_TAGS, "");
                 if (!tags.isEmpty()) obj.put("TAGS", tags);
                 return enrichPifJson(obj);
+            }
+
+            // Layer 1b: Settings.Global (SELinux-clean, zero service.sh)
+            String globalPif = readGlobalSettingSafe(SETTINGS_GLOBAL_PIF_KEY);
+            if (globalPif != null && !globalPif.trim().isEmpty()) {
+                JSONObject parsed = parseJsonOrProp(globalPif);
+                if (parsed != null && parsed.length() > 0) {
+                    return enrichPifJson(parsed);
+                }
+            }
+
+            // Layer 1c: Pre-baked ROM defaults (/system/etc/suslabs/ & /product/etc/suslabs/)
+            for (String romPif : new String[] { ROM_PIF_JSON_PATH, ROM_PIF_PROP_PATH, PRODUCT_PIF_PROP_PATH }) {
+                File fRom = new File(romPif);
+                if (fRom.exists() && fRom.canRead()) {
+                    String content = readFileToString(fRom);
+                    if (content != null && !content.trim().isEmpty()) {
+                        JSONObject parsed = parseJsonOrProp(content);
+                        if (parsed != null && parsed.length() > 0) {
+                            return enrichPifJson(parsed);
+                        }
+                    }
+                }
             }
 
             // Layer 2: /data/local/tmp/pif.json
