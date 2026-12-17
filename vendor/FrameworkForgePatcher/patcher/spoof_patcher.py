@@ -458,30 +458,46 @@ def patch_framework(
     diffs: list[str] = []
     touched_dexes: set[str] = set()
 
-    for dex_name in sorted(tasks_by_dex, key=_dex_index):
+    from concurrent.futures import ThreadPoolExecutor
+    import os as _os
+
+    def _process_one_ffp_dex(dex_name: str):
         items = tasks_by_dex[dex_name]
         names_preview = ", ".join(Path(r).stem for r, _, _ in items)
-        print(f"\n[*] Disassembling {dex_name} ({names_preview})...")
+        print(f"\n[*] Disassembling {dex_name} ({names_preview})...", flush=True)
         smali_dir = fw_work / f"smali_{dex_name.removesuffix('.dex')}"
         disassemble_dex(unpacked / dex_name, smali_dir)
+        local_diffs: list[str] = []
 
         for rel, fn, opt in items:
             fp = smali_dir / "smali" / rel
-            print(f"[*] Patching {dex_name}/{fp.name}...")
+            print(f"[*] Patching {dex_name}/{fp.name}...", flush=True)
             orig = fp.read_text(encoding="utf-8")
             try:
                 patched = fn(orig)
             except Exception as exc:
                 if opt:
-                    print(f"[SKIP] {fp.name} not applicable on this Android version: {exc}")
+                    print(f"[SKIP] {fp.name} not applicable on this Android version: {exc}", flush=True)
                     continue
                 raise
             fp.write_text(patched, encoding="utf-8")
-            diffs.append(make_diff(rel, orig, patched))
+            local_diffs.append(make_diff(rel, orig, patched))
 
         assemble_smali(smali_dir, unpacked / dex_name)
-        touched_dexes.add(dex_name)
-        print(f"[+] Patched {dex_name}: {sha256_file(unpacked / dex_name)}")
+        print(f"[+] Patched {dex_name}: {sha256_file(unpacked / dex_name)}", flush=True)
+        return dex_name, local_diffs
+
+    ordered_dexes = sorted(tasks_by_dex, key=_dex_index)
+    max_w = max(1, min(4, int(_os.environ.get("DEX_MAX_WORKERS", str(_os.cpu_count() or 4)))))
+    if max_w > 1 and len(ordered_dexes) > 1:
+        with ThreadPoolExecutor(max_workers=min(max_w, len(ordered_dexes))) as pool:
+            results = list(pool.map(_process_one_ffp_dex, ordered_dexes))
+    else:
+        results = [_process_one_ffp_dex(d) for d in ordered_dexes]
+
+    for d_name, l_diffs in results:
+        touched_dexes.add(d_name)
+        diffs.extend(l_diffs)
 
     if enable_pif:
         payload_dex = spoof_dir / "bin/classes.dex"

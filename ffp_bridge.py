@@ -310,7 +310,7 @@ def _run_ffp_feature(
         shutil.copytree(
             repo_dir,
             run_repo,
-            ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"),
+            ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "screenshots", "doc"),
         )
         rom_dir = tmp_dir / "rom"
         out_dir = tmp_dir / "out"

@@ -43,7 +43,7 @@ MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "250")) * 1024 * 1024
 APKEDITOR_XMX = os.environ.get("APKEDITOR_XMX", os.environ.get("SMALI_XMX", "1536m")).strip() or "1536m"
 # APKEditor is memory-hungry on framework DEX files; two concurrent workers
 # keep parallelism without multiplying JVM heaps beyond common CI limits.
-DEX_MAX_WORKERS = max(1, min(2, int(os.environ.get("DEX_MAX_WORKERS", str(os.cpu_count() or 2)))))
+DEX_MAX_WORKERS = max(1, min(4, int(os.environ.get("DEX_MAX_WORKERS", str(os.cpu_count() or 4)))))
 _TOOLS_LOCK = threading.Lock()
 
 INST_DESC = "Landroid/app/Instrumentation;"
@@ -2365,6 +2365,7 @@ def apkeditor_decode_dex(dex_bytes: bytes, dex_name: str, workspace: Path) -> Pa
 
     run_cmd([
         "java", "-Xms128m", f"-Xmx{APKEDITOR_XMX}", "-XX:+UseParallelGC",
+        "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1",
         "-jar", str(APKEDITOR_JAR), "d",
         "-i", str(input_archive), "-o", str(project_dir),
         "-no-cache", "-load-dex", "1", "-dex-lib", "internal",
@@ -2420,6 +2421,7 @@ def apkeditor_build_dex(project_dir: Path, built_archive: Path, dex_name: str, d
     log_path = built_archive.with_suffix(built_archive.suffix + ".log")
     cmd = [
         "java", "-Xms128m", f"-Xmx{APKEDITOR_XMX}", "-XX:+UseParallelGC",
+        "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1",
         "-jar", str(APKEDITOR_JAR), "b",
         "-i", str(project_dir), "-o", str(built_archive),
         "-no-cache", "-dex-lib", "internal",
@@ -2681,10 +2683,18 @@ def inject_framework_jar(
         # Decode all target DEX files before rebuilding any of them. APKEditor
         # can retain sizeable native/heap state in a JVM after a large build;
         # front-loading decode avoids starting another decode after a rebuild.
-        decoded_fw_smali = {
-            name: apkeditor_decode_dex(entry_map[name], name, tmp_dir)
-            for name in sorted(dexes_to_patch, key=dex_sort_key)
-        }
+        sorted_fw_decode = sorted(dexes_to_patch, key=dex_sort_key)
+        if DEX_MAX_WORKERS > 1 and len(sorted_fw_decode) > 1:
+            with ThreadPoolExecutor(max_workers=min(DEX_MAX_WORKERS, len(sorted_fw_decode))) as _dpool:
+                decoded_fw_smali = dict(zip(
+                    sorted_fw_decode,
+                    _dpool.map(lambda n: apkeditor_decode_dex(entry_map[n], n, tmp_dir), sorted_fw_decode),
+                ))
+        else:
+            decoded_fw_smali = {
+                name: apkeditor_decode_dex(entry_map[name], name, tmp_dir)
+                for name in sorted_fw_decode
+            }
 
         def _patch_one_fw_dex(dex_name: str):
             dex_ver = dex_meta[dex_name][0]
@@ -3464,10 +3474,18 @@ def patch_system_jar_suslabs(jar_bytes: bytes, mode: str, requested_api: int) ->
         hooked_details: list[str] = []
         flags_updated_inplace = False
 
-        decoded_sys_smali = {
-            name: apkeditor_decode_dex(entry_map[name], name, tmp_dir)
-            for name in sorted(dexes_to_patch, key=dex_sort_key)
-        }
+        sorted_sys_decode = sorted(dexes_to_patch, key=dex_sort_key)
+        if DEX_MAX_WORKERS > 1 and len(sorted_sys_decode) > 1:
+            with ThreadPoolExecutor(max_workers=min(DEX_MAX_WORKERS, len(sorted_sys_decode))) as _spool:
+                decoded_sys_smali = dict(zip(
+                    sorted_sys_decode,
+                    _spool.map(lambda n: apkeditor_decode_dex(entry_map[n], n, tmp_dir), sorted_sys_decode),
+                ))
+        else:
+            decoded_sys_smali = {
+                name: apkeditor_decode_dex(entry_map[name], name, tmp_dir)
+                for name in sorted_sys_decode
+            }
 
         def _patch_one_sys_dex(dname: str):
             dex_ver = dex_meta[dname][0]
