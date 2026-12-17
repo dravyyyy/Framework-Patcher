@@ -7462,7 +7462,7 @@
                 let artifact = null;
                 let runUrl = actionsUrl;
                 let discoveredRunId = 0;
-                for (let poll = 0; poll < 75; poll++) {
+                for (let poll = 0; poll < 120; poll++) {
                     const waitMs = poll === 0 ? 3500 : (poll < 6 ? 4500 : 6000);
                     await new Promise(r => setTimeout(r, waitMs));
                     const elapsed = Math.max(1, Math.round((Date.now() - startMs) / 1000));
@@ -7590,7 +7590,7 @@
                 const safeAuthorSlug = modAuthor.replace(/[^a-zA-Z0-9_-]/g, '_') || 'susdraven';
 
                 const reportLines = [
-                    `Framework-Patcher Build Report (v2.0.0 — Integrity by FrameworksForge)`,
+                    `Framework-Patcher Build Report (v2.1.0 — Unified Sus Labs + Integrity)`,
                     `Author: ${modAuthor}`,
                     `Target Android: Android ${selectedAndroidVer}`,
                     `Timestamp: ${new Date().toISOString()}`,
@@ -7815,6 +7815,13 @@
 
                         fwSpoofAudit.checked = true;
                         let injectedHooks = 0;
+                        if (wantFfpIntegrity) {
+                            fwSpoofAudit.hasFfpHook = true;
+                            fwSpoofAudit.hasFfpNative = true;
+                            injectedHooks += 2;
+                            log('[PATCH] framework.jar | FrameworkForgePatcher -> Play Integrity (NativeSpoofHook + libnativespoof.so)');
+                            reportLines.push(`INJECTED_FFP framework.jar: kit=${smaliKitId}, NativeSpoofHook + libnativespoof.so`);
+                        }
                         if (wantPpuKit || hdrClass) {
                             fwSpoofAudit.hasClass = true;
                             fwSpoofAudit.className = hdrClass || 'Lcom/internal/PixelPropsUtils;';
@@ -7852,11 +7859,16 @@
                             finalAlignCount = postAlign.count;
                             setProgress(basePct + slicePct * 0.99, 'Verifying injected Smali hooks...');
                             await auditInjectedFramework(finalJarBytes, fwSpoofAudit);
+                            const ffpHooks = (fwSpoofAudit.hasFfpHook ? 1 : 0) + (fwSpoofAudit.hasFfpNative ? 1 : 0);
                             const ppuHooks = (fwSpoofAudit.hasClass ? 1 : 0) + fwSpoofAudit.instHookCount + (fwSpoofAudit.hasFeatHook ? 1 : 0);
                             const rhHooks  = (fwSpoofAudit.hasRootHideClass ? 1 : 0) + fwSpoofAudit.rhPropHooks + fwSpoofAudit.rhSettingsHooks + fwSpoofAudit.rhPkgHooks + fwSpoofAudit.rhInstHooks + fwSpoofAudit.rhDebugHooks;
-                            const injectedHooks = ppuHooks + rhHooks;
+                            const injectedHooks = ffpHooks + ppuHooks + rhHooks;
                             jarModifiedCount += injectedHooks;
                             totalPatchedItems += injectedHooks;
+                            if (wantFfpIntegrity || ffpHooks > 0) {
+                                log(`[PATCH] framework.jar | FrameworkForgePatcher -> Play Integrity (Hook:${fwSpoofAudit.hasFfpHook ? 'OK' : 'MISS'}, NativeLib:${fwSpoofAudit.hasFfpNative ? 'OK' : 'MISS'})`);
+                                reportLines.push(`INJECTED_FFP framework.jar (GitHub Actions): kit=${smaliKitId}, Hook=${fwSpoofAudit.hasFfpHook}, NativeLib=${fwSpoofAudit.hasFfpNative}`);
+                            }
                             if (wantPpuKit || fwSpoofAudit.hasClass) {
                                 log(`[PATCH] framework.jar | PixelPropsUtils -> Pixel Props + 120FPS (Inst ${fwSpoofAudit.instHookCount}/2, Feat ${fwSpoofAudit.hasFeatHook ? 'OK' : 'MISS'})`);
                                 reportLines.push(`INJECTED_SMALI framework.jar (GitHub Actions): kit=${smaliKitId}, class=${fwSpoofAudit.className} (${fwSpoofAudit.ppuDex}), Instrumentation=${fwSpoofAudit.instHookCount}/2, hasSystemFeature=${fwSpoofAudit.hasFeatHook}`);
@@ -8271,6 +8283,13 @@ LOG="$MODDIR/bootloop_guard.log"
     rm -f "$FLAG"
     sync
   fi
+  # Ensure custom keybox.xml & pif.prop remain readable by GMS / Settings under enforcing SELinux
+  for _sf in /data/system/keybox.xml /data/local/tmp/keybox.xml /data/system/pif.prop /data/system/pif.json; do
+    if [ -f "$_sf" ]; then
+      chmod 644 "$_sf" 2>/dev/null || true
+      chcon u:object_r:system_file:s0 "$_sf" 2>/dev/null || true
+    fi
+  done
 ${rootHidePropSnippet}${keepAliveSnippet}) >/dev/null 2>&1 &
 `;
 
@@ -8305,15 +8324,15 @@ persist.sys.smartpower.fz.enable=false
                 moduleZip.file('module.prop',
 `id=dsv_corepatch_module
 name=${modName}
-version=v2.0.0
-versionCode=200
+version=v2.1.0
+versionCode=210
 author=${modAuthor}${wantFfpIntegrity ? ' (Integrity: FrameworksForge)' : ''}
 description=4-Byte ZipAligned CorePatch, DSV, Secure Flag${wantFfpIntegrity ? ', FrameworkForgePatcher Integrity' : ''}${wantRootHiding ? ', Smali Root Hiding' : ''} & HyperOS CN Notification Fix (Android ${selectedAndroidVer}, Bootloop Guard)
 `);
 
                 moduleZip.file('customize.sh',
 `ui_print "*************************************************"
-ui_print "   Framework-Patcher v2.0.0 + FrameworkForgePatcher by ${modAuthor}"
+ui_print "   Framework-Patcher v2.1.0 (Sus Labs + Integrity) by ${modAuthor}"
 ui_print "   Target Android: Android ${selectedAndroidVer} (ZipAligned 4)"
 ui_print "   Total Patched Targets: ${totalPatchedItems}"
 ui_print "   Bootloop Auto-Disable Guard: ENABLED"
@@ -8563,13 +8582,13 @@ ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART/ODEX caches cle
                     if (susLabsServerHooks > 0) {
                         verifiedParts.push(`Sus Labs live server hooks (${susLabsServerHooks})`);
                     }
-                    if (verifiedParts.length > 0 && (!wantPpuKit || ppuOk) && (!wantRootHiding || rhOk)) {
+                    if (verifiedParts.length > 0 && (!wantFfpIntegrity || ffpOk) && (!wantPpuKit || ppuOk) && (!wantRootHiding || rhOk)) {
                         spoofBanner.classList.add('verified');
                         spoofBanner.textContent = `Verified: ${verifiedParts.join(' | ')}.`;
                         spoofBanner.style.display = 'block';
-                    } else if (fwSpoofAudit.checked && (fwSpoofAudit.hasClass || fwSpoofAudit.hasRootHideClass || wantAnySmaliKit)) {
+                    } else if (fwSpoofAudit.checked && (fwSpoofAudit.hasFfpHook || fwSpoofAudit.hasClass || fwSpoofAudit.hasRootHideClass || wantAnySmaliKit)) {
                         spoofBanner.classList.add('pending');
-                        spoofBanner.textContent = `Partial framework.jar injection — PPU:${ppuOk ? 'OK' : (wantPpuKit ? 'MISSING' : 'OFF')}, RootHide:${rhOk ? 'OK' : (wantRootHiding ? 'MISSING' : 'OFF')}.`;
+                        spoofBanner.textContent = `Partial framework.jar injection — FFP:${ffpOk ? 'OK' : (wantFfpIntegrity ? 'MISSING' : 'OFF')}, PPU:${ppuOk ? 'OK' : (wantPpuKit ? 'MISSING' : 'OFF')}, RootHide:${rhOk ? 'OK' : (wantRootHiding ? 'MISSING' : 'OFF')}.`;
                         spoofBanner.style.display = 'block';
                     } else if (wantAnySmaliKit && !frameworkJarProcessed) {
                         spoofBanner.classList.add('pending');

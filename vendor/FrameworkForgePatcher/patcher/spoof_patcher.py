@@ -478,10 +478,17 @@ def patch_framework(
         payload_dex = spoof_dir / "bin/classes.dex"
         if not payload_dex.is_file():
             raise RuntimeError(f"NativeSpoofHook classes.dex not found at {payload_dex}")
+        import os
         next_idx = max((_dex_index(d.name) for d in dex_files), default=1) + 1
         payload_name = f"classes{next_idx}.dex"
-        shutil.copyfile(payload_dex, unpacked / payload_name)
-        print(f"[+] Injected {payload_name}: {sha256_file(unpacked / payload_name)}")
+        api_lvl = int(os.environ.get("FFP_API_LEVEL", "37"))
+        if api_lvl >= 37:
+            p_stage = fw_work / "payload_stage"
+            disassemble_dex(payload_dex, p_stage)
+            assemble_smali(p_stage, unpacked / payload_name)
+        else:
+            shutil.copyfile(payload_dex, unpacked / payload_name)
+        print(f"[+] Injected {payload_name} (API {api_lvl}): {sha256_file(unpacked / payload_name)}")
 
     print("\n[*] Verifying untouched framework DEX splits...")
     for u in sorted((n for n in stock_hashes if n not in touched_dexes), key=_dex_index):

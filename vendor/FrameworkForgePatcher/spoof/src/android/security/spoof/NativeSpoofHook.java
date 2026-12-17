@@ -537,7 +537,21 @@ public final class NativeSpoofHook {
             Document doc = dBuilder.parse(f);
             doc.getDocumentElement().normalize();
 
-            NodeList certList = doc.getElementsByTagName("Certificate");
+            NodeList keyNodes = doc.getElementsByTagName("Key");
+            org.w3c.dom.Element selectedKey = null;
+            for (int i = 0; i < keyNodes.getLength(); i++) {
+                if (keyNodes.item(i) instanceof org.w3c.dom.Element) {
+                    org.w3c.dom.Element el = (org.w3c.dom.Element) keyNodes.item(i);
+                    if ("ecdsa".equalsIgnoreCase(el.getAttribute("algorithm"))) {
+                        selectedKey = el;
+                        break;
+                    }
+                    if (selectedKey == null) selectedKey = el;
+                }
+            }
+            NodeList certList = (selectedKey != null)
+                    ? selectedKey.getElementsByTagName("Certificate")
+                    : doc.getElementsByTagName("Certificate");
             if (certList.getLength() == 0) {
                 sCachedKeyboxCerts = null;
                 return null;
