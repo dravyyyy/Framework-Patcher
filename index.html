@@ -3181,7 +3181,10 @@
                         </span>
                         <span class="badge" id="success-size-badge"></span>
                     </div>
-                    <a id="download-link" class="btn btn-full">Download ZIP</a>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:0.55rem;width:100%;">
+                        <a id="download-link" class="btn btn-full">Download Module ZIP</a>
+                        <a id="download-rom-link" class="btn btn-secondary btn-full">Download Direct ROM Pack</a>
+                    </div>
                     <div class="spoof-status-banner" id="spoof-status-banner"></div>
                     <div class="direct-downloads" id="direct-downloads" style="display:none;">
                         <span class="direct-downloads-label">Individual Patched Files (ROM-Ready)</span>
@@ -7964,6 +7967,7 @@
                             const fwCheckZip = await new JSZip().loadAsync(finalJarBytes);
                             if (fwCheckZip.files['ffp/lib64/libnativespoof.so']) {
                                 extractedLib64 = await fwCheckZip.files['ffp/lib64/libnativespoof.so'].async('uint8array');
+                                moduleZip.file('system/lib64/libnativespoof.so', extractedLib64, { compression: 'STORE' });
                                 directRomZip.file('system/lib64/libnativespoof.so', extractedLib64, { compression: 'STORE' });
                                 directDownloads.push({
                                     name: 'libnativespoof.so',
@@ -7974,6 +7978,7 @@
                             }
                             if (fwCheckZip.files['ffp/lib/libnativespoof.so']) {
                                 extractedLib32 = await fwCheckZip.files['ffp/lib/libnativespoof.so'].async('uint8array');
+                                moduleZip.file('system/lib/libnativespoof.so', extractedLib32, { compression: 'STORE' });
                                 directRomZip.file('system/lib/libnativespoof.so', extractedLib32, { compression: 'STORE' });
                             }
                         } catch (_) {}
@@ -8581,29 +8586,35 @@ ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART/ODEX caches cle
                 directRomZip.file('ROM_PLACEMENT_GUIDE.txt', romGuide);
                 directRomZip.file('PATCH_REPORT.txt', reportText);
 
-                setProgress(92, 'Packaging Direct ROM Pack (No Module)...');
-                const directRomBlob = await directRomZip.generateAsync({ type: 'blob', compression: 'STORE' });
-                const moduleBlob = await moduleZip.generateAsync({ type: 'blob', compression: 'STORE' });
+                setProgress(92, 'Packaging Flashable Module + Direct ROM Pack...');
+                const [moduleBlob, directRomBlob] = await Promise.all([
+                    moduleZip.generateAsync({ type: 'blob', compression: 'STORE' }),
+                    directRomZip.generateAsync({ type: 'blob', compression: 'STORE' })
+                ]);
 
+                const moduleUrl = URL.createObjectURL(moduleBlob);
                 const romUrl = URL.createObjectURL(directRomBlob);
-                activeObjectUrls.push(romUrl);
+                activeObjectUrls.push(moduleUrl, romUrl);
 
-                const dlFilename = `Framework-Patcher_DirectROM_Android${selectedAndroidVer}_${safeAuthorSlug}.zip`;
+                const modFilename = `Framework-Patcher_Module_Android${selectedAndroidVer}_${safeAuthorSlug}.zip`;
+                const romFilename = `Framework-Patcher_DirectROM_Android${selectedAndroidVer}_${safeAuthorSlug}.zip`;
+
                 const dlLink = document.getElementById('download-link');
                 if (dlLink) {
-                    dlLink.href = romUrl;
-                    dlLink.download = dlFilename;
-                    dlLink.innerHTML = `${ICONS.download} Download Direct ROM Pack (No Module)`;
+                    dlLink.href = moduleUrl;
+                    dlLink.download = modFilename;
+                    dlLink.innerHTML = `${ICONS.download} Flashable Module (KSU/Magisk)`;
                 }
 
-                directDownloads.push({
-                    name: `Framework-Patcher_Module_Android${selectedAndroidVer}.zip`,
-                    meta: `Optional KSU/Magisk • ${formatBytes(moduleBlob.size)}`,
-                    blob: moduleBlob
-                });
+                const romLink = document.getElementById('download-rom-link');
+                if (romLink) {
+                    romLink.href = romUrl;
+                    romLink.download = romFilename;
+                    romLink.innerHTML = `${ICONS.download} Direct ROM Pack (No Module)`;
+                }
 
                 const szBadge = document.getElementById('success-size-badge');
-                if (szBadge) szBadge.textContent = formatBytes(directRomBlob.size);
+                if (szBadge) szBadge.textContent = `${formatBytes(moduleBlob.size)} / ${formatBytes(directRomBlob.size)}`;
 
                 const directWrap = document.getElementById('direct-downloads');
                 const directGrid = document.getElementById('direct-jar-grid');

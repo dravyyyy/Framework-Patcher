@@ -610,18 +610,25 @@ jobs:
           fi
 
           if [ -n "$(ls -A work/batch_out/rom_files 2>/dev/null)" ]; then
+            # 1. Clean Direct ROM Pack (partition tree only — no module scripts or .replace markers)
+            mkdir -p work/direct_rom
+            cp -a work/mod/system work/direct_rom/system
+            find work/direct_rom/system -name ".replace" -delete 2>/dev/null || true
+            (cd work/direct_rom && zip -r0 ../../work/batch_out/SusLabs_DirectROM_API${API_LVL}_susdraven.zip .)
+
+            # 2. Flashable KernelSU / Magisk / APatch Module ZIP
             cat > work/mod/module.prop <<EOF
           id=dsv_corepatch_module
           name=Sus Labs Integrated (Settings + Framework)
-          version=v2.0.0
-          versionCode=200
+          version=v2.1.0
+          versionCode=210
           author=susdraven (Integrity: FrameworksForge)
-          description=Sus Labs + FrameworksForge/FrameworkForgePatcher (Play Integrity, Root Hiding, Spoof, FLAG_SECURE, CorePatch & CN Fix, API ${API_LVL}).
+          description=Sus Labs + FrameworksForge/FrameworkForgePatcher (Strong Integrity, Root Hiding, Spoof, FLAG_SECURE, CorePatch & CN Fix, API ${API_LVL}).
           EOF
             cp suslabs-settings/module-template/customize.sh work/mod/customize.sh
             cp suslabs-settings/module-template/post-fs-data.sh work/mod/post-fs-data.sh
             cp suslabs-settings/module-template/service.sh work/mod/service.sh
-            (cd work/mod && zip -r0 ../../work/batch_out/SusLabs_Integrated_API${API_LVL}_susdraven.zip .)
+            (cd work/mod && zip -r0 ../../work/batch_out/SusLabs_Module_API${API_LVL}_susdraven.zip .)
           fi
 
           ls -lh work/batch_out/ work/batch_out/rom_files/ work/batch_out/manual_mt_manager/
@@ -641,12 +648,16 @@ jobs:
         run: |
           set -e
           TAG="run-${{ github.run_id }}"
-          ZIP_FILE=$(ls work/batch_out/SusLabs_Integrated_*.zip 2>/dev/null | head -n 1 || true)
-          if [ -z "$ZIP_FILE" ]; then
-            ZIP_FILE="work/batch_out/SusLabs_Patched_Android${{ steps.ctx.outputs.android_ver }}_run${{ github.run_id }}.zip"
-            (cd work/batch_out && zip -r0 "../../$ZIP_FILE" .)
+          RELEASE_ZIPS=()
+          for Z in work/batch_out/SusLabs_Module_*.zip work/batch_out/SusLabs_DirectROM_*.zip; do
+            [ -f "$Z" ] && RELEASE_ZIPS+=("$Z")
+          done
+          if [ "${#RELEASE_ZIPS[@]}" -eq 0 ]; then
+            FALLBACK_ZIP="work/batch_out/SusLabs_Patched_Android${{ steps.ctx.outputs.android_ver }}_run${{ github.run_id }}.zip"
+            (cd work/batch_out && zip -r0 "../../$FALLBACK_ZIP" .)
+            RELEASE_ZIPS+=("$FALLBACK_ZIP")
           fi
-          gh release create "$TAG" "$ZIP_FILE" \
+          gh release create "$TAG" "${RELEASE_ZIPS[@]}" \
             --title "Sus Labs Build #${{ github.run_number }} (Android ${{ steps.ctx.outputs.android_ver }})" \
-            --notes "Automated Sus Labs patched ROM module from workflow run ${{ github.run_id }}." \
-            --prerelease || gh release upload "$TAG" "$ZIP_FILE" --clobber
+            --notes "Contains both the Flashable KSU/Magisk Module ZIP and the clean Direct ROM Pack (no module/service required) from run ${{ github.run_id }}." \
+            --prerelease || gh release upload "$TAG" "${RELEASE_ZIPS[@]}" --clobber
