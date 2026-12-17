@@ -34,7 +34,7 @@ def patch_activity_thread(content: str) -> str:
     reg = m.group(2)
     hook = (
         f"\n\n    # --- Native Spoof Hook ---\n"
-        f"    invoke-static {{{reg}}}, Landroid/security/spoof/NativeSpoofHook;->init(Ljava/lang/Object;)V\n"
+        f"    invoke-static/range {{{reg} .. {reg}}}, Landroid/security/spoof/NativeSpoofHook;->init(Ljava/lang/Object;)V\n"
         f"    # -------------------------"
     )
     return content[: m.end()] + hook + content[m.end() :]
@@ -47,7 +47,7 @@ def patch_application_package_manager(content: str) -> str:
     if "NativeSpoofHook;->hasSystemFeature" in content:
         return content
     hook = '''    # --- Native Spoof SystemFeature Hook ---
-    invoke-static {p1, p2}, Landroid/security/spoof/NativeSpoofHook;->hasSystemFeature(Ljava/lang/String;I)Ljava/lang/Boolean;
+    invoke-static/range {p1 .. p2}, Landroid/security/spoof/NativeSpoofHook;->hasSystemFeature(Ljava/lang/String;I)Ljava/lang/Boolean;
     move-result-object v0
     if-eqz v0, :cond_stock_has_feature
     invoke-virtual {v0}, Ljava/lang/Boolean;->booleanValue()Z
@@ -120,7 +120,7 @@ def patch_system_properties(content: str) -> str:
             ".method public static get(Ljava/lang/String;)Ljava/lang/String;",
             "SystemProperties.get(String)",
             '''    # --- Native Spoof SystemProperties Hook ---
-    invoke-static {p0}, Landroid/security/spoof/NativeSpoofHook;->onGetProperty(Ljava/lang/String;)Ljava/lang/String;
+    invoke-static/range {p0 .. p0}, Landroid/security/spoof/NativeSpoofHook;->onGetProperty(Ljava/lang/String;)Ljava/lang/String;
     move-result-object v0
     if-eqz v0, :cond_stock_get
     return-object v0
@@ -131,7 +131,7 @@ def patch_system_properties(content: str) -> str:
             ".method public static get(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
             "SystemProperties.get(String, String)",
             '''    # --- Native Spoof SystemProperties Hook ---
-    invoke-static {p0, p1}, Landroid/security/spoof/NativeSpoofHook;->onGetProperty(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    invoke-static/range {p0 .. p1}, Landroid/security/spoof/NativeSpoofHook;->onGetProperty(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
     move-result-object v0
     if-eqz v0, :cond_stock_get_def
     return-object v0
@@ -142,7 +142,7 @@ def patch_system_properties(content: str) -> str:
             ".method public static getInt(Ljava/lang/String;I)I",
             "SystemProperties.getInt(String, int)",
             '''    # --- Native Spoof SystemProperties Hook ---
-    invoke-static {p0, p1}, Landroid/security/spoof/NativeSpoofHook;->onGetIntProperty(Ljava/lang/String;I)Ljava/lang/Integer;
+    invoke-static/range {p0 .. p1}, Landroid/security/spoof/NativeSpoofHook;->onGetIntProperty(Ljava/lang/String;I)Ljava/lang/Integer;
     move-result-object v0
     if-eqz v0, :cond_stock_get_int
     invoke-virtual {v0}, Ljava/lang/Integer;->intValue()I
@@ -155,7 +155,7 @@ def patch_system_properties(content: str) -> str:
             ".method public static getBoolean(Ljava/lang/String;Z)Z",
             "SystemProperties.getBoolean(String, boolean)",
             '''    # --- Native Spoof SystemProperties Hook ---
-    invoke-static {p0, p1}, Landroid/security/spoof/NativeSpoofHook;->onGetBooleanProperty(Ljava/lang/String;Z)Ljava/lang/Boolean;
+    invoke-static/range {p0 .. p1}, Landroid/security/spoof/NativeSpoofHook;->onGetBooleanProperty(Ljava/lang/String;Z)Ljava/lang/Boolean;
     move-result-object v0
     if-eqz v0, :cond_stock_get_bool
     invoke-virtual {v0}, Ljava/lang/Boolean;->booleanValue()Z
@@ -291,7 +291,7 @@ def patch_disable_secure_param(
         "    invoke-static {v0, v1}, Landroid/os/SystemProperties;->getBoolean(Ljava/lang/String;Z)Z\n\n"
         "    move-result v0\n\n"
         f"    if-eqz v0, :cond_{label_tag}\n\n"
-        f"    const/4 {param_reg}, {override_val}\n\n"
+        f"    const {param_reg}, {override_val}\n\n"
         f"    :cond_{label_tag}\n"
         "    # -------------------------------------------------\n"
     )

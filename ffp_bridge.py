@@ -381,7 +381,7 @@ def _run_ffp_feature(
         )
 
         if patched_bytes is None:
-            tail = combined_log[-1800:] if combined_log else "(no output)"
+            tail = combined_log[-4500:] if combined_log else "(no output)"
             raise RuntimeError(
                 f"FrameworkForgePatcher ({feature_name}) did not produce a modified {target_filename} "
                 f"(exit={proc.returncode}).\n"

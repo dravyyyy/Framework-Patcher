@@ -5,6 +5,7 @@ import android.view.ViewGroup;
 
 public class RecyclerView extends ViewGroup {
     public RecyclerView(Context context) { super(context); }
+    public RecyclerView(Context context, android.util.AttributeSet attrs) { super(context, attrs); }
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {}
 }
