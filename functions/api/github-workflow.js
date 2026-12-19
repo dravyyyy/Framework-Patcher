@@ -9,9 +9,9 @@ const RELEASE_TAG = 'smali-staging-v1';
 const STALE_ASSET_MS = 45 * 60 * 1000; // 45 minutes
 
 const BASE_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  // No Access-Control-Allow-Origin: the Studio UI is served from the same Pages origin,
+  // so cross-origin pages must not be able to drive this token-backed endpoint.
+  'Vary': 'Origin',
   'Cache-Control': 'no-store, no-cache, must-revalidate'
 };
 
@@ -242,6 +242,14 @@ export async function onRequest(context) {
 
   const url = new URL(request.url);
   const query = url.searchParams;
+
+  // Reject cross-site state-changing requests (CSRF / drive-by abuse of the GitHub token).
+  if (method === 'POST') {
+    const origin = request.headers.get('Origin');
+    if (origin && origin !== url.origin) {
+      return jsonResponse(403, { ok: false, error: 'Cross-origin requests are not allowed.' });
+    }
+  }
 
   try {
     if (method === 'GET') {
@@ -489,6 +497,9 @@ export async function onRequest(context) {
         const rawAsset = String(query.get('asset') || 'in_framework.jar').replace(/[^a-zA-Z0-9._-]/g, '');
         const idx = Number(query.get('idx') || 0);
         const total = Number(query.get('total') || 1);
+        if (!Number.isInteger(idx) || idx < 0 || idx > 9999 || !Number.isInteger(total) || total < 1 || total > 10000) {
+          return jsonResponse(400, { ok: false, error: 'Invalid idx/total.' });
+        }
         const isRetry = String(query.get('retry') || '') === '1';
         const passedRelId = Number(query.get('release_id') || 0);
         const partName = `${rawAsset}.part${String(idx).padStart(4, '0')}`;
@@ -567,7 +578,7 @@ export async function onRequest(context) {
       const kit = validKits.has(String(body.kit || '').trim()) ? String(body.kit).trim() : 'gphotos_120fps';
       const apiLevel = String(body.api_level || '37').replace(/[^0-9]/g, '') || '37';
 
-      if (!frameworkUrl || (!useStaged && !/^https?:\/\//i.test(frameworkUrl))) {
+      if (!frameworkUrl || (!useStaged && !/^https:\/\//i.test(frameworkUrl))) {
         return jsonResponse(400, { ok: false, error: 'A valid https:// direct download URL or staged asset is required.' });
       }
 

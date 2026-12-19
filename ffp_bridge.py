@@ -36,6 +36,9 @@ DEFAULT_FFP_DIR = Path(
 ).resolve()
 
 
+FFP_TIMEOUT = int(os.environ.get("FFP_TIMEOUT", "900"))
+
+
 def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -105,7 +108,12 @@ def ensure_ffp_repo(ffp_dir: Path | None = None) -> Path:
         )
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():
-        shutil.rmtree(target)
+        # Never delete a directory we did not create: only reuse an empty one.
+        if not target.is_dir() or any(target.iterdir()):
+            raise RuntimeError(
+                f"{target} exists but does not contain patcher.py. Refusing to delete it; "
+                f"point FFP_DIR/--ffp-dir at an empty or valid FrameworkForgePatcher directory."
+            )
     print(f"[ffp] Cloning FrameworksForge/FrameworkForgePatcher -> {target}", flush=True)
     proc = subprocess.run(
         [git_bin, "clone", "--depth", "1", DEFAULT_FFP_REPO, str(target)],
@@ -126,6 +134,7 @@ def _introspect_patcher_cli(ffp_dir: Path) -> dict:
         cwd=str(ffp_dir),
         capture_output=True,
         text=True,
+        timeout=60,
     )
     help_txt = (help_proc.stdout or "") + "\n" + (help_proc.stderr or "")
     src_txt = (ffp_dir / "patcher.py").read_text(encoding="utf-8", errors="ignore")
@@ -272,7 +281,7 @@ def _embed_native_libs_in_jar(jar_bytes: bytes, lib64: bytes | None, lib32: byte
     entries: list[tuple[str, bytes]] = []
     staged: list[str] = []
     skip_names = {"ffp/lib64/libnativespoof.so", "ffp/lib/libnativespoof.so"}
-    with zipfile.ZipFile(Path(tempfile.mktemp(suffix=".jar")) if False else _bytes_io(jar_bytes), "r") as zin:
+    with zipfile.ZipFile(_bytes_io(jar_bytes), "r") as zin:
         for info in zin.infolist():
             if info.is_dir() or info.filename in skip_names:
                 continue
@@ -297,6 +306,7 @@ def _run_ffp_feature(
     input_bytes: bytes,
     ffp_dir: Path | None = None,
     api_level: int = 37,
+    extra_env: dict[str, str] | None = None,
 ) -> tuple[bytes, dict]:
     """Run FrameworksForge/FrameworkForgePatcher for a single feature ('pif' or 'spoof-ui')."""
     repo_dir = ensure_ffp_repo(ffp_dir)
@@ -332,7 +342,7 @@ def _run_ffp_feature(
         if cli["features_flag"]:
             cmd.extend([cli["features_flag"], feature_name])
         elif cli["mode_flag"]:
-            cmd.extend([cli["mode_flag"], "spoof"])
+            cmd.extend([cli["mode_flag"], feature_name])
 
         if cli["rom_dir_flag"]:
             cmd.extend([cli["rom_dir_flag"], str(rom_dir)])
@@ -354,9 +364,11 @@ def _run_ffp_feature(
         # import this project's BinaryAxml implementation for Settings.apk.
         env = _build_ffp_subprocess_env(rom_dir, out_dir)
         env["FFP_API_LEVEL"] = str(api_level)
+        if extra_env:
+            env.update(extra_env)
 
         print(f"[ffp] Executing: {' '.join(cmd)}", flush=True)
-        proc = subprocess.run(cmd, cwd=str(run_repo), env=env, capture_output=True, text=True)
+        proc = subprocess.run(cmd, cwd=str(run_repo), env=env, capture_output=True, text=True, timeout=FFP_TIMEOUT)
         combined_log = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
 
         # Fallback: if --features + --export-module failed due to flag syntax mismatch, retry simpler invocation
@@ -365,14 +377,14 @@ def _run_ffp_feature(
             if cli["features_flag"]:
                 retry_cmd.extend([cli["features_flag"], feature_name])
             elif cli["mode_flag"]:
-                retry_cmd.extend([cli["mode_flag"], "spoof"])
+                retry_cmd.extend([cli["mode_flag"], feature_name])
             if cli["rom_dir_flag"]:
                 retry_cmd.extend([cli["rom_dir_flag"], str(rom_dir)])
             if cli["export_module_flag"] and not re.search(r"--export-module[ =](?:[A-Z][A-Z0-9_]+|<[^>]+>)(?=\s{2,}|\]|\n|$)", cli["help"]):
                 retry_cmd.append(cli["export_module_flag"])
             if retry_cmd != cmd:
                 print(f"[ffp] Primary invocation exited {proc.returncode}; retrying: {' '.join(retry_cmd)}", flush=True)
-                proc = subprocess.run(retry_cmd, cwd=str(run_repo), env=env, capture_output=True, text=True)
+                proc = subprocess.run(retry_cmd, cwd=str(run_repo), env=env, capture_output=True, text=True, timeout=FFP_TIMEOUT)
                 combined_log += "\n--- RETRY ---\n" + ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
 
         search_roots = [out_dir, rom_dir, run_repo]
@@ -420,18 +432,20 @@ def patch_settings_with_ffp(
     apk_bytes: bytes,
     api_level: int = 37,
     ffp_dir: Path | None = None,
-    embed_in_suslabs: bool = True,
+    embed_in_suslabs: bool | None = None,
 ) -> tuple[bytes, dict]:
-    """Apply FrameworkForgePatcher Integrity UI DEX (embedded under Sus Labs -> Integrity by default)."""
-    prev = os.environ.get("FFP_EMBED_IN_SUSLABS")
-    os.environ["FFP_EMBED_IN_SUSLABS"] = "1" if embed_in_suslabs else "0"
-    try:
-        return _run_ffp_feature("spoof-ui", "Settings.apk", apk_bytes, ffp_dir=ffp_dir, api_level=api_level)
-    finally:
-        if prev is None:
-            os.environ.pop("FFP_EMBED_IN_SUSLABS", None)
-        else:
-            os.environ["FFP_EMBED_IN_SUSLABS"] = prev
+    """Apply FrameworkForgePatcher Integrity UI DEX.
+
+    embed_in_suslabs=None inherits FFP_EMBED_IN_SUSLABS from the caller's environment
+    (default "1"). An explicit bool is passed to the child process only; the parent
+    os.environ is never mutated, so concurrent server requests cannot interfere.
+    """
+    extra_env = None
+    if embed_in_suslabs is not None:
+        extra_env = {"FFP_EMBED_IN_SUSLABS": "1" if embed_in_suslabs else "0"}
+    return _run_ffp_feature(
+        "spoof-ui", "Settings.apk", apk_bytes, ffp_dir=ffp_dir, api_level=api_level, extra_env=extra_env
+    )
 
 
 def main() -> None:

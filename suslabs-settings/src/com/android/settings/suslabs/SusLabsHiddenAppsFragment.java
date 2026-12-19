@@ -34,7 +34,7 @@ public class SusLabsHiddenAppsFragment extends BaseSusLabsFragment {
                 "Clear custom hidden app list",
                 "Unhide all custom-selected apps (built-in root apps stay hidden)",
                 () -> runAsync(() -> {
-                    Context c = getContext();
+                    Context c = appCtx;
                     boolean ok = c != null && SusLabsStore.clearCustomHiddenApps(c);
                     postToast(ok ? "Custom hidden app list cleared" : "Clear failed");
                     refreshStates();
@@ -62,7 +62,7 @@ public class SusLabsHiddenAppsFragment extends BaseSusLabsFragment {
                     final String pkgName = entry[1];
                     boolean isHid = hidden.contains(pkgName);
                     CheckBoxPreference sw = addSwitch(uiCtx, catApps, appName, pkgName, isHid, (checked) -> runAsync(() -> {
-                        Context bgCtx = getContext();
+                        Context bgCtx = appCtx;
                         if (bgCtx == null) return;
                         boolean ok = SusLabsStore.setCustomHiddenApp(bgCtx, pkgName, checked);
                         postToast(ok

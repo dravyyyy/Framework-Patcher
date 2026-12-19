@@ -233,13 +233,15 @@ public final class SusLabsStore {
             ActivityManager am = (ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
             if (am != null) {
                 Method m = ActivityManager.class.getMethod("forceStopPackage", String.class);
+                boolean anyOk = false;
                 for (String pkg : pkgs) {
                     try {
                         m.invoke(am, pkg);
+                        anyOk = true;
                     } catch (Throwable ignored) {
                     }
                 }
-                return true;
+                return anyOk;
             }
         } catch (Throwable ignored) {
         }

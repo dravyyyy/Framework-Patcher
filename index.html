@@ -7252,7 +7252,7 @@
             if (wrap) wrap.style.display = 'none';
         }
 
-        const STAGE_CHUNK_BYTES = 6291456; // 6 MiB chunk size for faster staged transfers
+        const STAGE_CHUNK_BYTES = 3670016; // 3.5 MiB: must stay below the 4 MiB limit in functions/api/github-workflow.js
 
         function postSingleChunkOnce(assetName, idx, total, chunkBytes, releaseId, isRetry) {
             return new Promise((resolve, reject) => {
@@ -7927,7 +7927,11 @@
                                 throw new Error(`Backend returned non-aligned ${fileObj.name} at offset ${postAlign.offset}`);
                             }
                             finalAlignCount = postAlign.count;
-                            const hooksCnt = parseInt(resp.headers.get('X-SusLabs-Hooks') || '1', 10) || 1;
+                            const hooksParsed = parseInt(resp.headers.get('X-SusLabs-Hooks') || '', 10);
+                            const hooksCnt = Number.isNaN(hooksParsed) ? 1 : hooksParsed;
+                            if (hooksCnt <= 0) {
+                                throw new Error(`Sus Labs ${fileObj.name}: backend applied 0 hooks (ROM does not match the patch profile).`);
+                            }
                             const flDex = resp.headers.get('X-SusLabs-Dex') || '';
                             susLabsServerHooks += hooksCnt;
                             jarModifiedCount += hooksCnt;

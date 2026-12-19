@@ -6,7 +6,7 @@ LOG="$MODDIR/bootloop_guard.log"
 
 (
   ELAPSED=0
-  TIMEOUT=240
+  TIMEOUT=600
   LAST_ZYGOTE=""
   ZYGOTE_RESTARTS=0
 
@@ -71,6 +71,10 @@ LOG="$MODDIR/bootloop_guard.log"
     ELAPSED=$((ELAPSED + 3))
   done
 
+  # Boot finished: clear the guard flag immediately so a reboot inside the
+  # post-boot watch window below is not mistaken for a failed boot.
+  rm -f "$FLAG"
+  sync
   BOOT_ZYGOTE=$(get_main_zygote)
   sleep 20
   if [ -n "$BOOT_ZYGOTE" ] && [ ! -d "/proc/$BOOT_ZYGOTE" ]; then

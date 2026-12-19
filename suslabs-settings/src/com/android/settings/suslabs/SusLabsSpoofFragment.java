@@ -35,7 +35,7 @@ public class SusLabsSpoofFragment extends BaseSusLabsFragment {
                 "Restart Photos & supported games",
                 "Force-stop target apps so new spoofed Build props take effect",
                 () -> runAsync(() -> {
-                    Context c = getContext();
+                    Context c = appCtx;
                     if (c == null) return;
                     SusLabsStore.forceStopPackage(c, SusLabsStore.PKG_PHOTOS);
                     SusLabsStore.forceStopPackages(c, SusLabsStore.GAME_PACKAGES);

@@ -285,7 +285,7 @@ jobs:
               if "github.com/" in u and "/blob/" in u:
                   u = u.replace("github.com/", "raw.githubusercontent.com/").replace("/blob/", "/")
               print(f"Downloading from URL: {u}")
-              subprocess.check_call(["curl", "-fL", "--retry", "3", u, "-o", str(out_path)])
+              subprocess.check_call(["curl", "-fL", "--proto", "=https", "--proto-redir", "=https", "--max-filesize", "2147483648", "--max-time", "900", "--retry", "3", u, "-o", str(out_path)])
 
           b = out_path.read_bytes()
           if len(b) < 100 or b[:4] != bytes([0x50, 0x4B, 0x03, 0x04]):
@@ -343,14 +343,15 @@ jobs:
               cp work/Settings_aligned.apk work/out/Settings.apk
             else
               echo "No v1 cert in input Settings.apk -> signing with fallback key"
+              KS_PASS="$(openssl rand -hex 16)"
               keytool -genkeypair \
                 -keystore "$RUNNER_TEMP/suslabs_settings.jks" \
                 -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 10000 \
-                -storepass suslabs123 -keypass suslabs123 -alias suslabs \
+                -storepass "$KS_PASS" -keypass "$KS_PASS" -alias suslabs \
                 -dname "CN=Sus Labs, OU=ROM, O=susdraven, C=IN"
               "$BUILD_TOOLS/apksigner" sign \
                 --ks "$RUNNER_TEMP/suslabs_settings.jks" \
-                --ks-pass pass:suslabs123 --key-pass pass:suslabs123 --ks-key-alias suslabs \
+                --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" --ks-key-alias suslabs \
                 --out work/out/Settings.apk work/Settings_aligned.apk
               "$BUILD_TOOLS/apksigner" verify work/out/Settings.apk
             fi
@@ -523,7 +524,7 @@ jobs:
           esac
 
           if [ -n "$FW_URL" ]; then
-            curl -fL --retry 3 "$(normalize_url "$FW_URL")" -o work/framework.jar
+            curl -fL --proto "=https" --proto-redir "=https" --max-filesize 2147483648 --max-time 900 --retry 3 "$(normalize_url "$FW_URL")" -o work/framework.jar
             python3 server.py --inject work/framework.jar work/batch_out/rom_files/framework.jar --kit "$EFFECTIVE_FW_KIT" --api "$API_LVL"
             cp work/batch_out/rom_files/framework.jar work/mod/system/framework/framework.jar
             if unzip -l work/batch_out/rom_files/framework.jar 2>/dev/null | grep -q "ffp/lib64/libnativespoof.so"; then
@@ -538,13 +539,13 @@ jobs:
           fi
 
           if [ -n "$SVC_URL" ]; then
-            curl -fL --retry 3 "$(normalize_url "$SVC_URL")" -o work/services.jar
+            curl -fL --proto "=https" --proto-redir "=https" --max-filesize 2147483648 --max-time 900 --retry 3 "$(normalize_url "$SVC_URL")" -o work/services.jar
             python3 server.py --patch-services work/services.jar work/batch_out/rom_files/services.jar --api "$API_LVL"
             cp work/batch_out/rom_files/services.jar work/mod/system/framework/services.jar
           fi
 
           if [ -n "$MIUI_URL" ]; then
-            curl -fL --retry 3 "$(normalize_url "$MIUI_URL")" -o work/miui-services.jar
+            curl -fL --proto "=https" --proto-redir "=https" --max-filesize 2147483648 --max-time 900 --retry 3 "$(normalize_url "$MIUI_URL")" -o work/miui-services.jar
             python3 server.py --patch-miui-services work/miui-services.jar work/batch_out/rom_files/miui-services.jar --api "$API_LVL"
             if [ "$API_LVL" -ge 33 ] 2>/dev/null; then
               mkdir -p work/mod/system/system_ext/framework
@@ -555,7 +556,7 @@ jobs:
           fi
 
           if [ -n "$SETTINGS_URL" ]; then
-            curl -fL --retry 3 "$(normalize_url "$SETTINGS_URL")" -o work/Settings.apk
+            curl -fL --proto "=https" --proto-redir "=https" --max-filesize 2147483648 --max-time 900 --retry 3 "$(normalize_url "$SETTINGS_URL")" -o work/Settings.apk
             BATCH_SETTINGS_IN="work/Settings.apk"
             if [[ "$EFFECTIVE_FW_KIT" == ffp_pif* ]]; then
               FFP_EMBED_IN_SUSLABS=1 python3 ffp_bridge.py --patch-settings "$BATCH_SETTINGS_IN" work/Settings_ffp.apk --api "$API_LVL"
@@ -568,14 +569,15 @@ jobs:
               cp work/Settings_aligned.apk work/batch_out/rom_files/Settings.apk
             else
               echo "No v1 cert in input Settings.apk -> signing with fallback key"
+              KS_PASS="$(openssl rand -hex 16)"
               keytool -genkeypair \
                 -keystore "$RUNNER_TEMP/suslabs_settings.jks" \
                 -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 10000 \
-                -storepass suslabs123 -keypass suslabs123 -alias suslabs \
+                -storepass "$KS_PASS" -keypass "$KS_PASS" -alias suslabs \
                 -dname "CN=Sus Labs, OU=ROM, O=susdraven, C=IN"
               "$BUILD_TOOLS/apksigner" sign \
                 --ks "$RUNNER_TEMP/suslabs_settings.jks" \
-                --ks-pass pass:suslabs123 --key-pass pass:suslabs123 --ks-key-alias suslabs \
+                --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" --ks-key-alias suslabs \
                 --out work/batch_out/rom_files/Settings.apk work/Settings_aligned.apk
               "$BUILD_TOOLS/apksigner" verify work/batch_out/rom_files/Settings.apk
             fi

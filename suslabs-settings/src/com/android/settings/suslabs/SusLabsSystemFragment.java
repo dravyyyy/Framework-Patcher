@@ -41,7 +41,7 @@ public class SusLabsSystemFragment extends BaseSusLabsFragment {
                 "Apply CN keep-alive whitelist",
                 "Whitelist GMS/FCM in MILLET, Greezer & AppOps",
                 () -> runAsync(() -> {
-                    Context c = getContext();
+                    Context c = appCtx;
                     boolean ok = c != null && SusLabsStore.applyCnKeepAlive(c);
                     postToast(ok ? "CN keep-alive applied" : "Updated MILLET whitelist");
                 }));

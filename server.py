@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import secrets
 import struct
 import subprocess
 import sys
@@ -37,7 +38,7 @@ APKEDITOR_WORK_DIR = Path(
     os.environ.get("APKEDITOR_WORK_DIR", str(Path(tempfile.gettempdir()) / "corepatch-apkeditor-work"))
 ).resolve()
 
-HOST = os.environ.get("HOST", "0.0.0.0")
+HOST = os.environ.get("HOST", "127.0.0.1")  # set HOST=0.0.0.0 explicitly to expose on the LAN
 PORT = int(os.environ.get("PORT", "8080"))
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "250")) * 1024 * 1024
 APKEDITOR_XMX = os.environ.get("APKEDITOR_XMX", os.environ.get("SMALI_XMX", "1536m")).strip() or "1536m"
@@ -45,6 +46,23 @@ APKEDITOR_XMX = os.environ.get("APKEDITOR_XMX", os.environ.get("SMALI_XMX", "153
 # keep parallelism without multiplying JVM heaps beyond common CI limits.
 DEX_MAX_WORKERS = max(1, min(4, int(os.environ.get("DEX_MAX_WORKERS", str(os.cpu_count() or 4)))))
 _TOOLS_LOCK = threading.Lock()
+_KEYSTORE_LOCK = threading.Lock()
+# Avoid a repository-wide default password for generated local signing keystores.
+# The generated password is process-local; set SUSLABS_KS_PASS to reuse a keystore across restarts.
+KS_PASS = os.environ.get("SUSLABS_KS_PASS") or secrets.token_urlsafe(32)
+MAX_CONCURRENT_JOBS = max(1, int(os.environ.get("MAX_CONCURRENT_JOBS", "2")))
+_JOB_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_JOBS)
+EXTRA_ALLOWED_ORIGINS = {o.strip().rstrip("/") for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()}
+APKEDITOR_DECODE_TIMEOUT = max(60, int(os.environ.get("APKEDITOR_DECODE_TIMEOUT", "600")))
+
+
+def _origin_allowed(origin: str) -> bool:
+    if not origin:
+        return False
+    o = origin.rstrip("/")
+    if o in EXTRA_ALLOWED_ORIGINS:
+        return True
+    return re.fullmatch(r"https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?", o) is not None
 
 INST_DESC = "Landroid/app/Instrumentation;"
 APM_DESC = "Landroid/app/ApplicationPackageManager;"
@@ -2273,8 +2291,11 @@ def ensure_tools() -> tuple[bool, str]:
     return True, "ok"
 
 
-def run_cmd(cmd: list[str]) -> str:
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+def run_cmd(cmd: list[str], timeout: int | None = None) -> str:
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"Command timed out after {timeout}s ({' '.join(cmd[:6])})") from exc
     combined = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
     if proc.returncode != 0:
         raise RuntimeError(f"Command failed ({' '.join(cmd[:6])}): {combined[:1200]}")
@@ -2290,9 +2311,9 @@ def dex_version_for_api(api_level: int, source_version: str | int | None = None)
 
     if api_level >= 37:
         return max(existing, 41)
-    if api_level >= 35:
-        target = 41
-    elif api_level >= 30:
+    # DEX 041 (container format) is only for Android 17 / API 37. Android 16 treats it as
+    # experimental and Android 15 predates it, so API 35/36 stay on DEX 040.
+    if api_level >= 30:
         target = 40
     elif api_level >= 28:
         target = 39
@@ -2370,7 +2391,7 @@ def apkeditor_decode_dex(dex_bytes: bytes, dex_name: str, workspace: Path) -> Pa
         "-i", str(input_archive), "-o", str(project_dir),
         "-no-cache", "-load-dex", "1", "-dex-lib", "internal",
         "-comment-level", "off",
-    ])
+    ], timeout=APKEDITOR_DECODE_TIMEOUT)
 
     smali_dir = project_dir / "smali" / Path(dex_name).stem
     if not smali_dir.is_dir() or not any(smali_dir.rglob("*.smali")):
@@ -3585,6 +3606,12 @@ def patch_system_jar_suslabs(jar_bytes: bytes, mode: str, requested_api: int) ->
                 final_entries.append((extra_dex, entry_map[extra_dex]))
                 seen.add(extra_dex)
 
+        if sum(counts.values()) == 0:
+            raise RuntimeError(
+                f"No {mode}.jar hooks matched for API {requested_api} (profile {profile_name}). "
+                f"The ROM's classes/methods differ from the patch profile; refusing to emit an unpatched jar."
+            )
+
         aligned_bytes = build_zipaligned_jar(final_entries)
         ok_align, aligned_cnt = verify_zipalign_4(aligned_bytes)
         if not ok_align:
@@ -4296,7 +4323,10 @@ class CorePatchHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def send_cors_headers(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = self.headers.get("Origin", "")
+        if _origin_allowed(origin):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Kit, X-Api-Level")
@@ -4308,6 +4338,10 @@ class CorePatchHandler(BaseHTTPRequestHandler):
     def send_json(self, code: int, payload: dict):
         body = json.dumps(payload).encode("utf-8")
         self.send_response(code)
+        if code >= 400:
+            # Request body may be unread; drop the keep-alive connection so it is not parsed as a new request.
+            self.close_connection = True
+            self.send_header("Connection", "close")
         self.send_cors_headers()
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
@@ -4372,6 +4406,25 @@ class CorePatchHandler(BaseHTTPRequestHandler):
         self.send_json(404, {"ok": False, "error": "Not found"})
 
     def do_POST(self):
+        if not _JOB_SLOTS.acquire(blocking=False):
+            self.send_json(503, {"ok": False, "error": f"Server busy (max {MAX_CONCURRENT_JOBS} concurrent jobs). Retry shortly."})
+            return
+        try:
+            self._handle_post()
+        finally:
+            _JOB_SLOTS.release()
+
+    def _handle_post(self):
+        # CORS alone does not prevent cross-site requests from reaching a local
+        # patching service. Reject browser-originated cross-site requests before
+        # reading potentially large APK/JAR bodies. Requests from CLI clients
+        # (which normally omit Origin and Fetch Metadata) remain supported.
+        origin = self.headers.get("Origin", "").strip()
+        fetch_site = self.headers.get("Sec-Fetch-Site", "").strip().lower()
+        if (origin and not _origin_allowed(origin)) or fetch_site == "cross-site":
+            self.send_json(403, {"ok": False, "error": "Cross-origin requests are not allowed."})
+            return
+
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path in ("/api/patch-services", "/api/patch-miui-services"):
             mode = "services" if parsed.path == "/api/patch-services" else "miui-services"
@@ -4505,14 +4558,15 @@ class CorePatchHandler(BaseHTTPRequestHandler):
                         work_apk = aligned_apk
                     if not meta.get("preserve_signature") and apksigner_bin and keytool_bin:
                         ks_path = TOOLS_DIR / "suslabs_settings.jks"
-                        if not ks_path.exists():
+                        with _KEYSTORE_LOCK:
+                          if not ks_path.exists():
                             TOOLS_DIR.mkdir(parents=True, exist_ok=True)
                             run_cmd([keytool_bin, "-genkeypair", "-keystore", str(ks_path), "-storetype", "PKCS12",
                                      "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
-                                     "-storepass", "suslabs123", "-keypass", "suslabs123", "-alias", "suslabs",
+                                     "-storepass", KS_PASS, "-keypass", KS_PASS, "-alias", "suslabs",
                                      "-dname", "CN=Sus Labs, OU=ROM, O=susdraven, C=IN"])
-                        run_cmd([apksigner_bin, "sign", "--ks", str(ks_path), "--ks-pass", "pass:suslabs123",
-                                 "--key-pass", "pass:suslabs123", "--ks-key-alias", "suslabs",
+                        run_cmd([apksigner_bin, "sign", "--ks", str(ks_path), "--ks-pass", f"pass:{KS_PASS}",
+                                 "--key-pass", f"pass:{KS_PASS}", "--ks-key-alias", "suslabs",
                                  "--out", str(final_apk), str(work_apk)])
                         work_apk = final_apk
 

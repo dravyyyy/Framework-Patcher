@@ -24,6 +24,8 @@ import java.util.concurrent.Executors;
 public abstract class BaseSusLabsFragment extends MiuiSettingsPreferenceFragment {
 
     protected ExecutorService executor;
+    /** Application context captured at creation so queued writes still work after the fragment detaches. */
+    protected Context appCtx;
     protected boolean suppressListeners = false;
 
     @Override
@@ -45,6 +47,10 @@ public abstract class BaseSusLabsFragment extends MiuiSettingsPreferenceFragment
         }
         PreferenceManager pm = getPreferenceManager();
         Context ctx = (pm != null && pm.getContext() != null) ? pm.getContext() : getContext();
+        if (ctx != null) {
+            Context app = ctx.getApplicationContext();
+            appCtx = (app != null) ? app : ctx;
+        }
         if (pm != null && ctx != null) {
             PreferenceScreen screen = pm.createPreferenceScreen(ctx);
             buildScreen(ctx, screen);
@@ -69,7 +75,8 @@ public abstract class BaseSusLabsFragment extends MiuiSettingsPreferenceFragment
     public void onDestroy() {
         super.onDestroy();
         if (executor != null) {
-            executor.shutdownNow();
+            // shutdown(), not shutdownNow(): let already-queued setting writes finish.
+            executor.shutdown();
             executor = null;
         }
     }
@@ -140,7 +147,7 @@ public abstract class BaseSusLabsFragment extends MiuiSettingsPreferenceFragment
                                                      boolean defaultVal, final boolean forceStopTarget) {
         boolean initialVal = SusLabsStore.getFlag(ctx, key, defaultVal);
         return addSwitch(ctx, cat, title, summary, initialVal, (checked) -> runAsync(() -> {
-            Context c = getContext();
+            Context c = appCtx;
             if (c == null) return;
             boolean ok = SusLabsStore.setFlag(c, key, checked);
             if (ok && forceStopTarget) {
