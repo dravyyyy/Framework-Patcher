@@ -1,9 +1,0 @@
-package com.android.settingslib.miuisettings.preference;
-
-import android.content.Context;
-import android.util.AttributeSet;
-
-public class PreferenceCategory extends androidx.preference.PreferenceCategory {
-    public PreferenceCategory(Context context) { super(context); }
-    public PreferenceCategory(Context context, AttributeSet attrs) { super(context, attrs); }
-}
