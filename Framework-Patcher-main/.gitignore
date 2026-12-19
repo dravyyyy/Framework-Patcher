@@ -1,0 +1,14 @@
+
+__pycache__/
+*.py[cod]
+*.class
+.ffp_work/
+.apkeditor-work/
+
+# Local build state & secrets
+work/
+.suslabs-cache/
+.ffp-dex-cache/
+tools/*.jks
+*.jks
+tools/suslabs_classes.dex
