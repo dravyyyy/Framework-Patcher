@@ -46,10 +46,6 @@ APKEDITOR_XMX = os.environ.get("APKEDITOR_XMX", os.environ.get("SMALI_XMX", "153
 # keep parallelism without multiplying JVM heaps beyond common CI limits.
 DEX_MAX_WORKERS = max(1, min(4, int(os.environ.get("DEX_MAX_WORKERS", str(os.cpu_count() or 4)))))
 _TOOLS_LOCK = threading.Lock()
-_KEYSTORE_LOCK = threading.Lock()
-# Avoid a repository-wide default password for generated local signing keystores.
-# The generated password is process-local; set SUSLABS_KS_PASS to reuse a keystore across restarts.
-KS_PASS = os.environ.get("SUSLABS_KS_PASS") or secrets.token_urlsafe(32)
 MAX_CONCURRENT_JOBS = max(1, int(os.environ.get("MAX_CONCURRENT_JOBS", "2")))
 _JOB_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_JOBS)
 EXTRA_ALLOWED_ORIGINS = {o.strip().rstrip("/") for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()}
@@ -4544,31 +4540,15 @@ class CorePatchHandler(BaseHTTPRequestHandler):
 
                     meta = patch_settings_apk_suslabs(in_apk, dex_use, unsigned_apk)
 
-                    # Zipalign & sign if Android build-tools or apksigner/zipalign are installed
+                    # Zipalign Settings.apk (preserve original platform signature, no keystore/password)
                     sdk_root = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or ""
                     bt_dirs = sorted((Path(sdk_root) / "build-tools").glob("*")) if sdk_root else []
                     zipalign_bin = shutil.which("zipalign") or (str(bt_dirs[-1] / "zipalign") if bt_dirs and (bt_dirs[-1] / "zipalign").exists() else None)
-                    apksigner_bin = shutil.which("apksigner") or (str(bt_dirs[-1] / "apksigner") if bt_dirs and (bt_dirs[-1] / "apksigner").exists() else None)
-                    keytool_bin = shutil.which("keytool")
-
                     work_apk = unsigned_apk
                     if zipalign_bin:
                         aligned_apk = td_p / "Settings_aligned.apk"
                         run_cmd([zipalign_bin, "-p", "-f", "4", str(work_apk), str(aligned_apk)])
                         work_apk = aligned_apk
-                    if not meta.get("preserve_signature") and apksigner_bin and keytool_bin:
-                        ks_path = TOOLS_DIR / "suslabs_settings.jks"
-                        with _KEYSTORE_LOCK:
-                          if not ks_path.exists():
-                            TOOLS_DIR.mkdir(parents=True, exist_ok=True)
-                            run_cmd([keytool_bin, "-genkeypair", "-keystore", str(ks_path), "-storetype", "PKCS12",
-                                     "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
-                                     "-storepass", KS_PASS, "-keypass", KS_PASS, "-alias", "suslabs",
-                                     "-dname", "CN=Sus Labs, OU=ROM, O=susdraven, C=IN"])
-                        run_cmd([apksigner_bin, "sign", "--ks", str(ks_path), "--ks-pass", f"pass:{KS_PASS}",
-                                 "--key-pass", f"pass:{KS_PASS}", "--ks-key-alias", "suslabs",
-                                 "--out", str(final_apk), str(work_apk)])
-                        work_apk = final_apk
 
                     out_bytes = work_apk.read_bytes()
                     print(f"[suslabs] Settings.apk patched -> {meta}", flush=True)

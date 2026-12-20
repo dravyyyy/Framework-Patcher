@@ -338,23 +338,7 @@ jobs:
 
             python3 server.py --patch-settings "$SETTINGS_IN" work/Settings_unsigned.apk --dex .suslabs-cache/suslabs_classes.dex | tee work/settings_meta.log
             "$BUILD_TOOLS/zipalign" -p -f 4 work/Settings_unsigned.apk work/Settings_aligned.apk
-            if grep -q '"preserve_signature": true' work/settings_meta.log; then
-              echo "Preserving original Xiaomi/AOSP platform v1 signature (bootloop-safe under CorePatch/DSV)"
-              cp work/Settings_aligned.apk work/out/Settings.apk
-            else
-              echo "No v1 cert in input Settings.apk -> signing with fallback key"
-              KS_PASS="$(openssl rand -hex 16)"
-              keytool -genkeypair \
-                -keystore "$RUNNER_TEMP/suslabs_settings.jks" \
-                -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 10000 \
-                -storepass "$KS_PASS" -keypass "$KS_PASS" -alias suslabs \
-                -dname "CN=Sus Labs, OU=ROM, O=susdraven, C=IN"
-              "$BUILD_TOOLS/apksigner" sign \
-                --ks "$RUNNER_TEMP/suslabs_settings.jks" \
-                --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" --ks-key-alias suslabs \
-                --out work/out/Settings.apk work/Settings_aligned.apk
-              "$BUILD_TOOLS/apksigner" verify work/out/Settings.apk
-            fi
+            cp work/Settings_aligned.apk work/out/Settings.apk
             echo "out_file=work/out/Settings.apk" >> "$GITHUB_OUTPUT"
           elif [ "$KIT" = "suslabs_services" ]; then
             python3 server.py --patch-services work/input_archive.bin work/out/services.jar --api "$API_LEVEL"
@@ -564,23 +548,7 @@ jobs:
             fi
             python3 server.py --patch-settings "$BATCH_SETTINGS_IN" work/Settings_unsigned.apk --dex .suslabs-cache/suslabs_classes.dex | tee work/batch_settings_meta.log
             "$BUILD_TOOLS/zipalign" -p -f 4 work/Settings_unsigned.apk work/Settings_aligned.apk
-            if grep -q '"preserve_signature": true' work/batch_settings_meta.log; then
-              echo "Preserving original Xiaomi/AOSP platform v1 signature in batch mode"
-              cp work/Settings_aligned.apk work/batch_out/rom_files/Settings.apk
-            else
-              echo "No v1 cert in input Settings.apk -> signing with fallback key"
-              KS_PASS="$(openssl rand -hex 16)"
-              keytool -genkeypair \
-                -keystore "$RUNNER_TEMP/suslabs_settings.jks" \
-                -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 10000 \
-                -storepass "$KS_PASS" -keypass "$KS_PASS" -alias suslabs \
-                -dname "CN=Sus Labs, OU=ROM, O=susdraven, C=IN"
-              "$BUILD_TOOLS/apksigner" sign \
-                --ks "$RUNNER_TEMP/suslabs_settings.jks" \
-                --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" --ks-key-alias suslabs \
-                --out work/batch_out/rom_files/Settings.apk work/Settings_aligned.apk
-              "$BUILD_TOOLS/apksigner" verify work/batch_out/rom_files/Settings.apk
-            fi
+            cp work/Settings_aligned.apk work/batch_out/rom_files/Settings.apk
             cp work/batch_out/rom_files/Settings.apk work/mod/system/system_ext/priv-app/Settings/Settings.apk
             touch work/mod/system/system_ext/priv-app/Settings/.replace
           else
