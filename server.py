@@ -2521,6 +2521,141 @@ def _create_minimal_apkeditor_project(project_dir: Path, smali_dir: Path, dex_na
     return target_smali
 
 
+
+def _fix_dex_polymorphic_range_counts(dex_bytes: bytes, dex_name: str) -> bytes:
+    """Fix APKEditor 1.4.9 (ARSCLib 1.3.9) Ins4rcc encoder bug where
+    invoke-polymorphic/range (0xFB) writes AA = end_reg + 1 instead of
+    AA = (end_reg - start_reg + 1). Recomputes exact register count from
+    proto_ids and refreshes DEX SHA-1 + Adler-32 if any instruction is patched."""
+    if len(dex_bytes) < 112:
+        return dex_bytes
+    buf = bytearray(dex_bytes)
+
+    def _read_uleb(pos: int) -> tuple[int, int]:
+        res = shift = 0
+        while True:
+            b = buf[pos]
+            pos += 1
+            res |= (b & 0x7F) << shift
+            if not (b & 0x80):
+                return res, pos
+            shift += 7
+
+    str_cnt, str_off = struct.unpack_from("<II", buf, 56)
+    typ_cnt, typ_off = struct.unpack_from("<II", buf, 64)
+    pro_cnt, pro_off = struct.unpack_from("<II", buf, 72)
+    cls_cnt, cls_off = struct.unpack_from("<II", buf, 96)
+    if cls_cnt == 0 or cls_off == 0 or pro_cnt == 0 or pro_off == 0:
+        return dex_bytes
+
+    proto_reg_cache: dict[int, int] = {}
+
+    def _proto_expected_regs(pidx: int) -> int | None:
+        if pidx in proto_reg_cache:
+            return proto_reg_cache[pidx]
+        if pidx >= pro_cnt:
+            return None
+        params_off = struct.unpack_from("<I", buf, pro_off + pidx * 12 + 8)[0]
+        regs = 1  # receiver (MethodHandle / VarHandle)
+        if params_off != 0:
+            plen = struct.unpack_from("<I", buf, params_off)[0]
+            for j in range(plen):
+                tidx = struct.unpack_from("<H", buf, params_off + 4 + j * 2)[0]
+                if tidx >= typ_cnt:
+                    return None
+                sidx = struct.unpack_from("<I", buf, typ_off + tidx * 4)[0]
+                if sidx >= str_cnt:
+                    return None
+                soff = struct.unpack_from("<I", buf, str_off + sidx * 4)[0]
+                _, sp = _read_uleb(soff)
+                first_ch = buf[sp]
+                regs += 2 if first_ch in (ord("J"), ord("D")) else 1
+        proto_reg_cache[pidx] = regs
+        return regs
+
+    # Dalvik instruction width table (in 16-bit code units) for walking code_items safely
+    # Format lengths: 1, 2, 3, 4, or 5 code units; payloads (0x0100, 0x0200, 0x0300) handled specially.
+    _OP_LEN = [
+        1,1,2,3,1,2,3,1,2,3,1,1,1,1,1,1,  # 0x00..0x0f
+        1,1,1,2,3,2,2,3,5,2,2,3,2,1,1,2,  # 0x10..0x1f
+        2,1,2,2,3,3,3,1,1,2,3,3,3,2,2,2,  # 0x20..0x2f
+        2,2,2,2,2,2,2,2,2,2,2,2,2,2,1,1,  # 0x30..0x3f
+        1,1,1,1,2,2,2,2,2,2,2,2,2,2,2,2,  # 0x40..0x4f
+        2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,  # 0x50..0x5f
+        2,2,2,2,2,2,2,2,2,2,2,2,2,2,3,3,  # 0x60..0x6f
+        3,3,3,1,3,3,3,3,3,1,1,1,1,1,1,1,  # 0x70..0x7f
+        1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,  # 0x80..0x8f
+        2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,  # 0x90..0x9f
+        2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,  # 0xa0..0xaf
+        1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,  # 0xb0..0xbf
+        1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,  # 0xc0..0xcf
+        2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,  # 0xd0..0xdf
+        2,2,2,1,1,1,1,1,1,1,1,1,1,1,1,1,  # 0xe0..0xef
+        1,1,1,1,1,1,1,1,1,1,4,4,3,3,2,2,  # 0xf0..0xff (0xfa=45cc, 0xfb=4rcc)
+    ]
+
+    patched = 0
+    seen_code_offs: set[int] = set()
+    for ci in range(cls_cnt):
+        cd_off = struct.unpack_from("<I", buf, cls_off + ci * 32 + 24)[0]
+        if not cd_off:
+            continue
+        p = cd_off
+        sf, p = _read_uleb(p)
+        if_, p = _read_uleb(p)
+        dm, p = _read_uleb(p)
+        vm, p = _read_uleb(p)
+        for _ in range(sf + if_):
+            _, p = _read_uleb(p)
+            _, p = _read_uleb(p)
+        for count in (dm, vm):
+            for _ in range(count):
+                _, p = _read_uleb(p)
+                _, p = _read_uleb(p)
+                coff, p = _read_uleb(p)
+                if not coff or coff in seen_code_offs:
+                    continue
+                seen_code_offs.add(coff)
+                insns_size = struct.unpack_from("<I", buf, coff + 12)[0]
+                insns_start = coff + 16
+                pc = 0
+                while pc < insns_size:
+                    w0 = struct.unpack_from("<H", buf, insns_start + pc * 2)[0]
+                    op = w0 & 0xFF
+                    if op == 0x00 and w0 != 0x0000:
+                        if w0 == 0x0100:  # packed-switch-payload
+                            sz = struct.unpack_from("<H", buf, insns_start + (pc + 1) * 2)[0]
+                            pc += 4 + sz * 2
+                            continue
+                        elif w0 == 0x0200:  # sparse-switch-payload
+                            sz = struct.unpack_from("<H", buf, insns_start + (pc + 1) * 2)[0]
+                            pc += 2 + sz * 4
+                            continue
+                        elif w0 == 0x0300:  # fill-array-data-payload
+                            ew = struct.unpack_from("<H", buf, insns_start + (pc + 1) * 2)[0]
+                            sz = struct.unpack_from("<I", buf, insns_start + (pc + 2) * 2)[0]
+                            pc += 4 + (sz * ew + 1) // 2
+                            continue
+                    if op == 0xFB and pc + 4 <= insns_size:
+                        aa = (w0 >> 8) & 0xFF
+                        hhhh = struct.unpack_from("<H", buf, insns_start + (pc + 3) * 2)[0]
+                        exp = _proto_expected_regs(hhhh)
+                        if exp is not None and 0 < exp <= 255 and aa != exp:
+                            struct.pack_into("<H", buf, insns_start + pc * 2, (exp << 8) | 0xFB)
+                            patched += 1
+                    pc += _OP_LEN[op]
+
+    if patched > 0:
+        # Refresh DEX SHA-1 (bytes 12..32) and Adler-32 (bytes 8..12)
+        sha1 = hashlib.sha1(buf[32:]).digest()
+        buf[12:32] = sha1
+        adler = zlib.adler32(buf[12:]) & 0xFFFFFFFF
+        struct.pack_into("<I", buf, 8, adler)
+        print(f"[apkeditor] Patched {patched} invoke-polymorphic/range (0xFB) register count(s) in {dex_name}", flush=True)
+        return bytes(buf)
+    return dex_bytes
+
+
 def apkeditor_build_dex(project_dir: Path, built_archive: Path, dex_name: str, dex_version: int) -> bytes:
     """Build one DEX with APKEditor and validate the completed archive.
 
@@ -2591,6 +2726,7 @@ def apkeditor_build_dex(project_dir: Path, built_archive: Path, dex_name: str, d
     except (OSError, zipfile.BadZipFile) as exc:
         raise RuntimeError(f"APKEditor produced an unreadable archive for {dex_name}: {exc}") from exc
 
+    rebuilt = _fix_dex_polymorphic_range_counts(rebuilt, dex_name)
     validate_rebuilt_dex(rebuilt, dex_version, dex_name)
     return rebuilt
 
