@@ -2457,6 +2457,23 @@ def apkeditor_build_dex(project_dir: Path, built_archive: Path, dex_name: str, d
         ) from exc
 
     log_text = log_path.read_text(encoding="utf-8", errors="replace")[-5000:]
+    if proc.returncode != 0 and "Short value out of range" in log_text and "const-string " in log_text:
+        upgraded = 0
+        for sf in project_dir.rglob("*.smali"):
+            txt = sf.read_text(encoding="utf-8")
+            if "const-string " in txt:
+                new_txt = txt.replace("const-string ", "const-string/jumbo ")
+                if new_txt != txt:
+                    sf.write_text(new_txt, encoding="utf-8")
+                    upgraded += 1
+        if upgraded > 0:
+            print(f"[apkeditor] {dex_name} exceeded 65535 strings; upgraded const-string -> const-string/jumbo in {upgraded} smali file(s) and retrying...", flush=True)
+            with log_path.open("w", encoding="utf-8") as log_file:
+                proc = subprocess.run(
+                    cmd, stdout=log_file, stderr=subprocess.STDOUT,
+                    text=True, timeout=timeout_seconds, check=False,
+                )
+            log_text = log_path.read_text(encoding="utf-8", errors="replace")[-5000:]
     if proc.returncode != 0:
         err_lines = [
             ln for ln in log_text.splitlines()
@@ -4271,7 +4288,7 @@ def patch_settings_apk_suslabs(apk_path: Path, dex_path: Path, out_apk_path: Pat
                 if info.is_dir():
                     continue
                 # Keep original META-INF intact when v1 cert is present (original platform cert preserved via DSV);
-                # strip META-INF only when no v1 cert exists and fallback apksigner re-signing is needed.
+                # preserve original platform META-INF signature for CorePatch/DSV.
                 if not has_v1_sig and fn.startswith("META-INF/") and (
                     fn == "META-INF/MANIFEST.MF"
                     or fn.endswith((".SF", ".RSA", ".DSA", ".EC"))
@@ -4307,7 +4324,7 @@ def patch_settings_apk_suslabs(apk_path: Path, dex_path: Path, out_apk_path: Pat
         "output_apk": str(out_apk_path),
         "note": "Original platform META-INF preserved (zipalign only, no re-sign needed under CorePatch/DSV)."
         if has_v1_sig
-        else "No v1 META-INF cert found; zipalign and sign with apksigner.",
+        else "No v1 META-INF cert found; zipaligned without re-signing.",
     }
 
 
@@ -4503,7 +4520,6 @@ class CorePatchHandler(BaseHTTPRequestHandler):
                     td_p = Path(td)
                     in_apk = td_p / "Settings.apk"
                     unsigned_apk = td_p / "Settings_unsigned.apk"
-                    final_apk = td_p / "Settings_signed.apk"
                     in_apk.write_bytes(raw_apk)
 
                     if not dex_candidate.exists():

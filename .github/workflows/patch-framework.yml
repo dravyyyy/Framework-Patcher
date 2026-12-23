@@ -80,7 +80,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .suslabs-cache
-          key: suslabs-v2.0.0-cache-${{ hashFiles('suslabs-settings/src/**', 'suslabs-settings/stubs/**') }}
+          key: suslabs-v2.1.0-cache-${{ hashFiles('suslabs-settings/src/**', 'suslabs-settings/stubs/**') }}
 
       - name: Prepare FrameworksForge/FrameworkForgePatcher (Play Integrity)
         run: |
