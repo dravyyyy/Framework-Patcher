@@ -182,6 +182,8 @@ def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True) 
     const/4 v1, 0x1
     invoke-virtual {v0, v1}, Ljava/lang/reflect/Field;->setAccessible(Z)V
 
+    :try_end_0a
+    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0a} :catch_0
     :try_start_ref
     const/4 v1, 0x0
     invoke-virtual {v0, v1, p1}, Ljava/lang/reflect/Field;->set(Ljava/lang/Object;Ljava/lang/Object;)V
@@ -194,6 +196,7 @@ def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True) 
     return-void
     :try_end_ref
     .catch Ljava/lang/Throwable; {:try_start_ref .. :try_end_ref} :cond_try_unsafe
+    :try_start_0b
 
     :cond_try_unsafe
     const-string v1, "jdk.internal.misc.Unsafe"
@@ -258,7 +261,7 @@ def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True) 
     aput-object p1, v4, v1
     invoke-virtual {v0, v2, v4}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
     :try_end_0
-    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0
+    .catch Ljava/lang/Throwable; {:try_start_0b .. :try_end_0} :catch_0
 
     :catch_0
     return-void
@@ -1036,6 +1039,8 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     const/4 v1, 0x1
     invoke-virtual {{v0, v1}}, Ljava/lang/reflect/Field;->setAccessible(Z)V
 
+    :try_end_0a
+    .catch Ljava/lang/Throwable; {{:try_start_0 .. :try_end_0a}} :catch_0
     :try_start_ref
     const/4 v1, 0x0
     invoke-virtual {{v0, v1, p1}}, Ljava/lang/reflect/Field;->set(Ljava/lang/Object;Ljava/lang/Object;)V
@@ -1048,6 +1053,7 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     return-void
     :try_end_ref
     .catch Ljava/lang/Throwable; {{:try_start_ref .. :try_end_ref}} :cond_try_unsafe
+    :try_start_0b
 
     :cond_try_unsafe
     const-string v1, "jdk.internal.misc.Unsafe"
@@ -1112,7 +1118,7 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     aput-object p1, v4, v1
     invoke-virtual {{v0, v2, v4}}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
     :try_end_0
-    .catch Ljava/lang/Throwable; {{:try_start_0 .. :try_end_0}} :catch_0
+    .catch Ljava/lang/Throwable; {{:try_start_0b .. :try_end_0}} :catch_0
 
     :catch_0
     return-void
@@ -1244,6 +1250,8 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     return-void
 
     :cond_mark_hide
+    :try_end_0a
+    .catch Ljava/lang/Throwable; {{:try_start_0 .. :try_end_0a}} :catch_0
     :try_start_sl
     invoke-virtual {{p0}}, Landroid/content/Context;->getContentResolver()Landroid/content/ContentResolver;
     move-result-object v0
@@ -1282,13 +1290,14 @@ def build_root_hide_smali(requested_api: int = 37) -> str:
     sput-object v0, Lcom/internal/RootHideUtils;->sCustomHiddenApps:Ljava/lang/String;
     :try_end_ha
     .catch Ljava/lang/Throwable; {{:try_start_ha .. :try_end_ha}} :cond_ha_done
+    :try_start_0c
 
     :cond_ha_done
     const/4 v0, 0x1
     sput v0, Lcom/internal/RootHideUtils;->sHideState:I
     invoke-static {{}}, Lcom/internal/RootHideUtils;->patchBuildFields()V
     :try_end_0
-    .catch Ljava/lang/Throwable; {{:try_start_0 .. :try_end_0}} :catch_0
+    .catch Ljava/lang/Throwable; {{:try_start_0c .. :try_end_0}} :catch_0
 
     :catch_0
     :cond_done
@@ -2957,7 +2966,7 @@ def inject_framework_jar(
             shared_dex = f"classes{next_idx}.dex"
             next_idx += 1
             out_dex = tmp_dir / f"rebuilt_{shared_dex}"
-            assemble_smali_dir(shared_dir, out_dex, compile_api, dex_name=shared_dex, dex_version=dex_version_for_api(requested_api))
+            assemble_smali_dir(shared_dir, out_dex, compile_api, dex_name=shared_dex, dex_version=39)
             entry_map[shared_dex] = out_dex.read_bytes()
             added_dexes.append(shared_dex)
             ppu_target_dex = shared_dex
@@ -2974,7 +2983,7 @@ def inject_framework_jar(
                     next_idx += 1
                     added_dexes.append(ppu_target_dex)
                 out_dex = tmp_dir / f"rebuilt_{ppu_target_dex}"
-                assemble_smali_dir(ppu_dir, out_dex, compile_api, dex_name=ppu_target_dex, dex_version=dex_version_for_api(requested_api, dex_meta[ppu_target_dex][0] if ppu_target_dex in dex_meta else None))
+                assemble_smali_dir(ppu_dir, out_dex, compile_api, dex_name=ppu_target_dex, dex_version=39)
                 entry_map[ppu_target_dex] = out_dex.read_bytes()
 
             if need_rhu_compile:
@@ -2988,7 +2997,7 @@ def inject_framework_jar(
                     next_idx += 1
                     added_dexes.append(rhu_target_dex)
                 out_dex = tmp_dir / f"rebuilt_{rhu_target_dex}"
-                assemble_smali_dir(rhu_dir, out_dex, compile_api, dex_name=rhu_target_dex, dex_version=dex_version_for_api(requested_api, dex_meta[rhu_target_dex][0] if rhu_target_dex in dex_meta else None))
+                assemble_smali_dir(rhu_dir, out_dex, compile_api, dex_name=rhu_target_dex, dex_version=39)
                 entry_map[rhu_target_dex] = out_dex.read_bytes()
 
         # Verify that helper classes survived APKEditor assembly before packaging.
