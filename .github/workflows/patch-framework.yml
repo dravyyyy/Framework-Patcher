@@ -559,6 +559,7 @@ jobs:
             # 1. Clean Direct ROM Pack (partition tree only — no module scripts or .replace markers)
             mkdir -p work/direct_rom
             cp -a work/mod/system work/direct_rom/system
+            cp -a suslabs-settings/directrom-template/META-INF work/direct_rom/META-INF
             find work/direct_rom/system -name ".replace" -delete 2>/dev/null || true
             (cd work/direct_rom && zip -r0 ../../work/batch_out/SusLabs_DirectROM_API${API_LVL}_susdraven.zip .)
 
@@ -574,6 +575,7 @@ jobs:
             cp suslabs-settings/module-template/customize.sh work/mod/customize.sh
             cp suslabs-settings/module-template/post-fs-data.sh work/mod/post-fs-data.sh
             cp suslabs-settings/module-template/service.sh work/mod/service.sh
+            cp -a suslabs-settings/module-template/META-INF work/mod/META-INF
             (cd work/mod && zip -r0 ../../work/batch_out/SusLabs_Module_API${API_LVL}_susdraven.zip .)
           fi
 

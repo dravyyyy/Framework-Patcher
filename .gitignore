@@ -12,4 +12,3 @@ work/
 tools/*.jks
 *.jks
 tools/suslabs_classes.dex
-.pytest_cache/

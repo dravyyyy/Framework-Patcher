@@ -4417,7 +4417,7 @@ class CorePatchHandler(BaseHTTPRequestHandler):
         # (which normally omit Origin and Fetch Metadata) remain supported.
         origin = self.headers.get("Origin", "").strip()
         fetch_site = self.headers.get("Sec-Fetch-Site", "").strip().lower()
-        if (origin and not _origin_allowed(origin)) or fetch_site == "cross-site":
+        if (origin and not _origin_allowed(origin)) or (not origin and fetch_site == "cross-site"):
             self.send_json(403, {"ok": False, "error": "Cross-origin requests are not allowed."})
             return
 

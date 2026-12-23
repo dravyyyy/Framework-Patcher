@@ -1,0 +1,138 @@
+#!/sbin/sh
+# Framework-Patcher v2.1.0 — TWRP / OrangeFox Recovery-Flashable Direct ROM Installer
+OUTFD="$2"
+ZIPFILE="$3"
+TMPDIR="/dev/tmp/fp_directrom"
+
+ui_print() {
+  if [ -n "$OUTFD" ] && [ -e "/proc/self/fd/$OUTFD" ]; then
+    echo "ui_print $1" > "/proc/self/fd/$OUTFD"
+    echo "ui_print" > "/proc/self/fd/$OUTFD"
+  else
+    echo "$1"
+  fi
+}
+
+abort_flash() {
+  ui_print "! ERROR: $1"
+  rm -rf "$TMPDIR" 2>/dev/null
+  exit 1
+}
+
+ui_print "*************************************************"
+ui_print "  Framework-Patcher Direct ROM Flasher (v2.1.0)"
+ui_print "  TWRP / OrangeFox — Zero Module / Zero Service"
+ui_print "*************************************************"
+
+rm -rf "$TMPDIR"
+mkdir -p "$TMPDIR" || abort_flash "Cannot create temp dir $TMPDIR"
+unzip -oq "$ZIPFILE" "system/*" -d "$TMPDIR" || abort_flash "Failed extracting system/ files"
+
+try_mount_rw() {
+  MP="$1"
+  [ -d "$MP" ] || return 1
+  mount "$MP" >/dev/null 2>&1 || true
+  mount -o rw,remount "$MP" >/dev/null 2>&1 || true
+  DEV=$(awk -v m="$MP" '$2==m {print $1; exit}' /proc/mounts 2>/dev/null)
+  if [ -n "$DEV" ] && [ -b "$DEV" ]; then
+    blockdev --setrw "$DEV" >/dev/null 2>&1 || true
+    mount -o rw,remount "$MP" >/dev/null 2>&1 || true
+  fi
+}
+
+for MP in /system_root /system /system_ext /data; do
+  try_mount_rw "$MP"
+done
+
+SYS_ROOT=""
+for CAND in /system_root/system /system/system /system; do
+  if [ -f "$CAND/build.prop" ] || [ -d "$CAND/framework" ]; then
+    SYS_ROOT="$CAND"
+    break
+  fi
+done
+[ -n "$SYS_ROOT" ] || abort_flash "Could not locate mounted /system partition."
+
+SYSEXT_ROOT=""
+if [ -d "/system_ext/framework" ] || [ -d "/system_ext/priv-app" ]; then
+  SYSEXT_ROOT="/system_ext"
+elif [ -d "$SYS_ROOT/system_ext/framework" ] || [ -d "$SYS_ROOT/system_ext/priv-app" ]; then
+  SYSEXT_ROOT="$SYS_ROOT/system_ext"
+fi
+
+ui_print "- System partition : $SYS_ROOT"
+[ -n "$SYSEXT_ROOT" ] && ui_print "- System_ext path  : $SYSEXT_ROOT"
+
+if ! (touch "$SYS_ROOT/.fp_rw_check" 2>/dev/null && rm -f "$SYS_ROOT/.fp_rw_check" 2>/dev/null); then
+  ui_print "! $SYS_ROOT is READ-ONLY (EROFS or ext4 shared_blocks)."
+  ui_print "! Flash Framework-Patcher_Module_*.zip in KernelSU/Magisk, OR"
+  ui_print "! extract system/* from this ZIP into your ROM kitchen on PC."
+  abort_flash "$SYS_ROOT is not writable in recovery."
+fi
+
+install_file() {
+  SRC="$1"
+  DST="$2"
+  CTX="$3"
+  mkdir -p "$(dirname "$DST")" || abort_flash "Cannot create $(dirname "$DST")"
+  cp -f "$SRC" "$DST" || abort_flash "Failed copying to $DST"
+  chown 0:0 "$DST" 2>/dev/null || true
+  chmod 0644 "$DST" 2>/dev/null || true
+  chcon "$CTX" "$DST" 2>/dev/null || true
+  ui_print "+ Installed: $DST"
+}
+
+if [ -f "$TMPDIR/system/framework/framework.jar" ]; then
+  install_file "$TMPDIR/system/framework/framework.jar" "$SYS_ROOT/framework/framework.jar" "u:object_r:system_file:s0"
+  rm -f "$SYS_ROOT/framework/boot-framework.vdex"         "$SYS_ROOT/framework/arm64/boot-framework.vdex"         "$SYS_ROOT/framework/arm/boot-framework.vdex"         "$SYS_ROOT/framework/arm64/boot-"*.art         "$SYS_ROOT/framework/arm64/boot-"*.oat         "$SYS_ROOT/framework/arm/boot-"*.art         "$SYS_ROOT/framework/arm/boot-"*.oat         "$SYS_ROOT/framework/oat/"*/*.odex         "$SYS_ROOT/framework/oat/"*/*.art 2>/dev/null || true
+  ui_print "- Cleaned stale boot-framework & framework oat/art files"
+fi
+
+if [ -f "$TMPDIR/system/framework/services.jar" ]; then
+  install_file "$TMPDIR/system/framework/services.jar" "$SYS_ROOT/framework/services.jar" "u:object_r:system_file:s0"
+  rm -f "$SYS_ROOT/framework/oat/"*/services.* 2>/dev/null || true
+fi
+
+if [ -f "$TMPDIR/system/lib64/libnativespoof.so" ]; then
+  install_file "$TMPDIR/system/lib64/libnativespoof.so" "$SYS_ROOT/lib64/libnativespoof.so" "u:object_r:system_lib_file:s0"
+fi
+if [ -f "$TMPDIR/system/lib/libnativespoof.so" ]; then
+  install_file "$TMPDIR/system/lib/libnativespoof.so" "$SYS_ROOT/lib/libnativespoof.so" "u:object_r:system_lib_file:s0"
+fi
+
+MIUI_SRC=""
+[ -f "$TMPDIR/system/system_ext/framework/miui-services.jar" ] && MIUI_SRC="$TMPDIR/system/system_ext/framework/miui-services.jar"
+[ -z "$MIUI_SRC" ] && [ -f "$TMPDIR/system/framework/miui-services.jar" ] && MIUI_SRC="$TMPDIR/system/framework/miui-services.jar"
+if [ -n "$MIUI_SRC" ]; then
+  if [ -n "$SYSEXT_ROOT" ] && [ -f "$SYSEXT_ROOT/framework/miui-services.jar" ]; then
+    install_file "$MIUI_SRC" "$SYSEXT_ROOT/framework/miui-services.jar" "u:object_r:system_file:s0"
+    rm -f "$SYSEXT_ROOT/framework/oat/"*/miui-services.* 2>/dev/null || true
+  else
+    install_file "$MIUI_SRC" "$SYS_ROOT/framework/miui-services.jar" "u:object_r:system_file:s0"
+    rm -f "$SYS_ROOT/framework/oat/"*/miui-services.* 2>/dev/null || true
+  fi
+fi
+
+SET_SRC=""
+[ -f "$TMPDIR/system/system_ext/priv-app/Settings/Settings.apk" ] && SET_SRC="$TMPDIR/system/system_ext/priv-app/Settings/Settings.apk"
+[ -z "$SET_SRC" ] && [ -f "$TMPDIR/system/priv-app/Settings/Settings.apk" ] && SET_SRC="$TMPDIR/system/priv-app/Settings/Settings.apk"
+if [ -n "$SET_SRC" ]; then
+  if [ -n "$SYSEXT_ROOT" ] && [ -d "$SYSEXT_ROOT/priv-app/Settings" ]; then
+    install_file "$SET_SRC" "$SYSEXT_ROOT/priv-app/Settings/Settings.apk" "u:object_r:system_file:s0"
+    rm -rf "$SYSEXT_ROOT/priv-app/Settings/oat" 2>/dev/null || true
+  else
+    install_file "$SET_SRC" "$SYS_ROOT/priv-app/Settings/Settings.apk" "u:object_r:system_file:s0"
+    rm -rf "$SYS_ROOT/priv-app/Settings/oat" 2>/dev/null || true
+  fi
+fi
+
+ui_print "- Clearing Dalvik / ART & package caches..."
+rm -rf /data/dalvik-cache/arm/* /data/dalvik-cache/arm64/*        /data/misc/apexdata/com.android.art/dalvik-cache/*        /data/system/package_cache/* 2>/dev/null || true
+rm -f /data/system/package-watchdog.xml 2>/dev/null || true
+
+rm -rf "$TMPDIR" 2>/dev/null
+sync
+ui_print "*************************************************"
+ui_print "  Done! Reboot to apply patched ROM files."
+ui_print "*************************************************"
+exit 0

@@ -136,7 +136,7 @@ rm -rf /data/dalvik-cache/arm64/*framework* /data/dalvik-cache/arm64/*services* 
 
 ui_print "- Setting SELinux-safe permissions..."
 set_perm_recursive "$MODPATH/system" 0 0 0755 0644
-{"set_perm \"$MODPATH/system/lib64/libnativespoof.so\" 0 0 0644" if has_lib else ""}
+{'set_perm "$MODPATH/system/lib64/libnativespoof.so" 0 0 0644' if has_lib else ''}
 set_perm "$MODPATH/post-fs-data.sh" 0 0 0755
 set_perm "$MODPATH/service.sh" 0 0 0755
 set_perm "$MODPATH/action.sh" 0 0 0755
