@@ -4,7 +4,7 @@
 
 **Android 12–17 Framework Patcher & Native Settings Suite for HyperOS, MIUI, and AOSP**
 
-[![Version](https://img.shields.io/badge/Version-v2.0.0-111827?style=flat-square)](https://github.com/dravyyyy/Framework-Patcher)
+[![Version](https://img.shields.io/badge/Version-v2.1.0-111827?style=flat-square)](https://github.com/dravyyyy/Framework-Patcher)
 [![Android](https://img.shields.io/badge/Android-12%E2%80%9317%20(API%2031%E2%80%9337)-16a34a?style=flat-square)](https://github.com/dravyyyy/Framework-Patcher)
 [![ROMs](https://img.shields.io/badge/ROMs-HyperOS%20%7C%20MIUI%20%7C%20AOSP-2563eb?style=flat-square)](https://github.com/dravyyyy/Framework-Patcher)
 [![Module](https://img.shields.io/badge/Module-Magisk%20%7C%20KernelSU%20%7C%20APatch-4b5563?style=flat-square)](https://github.com/dravyyyy/Framework-Patcher)
@@ -68,7 +68,7 @@ Injects `com.android.settings.suslabs` directly into stock `Settings.apk`, opera
 * **[FrameworkForgePatcher](https://github.com/FrameworksForge/FrameworkForgePatcher)** by **FrameworksForge / Jefino9488** — Play Integrity & Spoof UI stack (`NativeSpoofHook`, `libnativespoof.so`, KeyStore hooks, and `SpoofSettingsFragment`).
 * **[Framework-Patcher](https://github.com/dravyyyy/Framework-Patcher)** by **susdraven (`dravyyyy`)** — CorePatch Studio Web UI, CI/Vercel pipeline, `server.py`, `ffp_bridge.py`, Sus Labs native Settings suite, `RootHideUtils`, `PixelPropsUtils`, and HyperOS CN Notification Fix.
 * **[APKEditor](https://github.com/REAndroid/APKEditor)** by **REAndroid** — internal DEX decode/rebuild engine (bundled v1.4.9); Android 17 rebuilt DEX files are emitted as DEX 041 with 120-byte headers and validated checksums.
-* **Android SDK Build-Tools** (`d8`, `zipalign`, `apksigner`), **CorePatch / LSPosed** community research, and **Magisk / KernelSU / APatch**.
+* **Android SDK Build-Tools** (`d8`, `zipalign`, `zipalign`), **CorePatch / LSPosed** community research, and **Magisk / KernelSU / APatch**.
 
 > **License Note:** Upstream source files, copyright headers, and the original `LICENSE` for `FrameworkForgePatcher` are preserved verbatim under `vendor/FrameworkForgePatcher/`. Commercial/paid distribution and removal of original authorship notices are not permitted.
 

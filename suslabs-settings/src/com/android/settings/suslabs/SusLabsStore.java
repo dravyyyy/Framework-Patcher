@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * SusLabsStore v2.0.0 — Clean, 100% Rootless (Native uid=1000 System APIs Only).
+ * SusLabsStore v2.1.0 — Clean, 100% Rootless (Native uid=1000 System APIs Only).
  * Powers Root Hiding, Device Spoof (Photos/120FPS), and System hooks.
  * Play Integrity / PIF / Keybox is cleanly delegated to FrameworksForge/FrameworkForgePatcher.
  */

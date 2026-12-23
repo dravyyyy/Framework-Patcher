@@ -2363,6 +2363,88 @@ def validate_rebuilt_dex(dex_bytes: bytes, expected_version: int, dex_name: str)
         raise RuntimeError(f"DEX Adler-32 checksum validation failed for {dex_name}.")
 
 
+
+def _count_proto_param_regs(params_str: str) -> int:
+    count = 0
+    i = 0
+    n = len(params_str)
+    while i < n:
+        c = params_str[i]
+        if c == "[":
+            i += 1
+            while i < n and params_str[i] == "[":
+                i += 1
+            if i < n and params_str[i] == "L":
+                end = params_str.find(";", i)
+                i = (end + 1) if end != -1 else n
+            else:
+                i += 1
+            count += 1
+        elif c == "L":
+            end = params_str.find(";", i)
+            i = (end + 1) if end != -1 else n
+            count += 1
+        elif c in ("J", "D"):
+            count += 2
+            i += 1
+        else:
+            count += 1
+            i += 1
+    return count
+
+
+def _fix_apkeditor_polymorphic_ranges(smali_dir: Path) -> int:
+    """Work around APKEditor 1.4.9 (ARSCLib 1.3.9) Ins4rcc decode bug where
+    invoke-polymorphic/range adds the start register twice to the end register."""
+    fixed_files = 0
+    poly_re = re.compile(
+        r"^(\s*invoke-polymorphic/range\s+\{)([vp])(\d+)\s*\.\.\s*([vp])(\d+)(\},\s*[^,]+,\s*\()([^)]*)(\).*)$"
+    )
+    for sf in smali_dir.rglob("*.smali"):
+        txt = sf.read_text(encoding="utf-8")
+        if "invoke-polymorphic/range" not in txt:
+            continue
+        lines = txt.splitlines(keepends=True)
+        out = []
+        changed = False
+        cur_locals = None
+        for ln in lines:
+            st = ln.strip()
+            if st.startswith(".method "):
+                cur_locals = None
+            elif st.startswith(".locals "):
+                m_loc = re.match(r"^\.locals\s+(\d+)", st)
+                if m_loc:
+                    cur_locals = int(m_loc.group(1))
+            elif st.startswith(".registers "):
+                cur_locals = None
+            elif "invoke-polymorphic/range" in ln:
+                m = poly_re.match(ln.rstrip("\r\n"))
+                if m:
+                    prefix, s_kind, s_num_s, e_kind, e_num_s, mid, proto_params, suffix = m.groups()
+                    s_num, e_num = int(s_num_s), int(e_num_s)
+                    if cur_locals is not None:
+                        s_abs = (cur_locals + s_num) if s_kind == "p" else s_num
+                        e_abs = (cur_locals + e_num) if e_kind == "p" else e_num
+                    else:
+                        s_abs, e_abs = s_num, e_num
+                    expected_regs = 1 + _count_proto_param_regs(proto_params)
+                    real_end_abs = s_abs + expected_regs - 1
+                    if e_abs != real_end_abs and real_end_abs >= s_abs:
+                        if cur_locals is not None and real_end_abs >= cur_locals:
+                            new_end = f"p{real_end_abs - cur_locals}"
+                        else:
+                            new_end = f"v{real_end_abs}"
+                        eol = "\r\n" if ln.endswith("\r\n") else ("\n" if ln.endswith("\n") else "")
+                        ln = f"{prefix}{s_kind}{s_num} .. {new_end}{mid}{proto_params}{suffix}{eol}"
+                        changed = True
+            out.append(ln)
+        if changed:
+            sf.write_text("".join(out), encoding="utf-8")
+            fixed_files += 1
+    return fixed_files
+
+
 def apkeditor_decode_dex(dex_bytes: bytes, dex_name: str, workspace: Path) -> Path:
     """Decode one DEX through APKEditor's internal DEX backend.
 
@@ -2395,6 +2477,9 @@ def apkeditor_decode_dex(dex_bytes: bytes, dex_name: str, workspace: Path) -> Pa
             f"APKEditor did not produce smali files for {dex_name} "
             f"(expected {smali_dir})."
         )
+    fixed_poly = _fix_apkeditor_polymorphic_ranges(smali_dir)
+    if fixed_poly:
+        print(f"[apkeditor] Repaired invoke-polymorphic/range in {fixed_poly} smali file(s) of {dex_name}", flush=True)
     return smali_dir
 
 

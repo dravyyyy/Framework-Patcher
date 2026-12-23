@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-FrameworksForge / FrameworkForgePatcher Integration Bridge (v2.0.0)
+FrameworksForge / FrameworkForgePatcher Integration Bridge (v2.1.0)
 Credits & Attribution:
   Play Integrity / NativeSpoofHook / libnativespoof.so / spoof-ui powered by
   FrameworksForge/FrameworkForgePatcher (https://github.com/FrameworksForge/FrameworkForgePatcher)
