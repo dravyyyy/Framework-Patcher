@@ -65,8 +65,10 @@ Injects `com.android.settings.suslabs` directly into stock `Settings.apk`, opera
 
 ## Credits & Attribution
 
-* **[FrameworkForgePatcher](https://github.com/FrameworksForge/FrameworkForgePatcher)** by **FrameworksForge / Jefino9488** — Play Integrity & Spoof UI stack (`NativeSpoofHook`, `libnativespoof.so`, KeyStore hooks, and `SpoofSettingsFragment`).
 * **[Framework-Patcher](https://github.com/dravyyyy/Framework-Patcher)** by **susdraven (`dravyyyy`)** — CorePatch Studio Web UI, CI/Vercel pipeline, `server.py`, `ffp_bridge.py`, Sus Labs native Settings suite, `RootHideUtils`, `PixelPropsUtils`, and HyperOS CN Notification Fix.
+
+* **[FrameworkForgePatcher](https://github.com/FrameworksForge/FrameworkForgePatcher)** by **FrameworksForge / Jefino9488** — Play Integrity & Spoof UI stack (`NativeSpoofHook`, `libnativespoof.so`, KeyStore hooks, and `SpoofSettingsFragment`).
+
 * **[APKEditor](https://github.com/REAndroid/APKEditor)** by **REAndroid** — internal DEX decode/rebuild engine (bundled v1.4.9); Android 17 rebuilt DEX files are emitted as DEX 041 with 120-byte headers and validated checksums.
 * **Android SDK Build-Tools** (`d8`, `zipalign`, `zipalign`), **CorePatch / LSPosed** community research, and **Magisk / KernelSU / APatch**.
 
