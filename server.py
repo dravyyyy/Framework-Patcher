@@ -4297,13 +4297,31 @@ def patch_headers_axml(xml_bytes: bytes) -> tuple[bytes, bool]:
         return xml_bytes, False
 
     # Find index immediately after root START_ELEMENT
-    insert_idx = -1
+    root_start_idx = -1
     for idx, (t, _) in enumerate(axml.chunks):
         if t == RES_XML_START_ELEMENT_TYPE:
-            insert_idx = idx + 1
+            root_start_idx = idx
             break
-    if insert_idx < 0:
+    if root_start_idx < 0:
         return xml_bytes, False
+
+    insert_idx = root_start_idx + 1
+    if root == "preference-headers":
+        # On HyperOS 3/4 MiuiSettings, index 0 sits in the special top account/device card area.
+        # Place Sus Labs immediately after the first top-level <header>...</header> block so it
+        # renders cleanly on the Settings main page right below My Device / Xiaomi Account.
+        depth = 0
+        for idx in range(root_start_idx + 1, len(axml.chunks)):
+            t, buf = axml.chunks[idx]
+            if t == RES_XML_START_ELEMENT_TYPE:
+                depth += 1
+            elif t == RES_XML_END_ELEMENT_TYPE:
+                if depth == 1:
+                    tag = axml.get_str(struct.unpack_from("<I", buf, 20)[0])
+                    if tag == "header":
+                        insert_idx = idx + 1
+                        break
+                depth = max(0, depth - 1)
 
     icon_rid = _extract_native_icon_res_id(axml)
 
@@ -4330,8 +4348,9 @@ def patch_headers_axml(xml_bytes: bytes) -> tuple[bytes, bool]:
         existing_tags = axml.element_tags()
         pref_tag = "Preference"
         for candidate_tag in (
-            "androidx.preference.Preference",
+            "com.android.settingslib.miuisettings.preference.Preference",
             "com.android.settingslib.miuisettings.preference.ValuePreference",
+            "androidx.preference.Preference",
             "com.android.settings.widget.HomepagePreference",
         ):
             if candidate_tag in existing_tags:
@@ -4411,10 +4430,75 @@ def _find_settings_headers_entry(zin: zipfile.ZipFile) -> str:
     return best_name
 
 
+
+
+def _find_all_settings_headers_entries(zin: zipfile.ZipFile) -> list[str]:
+    """Locate ALL main Settings header XMLs inside Settings.apk (handles HyperOS CN/Global variants
+    and aapt2 --shorten-resource-paths like res/4q.xml)."""
+    results: list[str] = []
+    preferred = [
+        "res/xml/settings_headers.xml",
+        "res/xml/miui_settings_headers.xml",
+        "res/xml/top_level_settings.xml",
+        "res/xml/top_level_settings_v2.xml",
+    ]
+    names = set(zin.namelist())
+    for p in preferred:
+        if p in names:
+            raw = zin.read(p)
+            if len(raw) >= 8 and struct.unpack_from("<HH", raw, 0) == (RES_XML_TYPE, 8):
+                try:
+                    if BinaryAxml(raw).root_tag() in ("preference-headers", "PreferenceScreen"):
+                        results.append(p)
+                except Exception:
+                    pass
+
+    header_markers = {
+        "wifi_settings", "bluetooth_settings", "my_device", "about_settings",
+        "display_settings", "sound_settings", "system_settings", "more_settings",
+        "top_level_network", "top_level_connected_devices", "top_level_apps",
+        "top_level_display", "top_level_battery", "top_level_about_device",
+        "com.android.settings",
+    }
+    scored: list[tuple[int, str]] = []
+    for info in zin.infolist():
+        fn = info.filename
+        if fn in results or info.is_dir() or not fn.startswith("res/") or not fn.endswith(".xml"):
+            continue
+        if info.file_size < 128 or info.file_size > 262144:
+            continue
+        raw = zin.read(fn)
+        if len(raw) < 8 or struct.unpack_from("<HH", raw, 0) != (RES_XML_TYPE, 8):
+            continue
+        try:
+            axml = BinaryAxml(raw)
+        except Exception:
+            continue
+        root = axml.root_tag()
+        if root not in ("preference-headers", "PreferenceScreen"):
+            continue
+        str_set = set(axml.strings)
+        marker_hits = len(str_set.intersection(header_markers))
+        score = marker_hits * 10
+        if root == "preference-headers":
+            score += 25
+        if "settings_headers" in fn or "top_level_settings" in fn:
+            score += 40
+        if (root == "preference-headers" and marker_hits >= 1) or score >= 30:
+            scored.append((score, fn))
+
+    scored.sort(key=lambda x: -x[0])
+    for _, fn in scored:
+        if fn not in results:
+            results.append(fn)
+    return results
+
+
 def _find_advance_settings_entry(zin: zipfile.ZipFile) -> str:
     """Locate a binary AXML PreferenceScreen for Additional / Advanced Settings inside Settings.apk."""
     names = set(zin.namelist())
     preferred = [
+        "res/xml/other_personal_settings.xml",
         "res/xml/additional_settings.xml",
         "res/xml/additional_prefs.xml",
         "res/xml/miui_additional_settings.xml",
@@ -4435,9 +4519,10 @@ def _find_advance_settings_entry(zin: zipfile.ZipFile) -> str:
     best_name = ""
     best_score = 0
     advance_markers = {
-        "additional_settings", "development_settings", "backup_and_reset",
-        "reset_dashboard_fragment", "system_dashboard", "date_time_settings",
-        "language_settings", "gesture_settings", "miui_additional_settings",
+        "other_personal_settings", "special_feature_category", "miui_special_feature",
+        "locale_settings", "game_booster", "additional_settings", "development_settings",
+        "backup_and_reset", "reset_dashboard_fragment", "system_dashboard",
+        "date_time_settings", "language_settings", "gesture_settings", "miui_additional_settings",
     }
     for info in zin.infolist():
         fn = info.filename
@@ -4486,13 +4571,23 @@ def patch_settings_apk_suslabs(apk_path: Path, dex_path: Path, out_apk_path: Pat
             for n in names
         )
 
-        # Prefer settings_headers.xml (MMETMA-style main Settings list), fallback to additional_settings.xml
-        target_xml = _find_settings_headers_entry(zin) or _find_advance_settings_entry(zin)
-        if not target_xml:
-            raise RuntimeError("Could not locate settings_headers.xml or additional_settings.xml in Settings.apk")
+        # Patch BOTH main Settings headers AND Additional Settings (HyperOS 3/4 other_personal_settings.xml)
+        # so Sus Labs is guaranteed visible even if HyperOS 4 filters custom top-level <header> entries.
+        headers_xmls = _find_all_settings_headers_entries(zin)
+        advance_xml = _find_advance_settings_entry(zin)
+        target_xmls: list[str] = list(headers_xmls)
+        if advance_xml and advance_xml not in target_xmls:
+            target_xmls.append(advance_xml)
+        if not target_xmls:
+            raise RuntimeError("Could not locate settings_headers.xml or other_personal_settings.xml in Settings.apk")
 
-        headers_raw = zin.read(target_xml)
-        patched_headers, headers_patched = patch_headers_axml(headers_raw)
+        patched_xml_map: dict[str, bytes] = {}
+        for xml_fn in target_xmls:
+            p_bytes, p_ok = patch_headers_axml(zin.read(xml_fn))
+            if p_ok:
+                patched_xml_map[xml_fn] = p_bytes
+        target_xml = ", ".join(target_xmls)
+        headers_patched = bool(patched_xml_map)
 
         existing_dexes = [n for n in names if re.match(r"^classes\d*\.dex$", n)]
         already_has_suslabs = False
@@ -4525,8 +4620,8 @@ def patch_settings_apk_suslabs(apk_path: Path, dex_path: Path, out_apk_path: Pat
                 ):
                     continue
 
-                if fn == target_xml and headers_patched:
-                    data = patched_headers
+                if fn in patched_xml_map:
+                    data = patched_xml_map[fn]
                 elif already_has_suslabs and fn == target_dex_name:
                     data = dex_bytes
                 else:
