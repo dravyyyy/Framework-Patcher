@@ -30,17 +30,6 @@ public class SusLabsSpoofFragment extends BaseSusLabsFragment {
                 "Spoof flagship device models for supported high-FPS games",
                 true, true);
 
-        PreferenceCategory catAct = addCategory(ctx, screen, "Apply");
-        addAction(ctx, catAct,
-                "Restart Photos & supported games",
-                "Force-stop target apps so new spoofed Build props take effect",
-                () -> runAsync(() -> {
-                    Context c = appCtx;
-                    if (c == null) return;
-                    SusLabsStore.forceStopPackage(c, SusLabsStore.PKG_PHOTOS);
-                    SusLabsStore.forceStopPackages(c, SusLabsStore.GAME_PACKAGES);
-                    postToast("Photos & supported games restarted");
-                }));
     }
 
     @Override

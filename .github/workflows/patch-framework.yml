@@ -507,53 +507,93 @@ jobs:
               EFFECTIVE_FW_KIT="ffp_pif+gphotos_120fps+root_hide" ;;
           esac
 
+          # Phase 1: Download all provided ROM archives in parallel
+          DL_PIDS=()
           if [ -n "$FW_URL" ]; then
-            curl -fL --proto "=https" --proto-redir "=https" --max-filesize 2147483648 --max-time 900 --retry 3 "$(normalize_url "$FW_URL")" -o work/framework.jar
-            python3 server.py --inject work/framework.jar work/batch_out/rom_files/framework.jar --kit "$EFFECTIVE_FW_KIT" --api "$API_LVL"
-            cp work/batch_out/rom_files/framework.jar work/mod/system/framework/framework.jar
-            if unzip -l work/batch_out/rom_files/framework.jar 2>/dev/null | grep -q "ffp/lib64/libnativespoof.so"; then
-              mkdir -p work/mod/system/lib64 work/batch_out/rom_files/system/lib64
-              unzip -p work/batch_out/rom_files/framework.jar "ffp/lib64/libnativespoof.so" > work/mod/system/lib64/libnativespoof.so
-              cp work/mod/system/lib64/libnativespoof.so work/batch_out/rom_files/system/lib64/libnativespoof.so
-            fi
-            if unzip -l work/batch_out/rom_files/framework.jar 2>/dev/null | grep -q "ffp/lib/libnativespoof.so"; then
-              mkdir -p work/mod/system/lib
-              unzip -p work/batch_out/rom_files/framework.jar "ffp/lib/libnativespoof.so" > work/mod/system/lib/libnativespoof.so
-            fi
+            curl -fL --proto "=https" --proto-redir "=https" --max-filesize 2147483648 --max-time 900 --retry 3 "$(normalize_url "$FW_URL")" -o work/framework.jar &
+            DL_PIDS+=($!)
+          fi
+          if [ -n "$SVC_URL" ]; then
+            curl -fL --proto "=https" --proto-redir "=https" --max-filesize 2147483648 --max-time 900 --retry 3 "$(normalize_url "$SVC_URL")" -o work/services.jar &
+            DL_PIDS+=($!)
+          fi
+          if [ -n "$MIUI_URL" ]; then
+            curl -fL --proto "=https" --proto-redir "=https" --max-filesize 2147483648 --max-time 900 --retry 3 "$(normalize_url "$MIUI_URL")" -o work/miui-services.jar &
+            DL_PIDS+=($!)
+          fi
+          if [ -n "$SETTINGS_URL" ]; then
+            curl -fL --proto "=https" --proto-redir "=https" --max-filesize 2147483648 --max-time 900 --retry 3 "$(normalize_url "$SETTINGS_URL")" -o work/Settings.apk &
+            DL_PIDS+=($!)
+          fi
+          for pid in "${DL_PIDS[@]}"; do
+            wait "$pid"
+          done
+
+          # Phase 2: Patch framework.jar, services.jar, miui-services.jar, and Settings.apk in parallel
+          PATCH_PIDS=()
+          if [ -n "$FW_URL" ]; then
+            (
+              set -e
+              DEX_MAX_WORKERS=2 python3 server.py --inject work/framework.jar work/batch_out/rom_files/framework.jar --kit "$EFFECTIVE_FW_KIT" --api "$API_LVL"
+              cp work/batch_out/rom_files/framework.jar work/mod/system/framework/framework.jar
+              if unzip -l work/batch_out/rom_files/framework.jar 2>/dev/null | grep -q "ffp/lib64/libnativespoof.so"; then
+                mkdir -p work/mod/system/lib64 work/batch_out/rom_files/system/lib64
+                unzip -p work/batch_out/rom_files/framework.jar "ffp/lib64/libnativespoof.so" > work/mod/system/lib64/libnativespoof.so
+                cp work/mod/system/lib64/libnativespoof.so work/batch_out/rom_files/system/lib64/libnativespoof.so
+              fi
+              if unzip -l work/batch_out/rom_files/framework.jar 2>/dev/null | grep -q "ffp/lib/libnativespoof.so"; then
+                mkdir -p work/mod/system/lib
+                unzip -p work/batch_out/rom_files/framework.jar "ffp/lib/libnativespoof.so" > work/mod/system/lib/libnativespoof.so
+              fi
+            ) &
+            PATCH_PIDS+=($!)
           fi
 
           if [ -n "$SVC_URL" ]; then
-            curl -fL --proto "=https" --proto-redir "=https" --max-filesize 2147483648 --max-time 900 --retry 3 "$(normalize_url "$SVC_URL")" -o work/services.jar
-            python3 server.py --patch-services work/services.jar work/batch_out/rom_files/services.jar --api "$API_LVL"
-            cp work/batch_out/rom_files/services.jar work/mod/system/framework/services.jar
+            (
+              set -e
+              DEX_MAX_WORKERS=2 python3 server.py --patch-services work/services.jar work/batch_out/rom_files/services.jar --api "$API_LVL"
+              cp work/batch_out/rom_files/services.jar work/mod/system/framework/services.jar
+            ) &
+            PATCH_PIDS+=($!)
           fi
 
           if [ -n "$MIUI_URL" ]; then
-            curl -fL --proto "=https" --proto-redir "=https" --max-filesize 2147483648 --max-time 900 --retry 3 "$(normalize_url "$MIUI_URL")" -o work/miui-services.jar
-            python3 server.py --patch-miui-services work/miui-services.jar work/batch_out/rom_files/miui-services.jar --api "$API_LVL"
-            if [ "$API_LVL" -ge 33 ] 2>/dev/null; then
-              mkdir -p work/mod/system/system_ext/framework
-              cp work/batch_out/rom_files/miui-services.jar work/mod/system/system_ext/framework/miui-services.jar
-            else
-              cp work/batch_out/rom_files/miui-services.jar work/mod/system/framework/miui-services.jar
-            fi
+            (
+              set -e
+              DEX_MAX_WORKERS=2 python3 server.py --patch-miui-services work/miui-services.jar work/batch_out/rom_files/miui-services.jar --api "$API_LVL"
+              if [ "$API_LVL" -ge 33 ] 2>/dev/null; then
+                mkdir -p work/mod/system/system_ext/framework
+                cp work/batch_out/rom_files/miui-services.jar work/mod/system/system_ext/framework/miui-services.jar
+              else
+                cp work/batch_out/rom_files/miui-services.jar work/mod/system/framework/miui-services.jar
+              fi
+            ) &
+            PATCH_PIDS+=($!)
           fi
 
           if [ -n "$SETTINGS_URL" ]; then
-            curl -fL --proto "=https" --proto-redir "=https" --max-filesize 2147483648 --max-time 900 --retry 3 "$(normalize_url "$SETTINGS_URL")" -o work/Settings.apk
-            BATCH_SETTINGS_IN="work/Settings.apk"
-            if [[ "$EFFECTIVE_FW_KIT" == ffp_pif* ]]; then
-              FFP_EMBED_IN_SUSLABS=1 python3 ffp_bridge.py --patch-settings "$BATCH_SETTINGS_IN" work/Settings_ffp.apk --api "$API_LVL"
-              BATCH_SETTINGS_IN="work/Settings_ffp.apk"
-            fi
-            python3 server.py --patch-settings "$BATCH_SETTINGS_IN" work/Settings_unsigned.apk --dex .suslabs-cache/suslabs_classes.dex | tee work/batch_settings_meta.log
-            "$BUILD_TOOLS/zipalign" -p -f 4 work/Settings_unsigned.apk work/Settings_aligned.apk
-            cp work/Settings_aligned.apk work/batch_out/rom_files/Settings.apk
-            cp work/batch_out/rom_files/Settings.apk work/mod/system/system_ext/priv-app/Settings/Settings.apk
-            touch work/mod/system/system_ext/priv-app/Settings/.replace
+            (
+              set -e
+              BATCH_SETTINGS_IN="work/Settings.apk"
+              if [[ "$EFFECTIVE_FW_KIT" == ffp_pif* ]]; then
+                FFP_EMBED_IN_SUSLABS=1 python3 ffp_bridge.py --patch-settings "$BATCH_SETTINGS_IN" work/Settings_ffp.apk --api "$API_LVL"
+                BATCH_SETTINGS_IN="work/Settings_ffp.apk"
+              fi
+              python3 server.py --patch-settings "$BATCH_SETTINGS_IN" work/Settings_unsigned.apk --dex .suslabs-cache/suslabs_classes.dex | tee work/batch_settings_meta.log
+              "$BUILD_TOOLS/zipalign" -p -f 4 work/Settings_unsigned.apk work/Settings_aligned.apk
+              cp work/Settings_aligned.apk work/batch_out/rom_files/Settings.apk
+              cp work/batch_out/rom_files/Settings.apk work/mod/system/system_ext/priv-app/Settings/Settings.apk
+              touch work/mod/system/system_ext/priv-app/Settings/.replace
+            ) &
+            PATCH_PIDS+=($!)
           else
             rmdir work/mod/system/system_ext/priv-app/Settings work/mod/system/system_ext/priv-app work/mod/system/system_ext 2>/dev/null || true
           fi
+
+          for pid in "${PATCH_PIDS[@]}"; do
+            wait "$pid"
+          done
 
           if [ -n "$(ls -A work/batch_out/rom_files 2>/dev/null)" ]; then
             # 1. Clean Direct ROM Pack (partition tree only — no module scripts or .replace markers)

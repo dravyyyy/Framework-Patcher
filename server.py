@@ -2472,7 +2472,7 @@ def apkeditor_decode_dex(dex_bytes: bytes, dex_name: str, workspace: Path) -> Pa
         zout.writestr(dex_name, dex_bytes, compress_type=zipfile.ZIP_STORED)
 
     run_cmd([
-        "java", "-Xms128m", f"-Xmx{APKEDITOR_XMX}", "-XX:+UseParallelGC",
+        "java", "-Xms128m", f"-Xmx{APKEDITOR_XMX}", "-XX:+UseParallelGC", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1",
         "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1",
         "-jar", str(APKEDITOR_JAR), "d",
         "-i", str(input_archive), "-o", str(project_dir),
@@ -2666,7 +2666,7 @@ def apkeditor_build_dex(project_dir: Path, built_archive: Path, dex_name: str, d
     built_archive.parent.mkdir(parents=True, exist_ok=True)
     log_path = built_archive.with_suffix(built_archive.suffix + ".log")
     cmd = [
-        "java", "-Xms128m", f"-Xmx{APKEDITOR_XMX}", "-XX:+UseParallelGC",
+        "java", "-Xms128m", f"-Xmx{APKEDITOR_XMX}", "-XX:+UseParallelGC", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1",
         "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1",
         "-jar", str(APKEDITOR_JAR), "b",
         "-i", str(project_dir), "-o", str(built_archive),

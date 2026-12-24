@@ -85,8 +85,6 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
     private static final String PROP_MASTER = "persist.sys.spoof.master";
     private static final String PROP_PIF_GMS = "persist.sys.spoof.pif_gms";
     private static final String PROP_PIF_VENDING = "persist.sys.spoof.pif_vending";
-    private static final String PROP_PHOTOS_SWITCH = "persist.sys.spoof.photos";
-    private static final String PROP_DISABLE_SECURE_WINDOW = "persist.sys.spoof.disable_secure_window";
     private static final String PROP_APP_PREFIX = "persist.sys.spoof.app.";
 
     private static final String PROP_SPOOF_FP = "persist.sys.spoof.fingerprint";
@@ -135,8 +133,6 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
     private CheckBoxPreference mMasterPref;
     private CheckBoxPreference mGmsPref;
     private CheckBoxPreference mVendingPref;
-    private CheckBoxPreference mPhotosPref;
-    private CheckBoxPreference mSecureWindowPref;
 
     private ValuePreference mSelectPifPref;
     private ValuePreference mSelectKeyboxPref;
@@ -185,12 +181,6 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
                     if (SystemProperties.get(PROP_PIF_VENDING, "").isEmpty()) {
                         setPropSafe(PROP_PIF_VENDING, "true");
                     }
-                    if (SystemProperties.get(PROP_PHOTOS_SWITCH, "").isEmpty()) {
-                        setPropSafe(PROP_PHOTOS_SWITCH, "true");
-                    }
-                    if (SystemProperties.get(PROP_DISABLE_SECURE_WINDOW, "").isEmpty()) {
-                        setPropSafe(PROP_DISABLE_SECURE_WINDOW, "true");
-                    }
                 }
                 restartConfiguredProcesses();
                 updateSummaries();
@@ -217,32 +207,6 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
                 boolean enabled = (Boolean) newValue;
                 setPropSafe(PROP_PIF_VENDING, enabled ? "true" : "false");
                 restartGmsProcesses();
-                return true;
-            });
-        }
-
-        mPhotosPref = findPreference(PROP_PHOTOS_SWITCH);
-        if (mPhotosPref != null) {
-            mPhotosPref.setChecked(SystemProperties.getBoolean(PROP_PHOTOS_SWITCH, true));
-            mPhotosPref.setOnPreferenceChangeListener((preference, newValue) -> {
-                boolean enabled = (Boolean) newValue;
-                setPropSafe(PROP_PHOTOS_SWITCH, enabled ? "true" : "false");
-                Toast.makeText(context, "Google Photos: " + (enabled ? "Pixel XL (Unlimited)" : "Disabled"), Toast.LENGTH_SHORT).show();
-                try {
-                    ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
-                    if (am != null) am.killBackgroundProcesses("com.google.android.apps.photos");
-                } catch (Throwable ignored) {}
-                return true;
-            });
-        }
-
-        mSecureWindowPref = findPreference(PROP_DISABLE_SECURE_WINDOW);
-        if (mSecureWindowPref != null) {
-            mSecureWindowPref.setChecked(SystemProperties.getBoolean(PROP_DISABLE_SECURE_WINDOW, true));
-            mSecureWindowPref.setOnPreferenceChangeListener((preference, newValue) -> {
-                boolean enabled = (Boolean) newValue;
-                setPropSafe(PROP_DISABLE_SECURE_WINDOW, enabled ? "true" : "false");
-                Toast.makeText(context, "Secure window flag: " + (enabled ? "Disabled (Screenshots allowed)" : "Enforced"), Toast.LENGTH_SHORT).show();
                 return true;
             });
         }
@@ -298,16 +262,6 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
             });
         }
 
-        // Restart Apps
-        Preference killPref = findPreference("kill_spoofed_apps");
-        if (killPref != null) {
-            killPref.setOnPreferenceClickListener(preference -> {
-                restartConfiguredProcesses();
-                Toast.makeText(context, "Restarted configured applications", Toast.LENGTH_SHORT).show();
-                return true;
-            });
-        }
-
         syncPreferenceStates();
         updateSummaries();
     }
@@ -321,12 +275,6 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
         }
         if (mVendingPref != null) {
             mVendingPref.setChecked(SystemProperties.getBoolean(PROP_PIF_VENDING, true));
-        }
-        if (mPhotosPref != null) {
-            mPhotosPref.setChecked(SystemProperties.getBoolean(PROP_PHOTOS_SWITCH, true));
-        }
-        if (mSecureWindowPref != null) {
-            mSecureWindowPref.setChecked(SystemProperties.getBoolean(PROP_DISABLE_SECURE_WINDOW, true));
         }
     }
 
@@ -1372,15 +1320,16 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
         try {
             ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
             if (am != null) {
-                try {
-                    Method m = am.getClass().getMethod("forceStopPackage", String.class);
-                    m.invoke(am, "com.google.android.gms");
-                    m.invoke(am, "com.android.vending");
-                } catch (Throwable ignored) {
-                    am.killBackgroundProcesses("com.google.android.gms");
-                    am.killBackgroundProcesses("com.android.vending");
+                for (String pkg : new String[] { "com.google.android.gms", "com.android.vending" }) {
+                    try {
+                        Method m = am.getClass().getMethod("forceStopPackage", String.class);
+                        m.invoke(am, pkg);
+                    } catch (Throwable ignored) {
+                        am.killBackgroundProcesses(pkg);
+                    }
                 }
             }
+            Toast.makeText(context, "Google Play Services & Store restarted", Toast.LENGTH_SHORT).show();
         } catch (Throwable ignored) {}
     }
 
@@ -1394,7 +1343,6 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
             List<String> pkgsToKill = new ArrayList<>();
             pkgsToKill.add("com.google.android.gms");
             pkgsToKill.add("com.android.vending");
-            pkgsToKill.add("com.google.android.apps.photos");
 
             JSONObject appConfigs = loadAppConfigs();
             Iterator<String> keys = appConfigs.keys();
@@ -1547,7 +1495,6 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
         androidx.preference.PreferenceCategory catApps = addIntegrityCat(screen, ctx, "app_spoof_category", "App spoofing");
         addIntegrityPref(catApps, ctx, "manage_app_spoof", "Configured applications", "Select apps and choose specific device profiles", 2);
         addIntegrityPref(catApps, ctx, "manage_custom_profiles", "Custom device profiles", "Create, edit, and save custom device models", 2);
-        addIntegrityPref(catApps, ctx, "kill_spoofed_apps", "Restart spoofed applications", "Force stop configured apps to apply changes immediately", 0);
     }
 
 }

@@ -153,8 +153,10 @@ public abstract class BaseSusLabsFragment extends MiuiSettingsPreferenceFragment
             if (ok && forceStopTarget) {
                 if (SusLabsStore.KEY_GPHOTOS.equals(key)) {
                     SusLabsStore.forceStopPackage(c, SusLabsStore.PKG_PHOTOS);
+                    postToast("Google Photos " + (checked ? "enabled" : "disabled") + " • App restarted");
                 } else if (SusLabsStore.KEY_120FPS.equals(key)) {
                     SusLabsStore.forceStopPackages(c, SusLabsStore.GAME_PACKAGES);
+                    postToast("120FPS unlock " + (checked ? "enabled" : "disabled") + " • Games restarted");
                 }
             }
             if (!ok) {

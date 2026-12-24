@@ -34,19 +34,7 @@
             android:summary="Spoof Store identity (Pixel 6a Beta profile)"
             android:defaultValue="true" />
 
-        <com.android.settingslib.miuisettings.preference.CheckBoxPreference
-            android:key="persist.sys.spoof.photos"
-            android:title="Google Photos"
-            android:summary="Unlimited original-quality backup (Pixel XL)"
-            android:defaultValue="true" />
-
-        <com.android.settingslib.miuisettings.preference.CheckBoxPreference
-            android:key="persist.sys.spoof.disable_secure_window"
-            android:title="Disable secure window flag"
-            android:summary="Allow screenshots and screen recording across all apps"
-            android:defaultValue="true" />
-
-    </com.android.settingslib.miuisettings.preference.PreferenceCategory>
+</com.android.settingslib.miuisettings.preference.PreferenceCategory>
 
     <!-- PLAY INTEGRITY PROFILE (PIF) -->
     <com.android.settingslib.miuisettings.preference.PreferenceCategory
@@ -101,11 +89,6 @@
             android:summary="Create, edit, and save custom device models"
             settings:showRightArrow="true" />
 
-        <com.android.settingslib.miuisettings.preference.Preference
-            android:key="kill_spoofed_apps"
-            android:title="Restart spoofed applications"
-            android:summary="Force stop configured apps to apply changes immediately" />
-
-    </com.android.settingslib.miuisettings.preference.PreferenceCategory>
+</com.android.settingslib.miuisettings.preference.PreferenceCategory>
 
 </PreferenceScreen>

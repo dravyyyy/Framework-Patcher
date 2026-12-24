@@ -25,18 +25,33 @@ public class SusLabsHiddenAppsFragment extends BaseSusLabsFragment {
     @Override
     protected void buildScreen(Context ctx, PreferenceScreen screen) {
         PreferenceCategory catHide = addCategory(ctx, screen, "Framework Root Hiding");
-        swRootHide = addGlobalFlagSwitch(ctx, catHide,
-                SusLabsStore.KEY_ROOTHIDE,
+        swRootHide = addSwitch(ctx, catHide,
                 "Root hiding (Smali v2.4)",
                 "Hide root managers, custom apps, ADB/Dev flags & verified-boot props",
-                true, false);
+                true,
+                (checked) -> runAsync(() -> {
+                    Context c = appCtx;
+                    if (c == null) return;
+                    boolean ok = SusLabsStore.setFlag(c, SusLabsStore.KEY_ROOTHIDE, checked);
+                    if (ok) {
+                        SusLabsStore.forceStopPackage(c, "com.google.android.gms");
+                        SusLabsStore.forceStopPackage(c, "com.android.vending");
+                        postToast("Root hiding " + (checked ? "enabled" : "disabled") + " • GMS restarted");
+                    } else {
+                        postToast("Failed to update Root hiding");
+                    }
+                }));
         addAction(ctx, catHide,
                 "Clear custom hidden app list",
                 "Unhide all custom-selected apps (built-in root apps stay hidden)",
                 () -> runAsync(() -> {
                     Context c = appCtx;
                     boolean ok = c != null && SusLabsStore.clearCustomHiddenApps(c);
-                    postToast(ok ? "Custom hidden app list cleared" : "Clear failed");
+                    if (ok) {
+                        SusLabsStore.forceStopPackage(c, "com.google.android.gms");
+                        SusLabsStore.forceStopPackage(c, "com.android.vending");
+                    }
+                    postToast(ok ? "Custom hidden app list cleared • GMS restarted" : "Clear failed");
                     refreshStates();
                 }));
 
