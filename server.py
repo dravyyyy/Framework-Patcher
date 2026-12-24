@@ -4552,6 +4552,198 @@ def _find_advance_settings_entry(zin: zipfile.ZipFile) -> str:
     return best_name
 
 
+
+def _patch_dex_mmetma_fold_hooks(dex_bytes: bytes) -> tuple[bytes, list[str]]:
+    """Pure-Python binary DEX patcher for @MMETMA's HyperOS Settings main-page hook:
+      1. isSupportFoldScreenSettings()Z -> const/4 v0, 0x1; return v0
+      2. Lcom/android/settings/foldSettings/MiuiFoldScreenSettings;->displayResourceTilesToScreen(Landroidx/preference/PreferenceScreen;)V -> return-void
+    Runs in-place in milliseconds with zero APKEditor overhead and refreshes DEX SHA-1 + Adler-32.
+    """
+    if (
+        len(dex_bytes) < 112
+        or (b"isSupportFoldScreenSettings" not in dex_bytes and b"MiuiFoldScreenSettings" not in dex_bytes)
+    ):
+        return dex_bytes, []
+
+    buf = bytearray(dex_bytes)
+
+    def _read_uleb(pos: int) -> tuple[int, int]:
+        res = shift = 0
+        while True:
+            b = buf[pos]
+            pos += 1
+            res |= (b & 0x7F) << shift
+            if not (b & 0x80):
+                return res, pos
+            shift += 7
+
+    str_cnt, str_off = struct.unpack_from("<II", buf, 56)
+    typ_cnt, typ_off = struct.unpack_from("<II", buf, 64)
+    pro_cnt, pro_off = struct.unpack_from("<II", buf, 72)
+    mth_cnt, mth_off = struct.unpack_from("<II", buf, 88)
+    cls_cnt, cls_off = struct.unpack_from("<II", buf, 96)
+
+    def _get_str(sidx: int) -> str:
+        if sidx >= str_cnt:
+            return ""
+        soff = struct.unpack_from("<I", buf, str_off + sidx * 4)[0]
+        _, sp = _read_uleb(soff)
+        end = buf.find(0, sp)
+        return buf[sp:end].decode("utf-8", errors="replace") if end >= 0 else ""
+
+    def _get_type(tidx: int) -> str:
+        if tidx >= typ_cnt:
+            return ""
+        return _get_str(struct.unpack_from("<I", buf, typ_off + tidx * 4)[0])
+
+    # Identify target method_idx values
+    fold_support_mids: set[int] = set()
+    fold_tiles_mids: set[int] = set()
+    for mid in range(mth_cnt):
+        c_idx, p_idx, n_idx = struct.unpack_from("<HHI", buf, mth_off + mid * 8)
+        mname = _get_str(n_idx)
+        if mname == "isSupportFoldScreenSettings":
+            # Check return type Z and 0 params
+            if p_idx < pro_cnt:
+                _, ret_tidx, params_off = struct.unpack_from("<III", buf, pro_off + p_idx * 12)
+                if _get_type(ret_tidx) == "Z" and params_off == 0:
+                    fold_support_mids.add(mid)
+        elif mname == "displayResourceTilesToScreen":
+            if _get_type(c_idx) == "Lcom/android/settings/foldSettings/MiuiFoldScreenSettings;":
+                if p_idx < pro_cnt:
+                    _, ret_tidx, _ = struct.unpack_from("<III", buf, pro_off + p_idx * 12)
+                    if _get_type(ret_tidx) == "V":
+                        fold_tiles_mids.add(mid)
+
+    if not fold_support_mids and not fold_tiles_mids:
+        return dex_bytes, []
+
+    patched_names: list[str] = []
+    for ci in range(cls_cnt):
+        cd_off = struct.unpack_from("<I", buf, cls_off + ci * 32 + 24)[0]
+        if not cd_off:
+            continue
+        p = cd_off
+        sf, p = _read_uleb(p)
+        if_, p = _read_uleb(p)
+        dm, p = _read_uleb(p)
+        vm, p = _read_uleb(p)
+        for _ in range(sf + if_):
+            _, p = _read_uleb(p)
+            _, p = _read_uleb(p)
+        for count in (dm, vm):
+            mid = 0
+            for _ in range(count):
+                diff, p = _read_uleb(p)
+                mid += diff
+                _, p = _read_uleb(p)
+                coff, p = _read_uleb(p)
+                if not coff:
+                    continue
+                if mid in fold_support_mids:
+                    regs_sz, ins_sz, outs_sz, tries_sz, _, insns_sz = struct.unpack_from("<HHHHII", buf, coff)
+                    if regs_sz >= 1 and insns_sz >= 2:
+                        # Zero tries_size & debug_info_off, write const/4 v0, 0x1; return v0; pad with nop
+                        struct.pack_into("<HHI", buf, coff + 4, 0, 0, 0)
+                        struct.pack_into("<HH", buf, coff + 16, 0x1012, 0x000F)
+                        for k in range(2, insns_sz):
+                            struct.pack_into("<H", buf, coff + 16 + k * 2, 0x0000)
+                        patched_names.append("isSupportFoldScreenSettings()Z")
+                elif mid in fold_tiles_mids:
+                    regs_sz, ins_sz, outs_sz, tries_sz, _, insns_sz = struct.unpack_from("<HHHHII", buf, coff)
+                    if insns_sz >= 1:
+                        # Zero tries_size & debug_info_off, write return-void; pad with nop
+                        struct.pack_into("<HHI", buf, coff + 4, 0, 0, 0)
+                        struct.pack_into("<H", buf, coff + 16, 0x000E)
+                        for k in range(1, insns_sz):
+                            struct.pack_into("<H", buf, coff + 16 + k * 2, 0x0000)
+                        patched_names.append("MiuiFoldScreenSettings.displayResourceTilesToScreen")
+
+    if patched_names:
+        sha1 = hashlib.sha1(buf[32:]).digest()
+        buf[12:32] = sha1
+        adler = zlib.adler32(buf[12:]) & 0xFFFFFFFF
+        struct.pack_into("<I", buf, 8, adler)
+        return bytes(buf), patched_names
+    return dex_bytes, []
+
+
+def _hijack_fold_header_axml(xml_bytes: bytes) -> tuple[bytes, bool]:
+    """Redirect the native MiuiFoldScreenSettings main-page <header> directly to Sus Labs."""
+    axml = BinaryAxml(xml_bytes)
+    fold_cls = "com.android.settings.foldSettings.MiuiFoldScreenSettings"
+    if fold_cls not in axml.strings:
+        return xml_bytes, False
+
+    frag_cls = "com.android.settings.suslabs.SusLabsFragment"
+    axml.ensure_attr_name("title", ATTR_TITLE)
+    axml.ensure_attr_name("summary", ATTR_SUMMARY)
+    axml.ensure_attr_name("fragment", ATTR_FRAGMENT)
+
+    frag_name_idx = axml.res_map.index(ATTR_FRAGMENT)
+    title_name_idx = axml.res_map.index(ATTR_TITLE)
+    fold_str_idx = axml.strings.index(fold_cls)
+    sus_frag_idx = axml.ensure_string(frag_cls)
+    sus_title_idx = axml.ensure_string("Sus Labs")
+
+    changed = False
+    for t, buf in axml.chunks:
+        if t != RES_XML_START_ELEMENT_TYPE:
+            continue
+        tag = axml.get_str(struct.unpack_from("<I", buf, 20)[0])
+        if tag != "header":
+            continue
+        hsz = struct.unpack_from("<H", buf, 2)[0]
+        attr_start, attr_size, attr_cnt = struct.unpack_from("<HHH", buf, 24)
+        base = hsz + attr_start
+        is_fold_header = False
+        for k in range(attr_cnt):
+            aoff = base + k * attr_size
+            _, aname, araw = struct.unpack_from("<III", buf, aoff)
+            if aname == frag_name_idx and buf[aoff + 15] == TYPE_STRING:
+                if struct.unpack_from("<I", buf, aoff + 16)[0] == fold_str_idx:
+                    is_fold_header = True
+                    break
+        if not is_fold_header:
+            continue
+        for k in range(attr_cnt):
+            aoff = base + k * attr_size
+            _, aname, _ = struct.unpack_from("<III", buf, aoff)
+            if aname == frag_name_idx:
+                struct.pack_into("<I", buf, aoff + 8, sus_frag_idx)
+                buf[aoff + 15] = TYPE_STRING
+                struct.pack_into("<I", buf, aoff + 16, sus_frag_idx)
+                changed = True
+            elif aname == title_name_idx:
+                struct.pack_into("<I", buf, aoff + 8, sus_title_idx)
+                buf[aoff + 15] = TYPE_STRING
+                struct.pack_into("<I", buf, aoff + 16, sus_title_idx)
+                changed = True
+
+    return (axml.to_bytes(), True) if changed else (xml_bytes, False)
+
+
+def _find_fold_screen_settings_entry(zin: zipfile.ZipFile) -> str:
+    """Locate res/xml/fold_screen_settings.xml (or shortened equivalent) inside Settings.apk."""
+    names = set(zin.namelist())
+    if "res/xml/fold_screen_settings.xml" in names:
+        return "res/xml/fold_screen_settings.xml"
+    for info in zin.infolist():
+        fn = info.filename
+        if info.is_dir() or not fn.startswith("res/") or not fn.endswith(".xml"):
+            continue
+        if info.file_size < 64 or info.file_size > 131072:
+            continue
+        raw = zin.read(fn)
+        if b"fold_screen_settings" in raw or "fold_screen_settings".encode("utf-16le") in raw:
+            try:
+                if BinaryAxml(raw).root_tag() == "PreferenceScreen":
+                    return fn
+            except Exception:
+                pass
+    return ""
+
+
 def patch_settings_apk_suslabs(apk_path: Path, dex_path: Path, out_apk_path: Path) -> dict:
     """Integrate SusLabsFragment directly into Settings.apk (MMETMA-style android:fragment hook):
       - Zero AndroidManifest.xml modifications (prevents manifest parse/bootloop issues)
@@ -4573,36 +4765,49 @@ def patch_settings_apk_suslabs(apk_path: Path, dex_path: Path, out_apk_path: Pat
             for n in names
         )
 
-        # Patch BOTH main Settings headers AND Additional Settings (HyperOS 3/4 other_personal_settings.xml)
-        # so Sus Labs is guaranteed visible even if HyperOS 4 filters custom top-level <header> entries.
+        # Main-page Settings integration (@MMETMA Fold Screen slot + main-page settings_headers.xml).
+        # No Additional settings (other_personal_settings.xml) duplicate.
         headers_xmls = _find_all_settings_headers_entries(zin)
-        advance_xml = _find_advance_settings_entry(zin)
+        fold_xml = _find_fold_screen_settings_entry(zin)
         target_xmls: list[str] = list(headers_xmls)
-        if advance_xml and advance_xml not in target_xmls:
-            target_xmls.append(advance_xml)
+        if fold_xml and fold_xml not in target_xmls:
+            target_xmls.append(fold_xml)
         if not target_xmls:
-            raise RuntimeError("Could not locate settings_headers.xml or other_personal_settings.xml in Settings.apk")
+            raise RuntimeError("Could not locate settings_headers.xml or fold_screen_settings.xml in Settings.apk")
 
         patched_xml_map: dict[str, bytes] = {}
         for xml_fn in target_xmls:
-            p_bytes, p_ok = patch_headers_axml(zin.read(xml_fn))
-            if p_ok:
-                patched_xml_map[xml_fn] = p_bytes
+            raw_xml = zin.read(xml_fn)
+            # First try hijacking the native MiuiFoldScreenSettings main-page header directly to Sus Labs
+            hj_bytes, hj_ok = _hijack_fold_header_axml(raw_xml)
+            if hj_ok:
+                patched_xml_map[xml_fn] = hj_bytes
+            else:
+                p_bytes, p_ok = patch_headers_axml(raw_xml)
+                if p_ok:
+                    patched_xml_map[xml_fn] = p_bytes
         target_xml = ", ".join(target_xmls)
         headers_patched = bool(patched_xml_map)
 
         existing_dexes = [n for n in names if re.match(r"^classes\d*\.dex$", n)]
         already_has_suslabs = False
         target_dex_name = ""
+        patched_dex_map: dict[str, bytes] = {}
+        mmetma_hooks_applied: list[str] = []
         for dname in existing_dexes:
-            _, classes = dex_info(zin.read(dname))
+            dbytes = zin.read(dname)
+            _, classes = dex_info(dbytes)
             if (
                 "Lcom/android/settings/suslabs/SusLabsFragment;" in classes
                 or "Lcom/android/settings/suslabs/SusLabsActivity;" in classes
             ):
                 already_has_suslabs = True
                 target_dex_name = dname
-                break
+            else:
+                new_dbytes, hooks = _patch_dex_mmetma_fold_hooks(dbytes)
+                if hooks:
+                    patched_dex_map[dname] = new_dbytes
+                    mmetma_hooks_applied.extend(hooks)
 
         if not already_has_suslabs:
             next_idx = (max(dex_sort_key(n) for n in existing_dexes) + 1) if existing_dexes else 2
@@ -4624,6 +4829,8 @@ def patch_settings_apk_suslabs(apk_path: Path, dex_path: Path, out_apk_path: Pat
 
                 if fn in patched_xml_map:
                     data = patched_xml_map[fn]
+                elif fn in patched_dex_map:
+                    data = patched_dex_map[fn]
                 elif already_has_suslabs and fn == target_dex_name:
                     data = dex_bytes
                 else:
@@ -4647,6 +4854,7 @@ def patch_settings_apk_suslabs(apk_path: Path, dex_path: Path, out_apk_path: Pat
         "preserve_signature": has_v1_sig,
         "headers_xml": target_xml,
         "headers_patched": headers_patched,
+        "mmetma_fold_hooks": mmetma_hooks_applied,
         "injected_dex": target_dex_name,
         "output_apk": str(out_apk_path),
         "note": "Original platform META-INF preserved (zipalign only, no re-sign needed under CorePatch/DSV)."
