@@ -2472,7 +2472,7 @@ def apkeditor_decode_dex(dex_bytes: bytes, dex_name: str, workspace: Path) -> Pa
         zout.writestr(dex_name, dex_bytes, compress_type=zipfile.ZIP_STORED)
 
     run_cmd([
-        "java", "-Xms128m", f"-Xmx{APKEDITOR_XMX}", "-XX:+UseParallelGC", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1",
+        "java", "-Xms128m", f"-Xmx{APKEDITOR_XMX}", "-XX:+UseParallelGC",
         "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1",
         "-jar", str(APKEDITOR_JAR), "d",
         "-i", str(input_archive), "-o", str(project_dir),
@@ -2486,9 +2486,11 @@ def apkeditor_decode_dex(dex_bytes: bytes, dex_name: str, workspace: Path) -> Pa
             f"APKEditor did not produce smali files for {dex_name} "
             f"(expected {smali_dir})."
         )
-    fixed_poly = _fix_apkeditor_polymorphic_ranges(smali_dir)
-    if fixed_poly:
-        print(f"[apkeditor] Repaired invoke-polymorphic/range in {fixed_poly} smali file(s) of {dex_name}", flush=True)
+    # Fast pre-check: invoke-polymorphic/range only exists in DEX files referencing MethodHandle or VarHandle
+    if b"Ljava/lang/invoke/MethodHandle;" in dex_bytes or b"Ljava/lang/invoke/VarHandle;" in dex_bytes:
+        fixed_poly = _fix_apkeditor_polymorphic_ranges(smali_dir)
+        if fixed_poly:
+            print(f"[apkeditor] Repaired invoke-polymorphic/range in {fixed_poly} smali file(s) of {dex_name}", flush=True)
     return smali_dir
 
 
@@ -2666,7 +2668,7 @@ def apkeditor_build_dex(project_dir: Path, built_archive: Path, dex_name: str, d
     built_archive.parent.mkdir(parents=True, exist_ok=True)
     log_path = built_archive.with_suffix(built_archive.suffix + ".log")
     cmd = [
-        "java", "-Xms128m", f"-Xmx{APKEDITOR_XMX}", "-XX:+UseParallelGC", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1",
+        "java", "-Xms128m", f"-Xmx{APKEDITOR_XMX}", "-XX:+UseParallelGC",
         "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1",
         "-jar", str(APKEDITOR_JAR), "b",
         "-i", str(project_dir), "-o", str(built_archive),

@@ -180,10 +180,8 @@ def patch_settings(
     ui_dex = settings_work / "ffp_integrity_ui.dex"
     compiled_ui_dex = spoof_dir / "bin/spoof_ui.dex"
     if compiled_ui_dex.is_file() and compiled_ui_dex.stat().st_size > 0:
-        print("[*] Converting compiled spoof_ui.dex via APKEditor for target Android API...")
-        ui_stage = settings_work / "compiled_ui_stage"
-        disassemble_dex(compiled_ui_dex, ui_stage)
-        assemble_smali(ui_stage, ui_dex)
+        print("[*] Using pre-compiled d8 spoof_ui.dex directly (skipping redundant APKEditor round-trip)...")
+        shutil.copy2(compiled_ui_dex, ui_dex)
     else:
         print("[*] Assembling Integrity UI Smali into standalone DEX...")
         _assemble_ui_dex(smali_sources, seed_dex, settings_work, ui_dex)
@@ -267,8 +265,12 @@ def patch_settings(
                 zout.writestr(zi, dex_bytes, compress_type=zipfile.ZIP_STORED)
 
     settings_out.parent.mkdir(parents=True, exist_ok=True)
-    print(f"[*] Zipaligning Settings.apk -> {settings_out}...")
-    run_cmd(["zipalign", "-f", "-p", "4", str(unaligned), str(settings_out)])
+    if embed_in_suslabs:
+        # Intermediate APK will be patched by server.py and zipaligned once at the end
+        shutil.move(str(unaligned), str(settings_out))
+    else:
+        print(f"[*] Zipaligning Settings.apk -> {settings_out}...")
+        run_cmd(["zipalign", "-f", "-p", "4", str(unaligned), str(settings_out)])
     print(
         f"[+] Generated Settings.apk ({settings_out.stat().st_size / 1024 / 1024:.2f} MB, SHA-256: {sha256_file(settings_out)})"
     )
