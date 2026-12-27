@@ -2308,7 +2308,7 @@ def run_cmd(cmd: list[str], timeout: int | None = None) -> str:
 
 
 def dex_version_for_api(api_level: int, source_version: str | int | None = None) -> int:
-    """Choose a DEX format, promoting Android 17 output to DEX 041."""
+    """Choose a DEX format, promoting Android 17 output to DEX 041 while preserving stock 039/040."""
     try:
         existing = int(source_version) if source_version is not None else 0
     except (TypeError, ValueError):
@@ -2316,19 +2316,19 @@ def dex_version_for_api(api_level: int, source_version: str | int | None = None)
 
     if api_level >= 37:
         return max(existing, 41)
-    # DEX 041 (container format) is only for Android 17 / API 37. Android 16 treats it as
-    # experimental and Android 15 predates it, so API 35/36 stay on DEX 040.
-    if api_level >= 30:
-        target = 40
-    elif api_level >= 28:
-        target = 39
-    elif api_level >= 26:
-        target = 38
-    elif api_level >= 24:
-        target = 37
-    else:
-        target = 35
-    return max(existing, target)
+    # Preserve stock DEX version on Android 12-16 (e.g. MIUI 13 stock DEX 039) so APKEditor
+    # does not unnecessarily promote 039 -> 040 and misalign hiddenapi class data.
+    if existing >= 35:
+        return existing
+    if api_level >= 33:
+        return 40
+    if api_level >= 28:
+        return 39
+    if api_level >= 26:
+        return 38
+    if api_level >= 24:
+        return 37
+    return 35
 
 
 def validate_rebuilt_dex(dex_bytes: bytes, expected_version: int, dex_name: str) -> None:
@@ -2658,6 +2658,44 @@ def _fix_dex_polymorphic_range_counts(dex_bytes: bytes, dex_name: str) -> bytes:
     return dex_bytes
 
 
+def strip_hiddenapi_section(dex_bytes: bytes, dex_name: str = "classes.dex") -> bytes:
+    """Remove misaligned 0xF000 hiddenapi_class_data_item emitted by APKEditor on DEX <= 040."""
+    if len(dex_bytes) < 112 or not dex_bytes.startswith(b"dex\n") or dex_bytes[4:7] >= b"041":
+        return dex_bytes
+    buf = bytearray(dex_bytes)
+    map_off = struct.unpack_from("<I", buf, 0x34)[0]
+    data_off = struct.unpack_from("<I", buf, 0x6C)[0]
+    if map_off == 0 or map_off + 4 > len(buf):
+        return dex_bytes
+    count = struct.unpack_from("<I", buf, map_off)[0]
+    if map_off + 4 + count * 12 > len(buf):
+        return dex_bytes
+    items = [struct.unpack_from("<HHII", buf, map_off + 4 + i * 12) for i in range(count)]
+    hidden = [it for it in items if it[0] == 0xF000]
+    if not hidden:
+        return dex_bytes
+
+    h_off = hidden[0][3]
+    after = [it for it in items if it[3] > h_off]
+    if len(after) == 1 and after[0][0] == 0x1000:
+        kept = [(t, u, s, (h_off if t == 0x1000 else o)) for (t, u, s, o) in items if t != 0xF000]
+        new_map = struct.pack("<I", len(kept)) + b"".join(struct.pack("<HHII", *it) for it in kept)
+        buf = buf[:h_off] + new_map
+        struct.pack_into("<I", buf, 0x20, len(buf))             # file_size
+        struct.pack_into("<I", buf, 0x34, h_off)                # map_off
+        struct.pack_into("<I", buf, 0x68, len(buf) - data_off)  # data_size
+    else:
+        class_defs_size = struct.unpack_from("<I", buf, 0x60)[0]
+        end_off = h_off + 4 + class_defs_size * 4
+        if end_off <= len(buf):
+            buf[h_off + 4 : end_off] = b"\x00" * (class_defs_size * 4)
+
+    buf[12:32] = hashlib.sha1(buf[32:]).digest()
+    struct.pack_into("<I", buf, 8, zlib.adler32(buf[12:]) & 0xFFFFFFFF)
+    print(f"[dex] Stripped 0xF000 hiddenapi section from {dex_name} ({len(dex_bytes)} -> {len(buf)} bytes)", flush=True)
+    return bytes(buf)
+
+
 def apkeditor_build_dex(project_dir: Path, built_archive: Path, dex_name: str, dex_version: int) -> bytes:
     """Build one DEX with APKEditor and validate the completed archive.
 
@@ -2729,6 +2767,7 @@ def apkeditor_build_dex(project_dir: Path, built_archive: Path, dex_name: str, d
         raise RuntimeError(f"APKEditor produced an unreadable archive for {dex_name}: {exc}") from exc
 
     rebuilt = _fix_dex_polymorphic_range_counts(rebuilt, dex_name)
+    rebuilt = strip_hiddenapi_section(rebuilt, dex_name)
     validate_rebuilt_dex(rebuilt, dex_version, dex_name)
     return rebuilt
 
