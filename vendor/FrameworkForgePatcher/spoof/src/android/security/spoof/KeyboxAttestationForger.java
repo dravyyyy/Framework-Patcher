@@ -107,6 +107,20 @@ public final class KeyboxAttestationForger {
 
     private static volatile String sCachedXmlHash = null;
     private static volatile ParsedKeybox sCachedKeybox = null;
+    private static volatile java.security.KeyPair sSoftAttestKeyPair = null;
+
+    private static java.security.KeyPair getOrCreateSoftAttestKeyPair() throws Exception {
+        if (sSoftAttestKeyPair == null) {
+            synchronized (KeyboxAttestationForger.class) {
+                if (sSoftAttestKeyPair == null) {
+                    java.security.KeyPairGenerator kpg = java.security.KeyPairGenerator.getInstance("EC");
+                    kpg.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
+                    sSoftAttestKeyPair = kpg.generateKeyPair();
+                }
+            }
+        }
+        return sSoftAttestKeyPair;
+    }
 
     private KeyboxAttestationForger() {}
 
@@ -197,18 +211,6 @@ public final class KeyboxAttestationForger {
         if (origChain == null || origChain.length == 0 || !(origChain[0] instanceof X509Certificate)) {
             return null;
         }
-        // Preserve App Attest Key-signed leaves (length 1, non-self-signed):
-        // App Attest Key itself (chainLen >= 2) is already forged with the keybox;
-        // re-signing a length-1 leaf with O=TEE breaks its App Attest Key signature.
-        if (origChain.length == 1) {
-            X509Certificate leaf = (X509Certificate) origChain[0];
-            if (leaf.getIssuerX500Principal() != null
-                    && !leaf.getIssuerX500Principal().equals(leaf.getSubjectX500Principal())) {
-                Log.i(TAG, "Preserving App Attest Key-signed leaf (issuer="
-                        + leaf.getIssuerX500Principal().getName() + ")");
-                return origChain;
-            }
-        }
         ParsedKeybox kb = parseKeyboxXml(keyboxXml);
         if (kb == null || !kb.isValid()) {
             return null;
@@ -222,9 +224,17 @@ public final class KeyboxAttestationForger {
                 return null;
             }
 
-            boolean isRsaSigner = "RSA".equals(entry.algorithm);
+            String subjName = origLeaf.getSubjectX500Principal() != null ? origLeaf.getSubjectX500Principal().getName() : "";
+            String issName  = origLeaf.getIssuerX500Principal()  != null ? origLeaf.getIssuerX500Principal().getName()  : "";
+            boolean isInnerAttestLeaf = (origChain.length == 1) && !issName.isEmpty() && !issName.equals(subjName);
+            boolean isAppAttestKey = (origChain.length >= 2)
+                    && (subjName.contains("App Attest Key") || origLeaf.getBasicConstraints() >= 0);
+
+            java.security.KeyPair softKp = (isInnerAttestLeaf || isAppAttestKey) ? getOrCreateSoftAttestKeyPair() : null;
+            boolean isRsaSigner = !isInnerAttestLeaf && "RSA".equals(entry.algorithm);
             byte[] sigAlgDer = isRsaSigner ? ALG_RSA_SHA256 : ALG_ECDSA_SHA256;
             String jcaSigAlg = isRsaSigner ? "SHA256withRSA" : "SHA256withECDSA";
+            PrivateKey signingKey = isInnerAttestLeaf ? softKp.getPrivate() : entry.privateKey;
 
             byte[] leafDer = origLeaf.getEncoded();
             DerNode certSeq = readTlv(leafDer, 0);
@@ -247,10 +257,14 @@ public final class KeyboxAttestationForger {
 
             newTbsFields.add(tbsChildren.get(idx).raw);                                  // serialNumber
             newTbsFields.add(sigAlgDer);                                                 // signature AlgorithmIdentifier
-            newTbsFields.add(entry.certChain[0].getSubjectX500Principal().getEncoded()); // issuer == keybox[0] subject
+            newTbsFields.add(isInnerAttestLeaf
+                    ? tbsChildren.get(idx + 2).raw
+                    : entry.certChain[0].getSubjectX500Principal().getEncoded());         // issuer
             newTbsFields.add(tbsChildren.get(idx + 3).raw);                              // validity
             newTbsFields.add(tbsChildren.get(idx + 4).raw);                              // subject
-            newTbsFields.add(origLeaf.getPublicKey().getEncoded());                      // exact TEE public key
+            newTbsFields.add(isAppAttestKey
+                    ? softKp.getPublic().getEncoded()
+                    : origLeaf.getPublicKey().getEncoded());                             // public key
 
             int osVerInt = parseOsVersionInt(spoofRelease);
             int osPatchYm = parsePatchYm(spoofSecurityPatch);
@@ -281,7 +295,7 @@ public final class KeyboxAttestationForger {
 
             byte[] newTbsDer = derSeq(newTbsFields);
             Signature signer = Signature.getInstance(jcaSigAlg);
-            signer.initSign(entry.privateKey);
+            signer.initSign(signingKey);
             signer.update(newTbsDer);
             byte[] sigBytes = signer.sign();
 
@@ -298,9 +312,14 @@ public final class KeyboxAttestationForger {
             CertificateFactory cf = CertificateFactory.getInstance("X.509");
             X509Certificate forgedLeaf = (X509Certificate) cf.generateCertificate(new ByteArrayInputStream(finalCertDer));
 
-            Certificate[] outChain = new Certificate[entry.certChain.length + 1];
-            outChain[0] = forgedLeaf;
-            System.arraycopy(entry.certChain, 0, outChain, 1, entry.certChain.length);
+            Certificate[] outChain;
+            if (isInnerAttestLeaf) {
+                outChain = new Certificate[] { forgedLeaf };
+            } else {
+                outChain = new Certificate[entry.certChain.length + 1];
+                outChain[0] = forgedLeaf;
+                System.arraycopy(entry.certChain, 0, outChain, 1, entry.certChain.length);
+            }
 
             Log.i(TAG, "Forged & signed leaf cert with keybox " + entry.algorithm
                     + " key (attestPatched=" + patchedAttest + ", osVer=" + osVerInt

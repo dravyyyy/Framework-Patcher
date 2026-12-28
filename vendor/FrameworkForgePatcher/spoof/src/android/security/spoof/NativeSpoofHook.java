@@ -538,19 +538,7 @@ public final class NativeSpoofHook {
     }
 
     public static boolean shouldBlockAttestKey() {
-        try {
-            if (!isMasterEnabled()) return false;
-            String pkg = sCurrentPackageName;
-            if (pkg == null || pkg.isEmpty()) {
-                pkg = ActivityThread.currentPackageName();
-            }
-            boolean isTarget = "com.google.android.gms".equals(pkg)
-                    || "com.android.vending".equals(pkg)
-                    || "io.github.vvb2060.keyattestation".equals(pkg);
-            return isTarget && loadKeyboxXmlContent() != null;
-        } catch (Throwable ignored) {
-            return false;
-        }
+        return false;
     }
 
     public static Certificate[] interceptCertificateChain(Certificate[] chain) {
