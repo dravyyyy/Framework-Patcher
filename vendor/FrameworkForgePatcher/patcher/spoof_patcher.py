@@ -174,6 +174,23 @@ def patch_system_properties(content: str) -> str:
 
 
 
+def patch_keygen_parameter_spec(content: str) -> str:
+    resolved = _resolve_method_header(content, ".method public getAttestKeyAlias()Ljava/lang/String;")
+    if not resolved:
+        raise ValueError("Could not find getAttestKeyAlias() in KeyGenParameterSpec.smali")
+    if "NativeSpoofHook;->shouldBlockAttestKey" in content:
+        return content
+    hook = '''    # --- Native Spoof Block AttestKey Hook ---
+    invoke-static {}, Landroid/security/spoof/NativeSpoofHook;->shouldBlockAttestKey()Z
+    move-result v0
+    if-eqz v0, :cond_stock_attest_key
+    const/4 v0, 0x0
+    return-object v0
+    :cond_stock_attest_key
+    # -----------------------------------------'''
+    return inject_after_prologue(content, resolved, hook, "KeyGenParameterSpec.getAttestKeyAlias", min_locals=1)
+
+
 def patch_keystore_spi(content: str) -> str:
     sig = "engineGetCertificateChain(Ljava/lang/String;)[Ljava/security/cert/Certificate;"
     idx = content.find(sig)
@@ -434,6 +451,7 @@ def patch_framework(
             ("android/os/Build$VERSION.smali", patch_build_version_fields, False),
             ("android/security/keystore2/AndroidKeyStoreSpi.smali", patch_keystore_spi, True),
             ("android/security/keystore/AndroidKeyStoreSpi.smali", patch_keystore_spi, True),
+            ("android/security/keystore/KeyGenParameterSpec.smali", patch_keygen_parameter_spec, True),
             ("android/os/SystemProperties.smali", patch_system_properties, False),
         ]:
             _queue(rel, fn, optional=opt)
