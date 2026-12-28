@@ -19,27 +19,27 @@ public class SusLabsSystemFragment extends BaseSusLabsFragment {
 
     @Override
     protected void buildScreen(Context ctx, PreferenceScreen screen) {
-        PreferenceCategory catHooks = addCategory(ctx, screen, "Live System Server Hooks");
+        PreferenceCategory catHooks = addCategory(ctx, screen, "System Hooks");
         swFlagSecure = addGlobalFlagSwitch(ctx, catHooks,
                 SusLabsStore.KEY_FLAG_SECURE,
                 "Disable FLAG_SECURE",
-                "Allow screenshots & screen recording in banking and private tabs",
+                "Allow screenshots in protected apps",
                 true, false);
         swCorePatch = addGlobalFlagSwitch(ctx, catHooks,
                 SusLabsStore.KEY_COREPATCH,
                 "CorePatch & DSV",
-                "Bypass APK signature checks, downgrades & system app verification",
+                "Bypass signature & downgrade checks",
                 true, false);
         swCnNotif = addGlobalFlagSwitch(ctx, catHooks,
                 SusLabsStore.KEY_CN_NOTIF,
-                "CN notification & freezer bypass",
-                "Allow FCM cold-start wakes & bypass MIUI/HyperOS freezer",
+                "CN notifications",
+                "Keep FCM push unfrozen",
                 true, false);
 
-        PreferenceCategory catKeep = addCategory(ctx, screen, "Notification Keep-Alive");
+        PreferenceCategory catKeep = addCategory(ctx, screen, "Keep-Alive");
         addAction(ctx, catKeep,
-                "Apply CN keep-alive whitelist",
-                "Whitelist GMS/FCM in MILLET, Greezer & AppOps",
+                "Apply keep-alive whitelist",
+                "Whitelist GMS & FCM",
                 () -> runAsync(() -> {
                     Context c = appCtx;
                     boolean ok = c != null && SusLabsStore.applyCnKeepAlive(c);

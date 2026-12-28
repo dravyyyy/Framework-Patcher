@@ -47,7 +47,7 @@ public class SusLabsFragment extends BaseSusLabsFragment {
                 });
 
         hooksTile = addAction(ctx, catStatus,
-                "Active Sus Labs hooks",
+                "Active hooks",
                 "Checking...",
                 () -> {
                     refreshStates();
@@ -59,7 +59,7 @@ public class SusLabsFragment extends BaseSusLabsFragment {
                 "Checking...",
                 () -> {
                     refreshStates();
-                    postToast("Open Integrity below to manage PIF, keybox & app spoofing");
+                    postToast("Manage in Integrity below");
                 });
 
         PreferenceCategory catMods = addCategory(ctx, screen, "Modules");
@@ -67,26 +67,26 @@ public class SusLabsFragment extends BaseSusLabsFragment {
         if (hasIntegrityFragment()) {
             addSubPage(ctx, catMods,
                     "Integrity",
-                    "Play Integrity, PIF profile, keybox & app spoofing",
+                    "PIF, keybox & app spoofing",
                     INTEGRITY_FRAGMENT);
         } else {
             addAction(ctx, catMods,
                     "Integrity",
-                    "Enable Play Integrity (FrameworkForge) when building Settings.apk",
-                    () -> postToast("Rebuild with Play Integrity enabled to activate this page"));
+                    "Not enabled in this build",
+                    () -> postToast("Not enabled in this build"));
         }
 
         addSubPage(ctx, catMods,
                 "Root hiding",
-                "Hide root managers, apps & boot props",
+                "Hide root & apps",
                 "com.android.settings.suslabs.SusLabsHiddenAppsFragment");
         addSubPage(ctx, catMods,
                 "Spoof",
-                "Google Photos unlimited & 120FPS unlock",
+                "GPhotos & 120FPS games",
                 "com.android.settings.suslabs.SusLabsSpoofFragment");
         addSubPage(ctx, catMods,
                 "System",
-                "FLAG_SECURE, CorePatch, DSV & CN notifications",
+                "CorePatch, DSV & notifications",
                 "com.android.settings.suslabs.SusLabsSystemFragment");
     }
 

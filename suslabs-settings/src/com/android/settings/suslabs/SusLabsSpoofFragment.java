@@ -18,16 +18,16 @@ public class SusLabsSpoofFragment extends BaseSusLabsFragment {
 
     @Override
     protected void buildScreen(Context ctx, PreferenceScreen screen) {
-        PreferenceCategory catApps = addCategory(ctx, screen, "Device Spoofing");
+        PreferenceCategory catApps = addCategory(ctx, screen, "Spoofing");
         swGPhotos = addGlobalFlagSwitch(ctx, catApps,
                 SusLabsStore.KEY_GPHOTOS,
-                "Google Photos unlimited",
-                "Spoof Pixel XL (marlin) & Nexus Preload for original-quality backup",
+                "Google Photos",
+                "Unlimited original-quality backup",
                 true, true);
         sw120Fps = addGlobalFlagSwitch(ctx, catApps,
                 SusLabsStore.KEY_120FPS,
-                "120FPS game unlock",
-                "Spoof flagship device models for supported high-FPS games",
+                "120FPS games",
+                "ROG 8 Pro, iQOO 13, RedMagic 9 Pro & more",
                 true, true);
 
     }

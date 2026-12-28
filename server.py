@@ -309,230 +309,230 @@ def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True) 
 .end method
 """
         game_branches = """
-    # ROG Phone 6
-    const-string v1, "com.ea.gp.fifamobile"
-    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v1
-    if-nez v1, :cond_rog6
-    const-string v1, "com.gameloft.android.ANMP.GloftA9HM"
-    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v1
-    if-nez v1, :cond_rog6
-    const-string v1, "com.madfingergames.legends"
-    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v1
-    if-nez v1, :cond_rog6
-    const-string v1, "com.pearlabyss.blackdesertm"
-    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v1
-    if-nez v1, :cond_rog6
-    const-string v1, "com.pearlabyss.blackdesertm.gl"
-    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v1
-    if-eqz v1, :cond_chk_y700
-
-    :cond_rog6
-    const-string v0, "asus"
-    const-string v1, "asus"
-    const-string v2, "AI2201"
-    const-string v3, "ASUS_AI2201"
-    invoke-static {p0, v0, v1, v2, v3}, Lcom/internal/PixelPropsUtils;->setGameProps(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
-    return-void
-
-    # Lenovo Y700
-    :cond_chk_y700
+    # ASUS ROG Phone 8 Pro (CODM, Arena Breakout, FIFA, Asphalt, BDM)
     const-string v1, "com.activision.callofduty.shooter"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-nez v1, :cond_y700
+    if-nez v1, :cond_rog8
     const-string v1, "com.garena.game.codm"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-nez v1, :cond_y700
+    if-nez v1, :cond_rog8
     const-string v1, "com.tencent.tmgp.kr.codm"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-nez v1, :cond_y700
+    if-nez v1, :cond_rog8
     const-string v1, "com.vng.codmvn"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-eqz v1, :cond_chk_s24u
+    if-nez v1, :cond_rog8
+    const-string v1, "com.proximabeta.mf.uamo"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_rog8
+    const-string v1, "com.ea.gp.fifamobile"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_rog8
+    const-string v1, "com.gameloft.android.ANMP.GloftA9HM"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_rog8
+    const-string v1, "com.madfingergames.legends"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_rog8
+    const-string v1, "com.pearlabyss.blackdesertm"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_rog8
+    const-string v1, "com.pearlabyss.blackdesertm.gl"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :cond_chk_iqoo13
 
-    :cond_y700
-    const/4 v0, 0x0
-    const-string v1, "lenovo"
-    const/4 v2, 0x0
-    const-string v3, "Lenovo TB-9707F"
+    :cond_rog8
+    const-string v0, "asus"
+    const-string v1, "asus"
+    const-string v2, "AI2401"
+    const-string v3, "ASUS_AI2401"
     invoke-static {p0, v0, v1, v2, v3}, Lcom/internal/PixelPropsUtils;->setGameProps(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
     return-void
 
-    # Galaxy S24 Ultra
-    :cond_chk_s24u
+    # iQOO 13 (BGMI, PUBG Global/KR/VN/TW/CN 120 FPS)
+    :cond_chk_iqoo13
     const-string v1, "com.pubg.imobile"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-nez v1, :cond_s24u
+    if-nez v1, :cond_iqoo13
     const-string v1, "com.tencent.ig"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-nez v1, :cond_s24u
+    if-nez v1, :cond_iqoo13
     const-string v1, "com.pubg.krmobile"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-nez v1, :cond_s24u
+    if-nez v1, :cond_iqoo13
     const-string v1, "com.rekoo.pubgm"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-nez v1, :cond_s24u
+    if-nez v1, :cond_iqoo13
     const-string v1, "com.tencent.tmgp.pubgmhd"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-nez v1, :cond_s24u
+    if-nez v1, :cond_iqoo13
     const-string v1, "com.vng.pubgmobile"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-nez v1, :cond_s24u
-    const-string v1, "com.netease.lztgglobal"
-    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v1
-    if-nez v1, :cond_s24u
-    const-string v1, "com.riotgames.league.wildrift"
-    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v1
-    if-nez v1, :cond_s24u
-    const-string v1, "com.riotgames.league.wildrifttw"
-    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v1
-    if-nez v1, :cond_s24u
-    const-string v1, "com.riotgames.league.wildriftvn"
-    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v1
-    if-nez v1, :cond_s24u
-    const-string v1, "com.riotgames.league.teamfighttactics"
-    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v1
-    if-nez v1, :cond_s24u
-    const-string v1, "com.riotgames.league.teamfighttacticstw"
-    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v1
-    if-nez v1, :cond_s24u
-    const-string v1, "com.riotgames.league.teamfighttacticsvn"
-    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v1
-    if-eqz v1, :cond_chk_op9p
+    if-eqz v1, :cond_chk_rm9p
 
-    :cond_s24u
-    const/4 v0, 0x0
-    const-string v1, "Samsung"
-    const/4 v2, 0x0
-    const-string v3, "SM-S928B"
+    :cond_iqoo13
+    const-string v0, "vivo"
+    const-string v1, "vivo"
+    const-string v2, "PD2408"
+    const-string v3, "V2408A"
     invoke-static {p0, v0, v1, v2, v3}, Lcom/internal/PixelPropsUtils;->setGameProps(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
     return-void
 
-    # OnePlus 9 Pro
-    :cond_chk_op9p
-    const-string v1, "com.epicgames.fortnite"
+    # RedMagic 9 Pro (Genshin, Wuthering Waves, HSR, ZZZ, ToF)
+    :cond_chk_rm9p
+    const-string v1, "com.miHoYo.GenshinImpact"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-nez v1, :cond_op9p
-    const-string v1, "com.epicgames.portal"
+    if-nez v1, :cond_rm9p
+    const-string v1, "com.kurogame.wutheringwaves.global"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-nez v1, :cond_op9p
-    const-string v1, "com.tencent.lolm"
+    if-nez v1, :cond_rm9p
+    const-string v1, "com.HoYoverse.hkrpgoversea"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-eqz v1, :cond_chk_mi11tp
-
-    :cond_op9p
-    const/4 v0, 0x0
-    const-string v1, "OnePlus"
-    const/4 v2, 0x0
-    const-string v3, "LE2123"
-    invoke-static {p0, v0, v1, v2, v3}, Lcom/internal/PixelPropsUtils;->setGameProps(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
-    return-void
-
-    # Xiaomi 11T Pro
-    :cond_chk_mi11tp
-    const-string v1, "com.supercell.clashofclans"
+    if-nez v1, :cond_rm9p
+    const-string v1, "com.HoYoverse.Nap"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-nez v1, :cond_mi11tp
-    const-string v1, "com.ea.gp.apexlegendsmobilefps"
-    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v1
-    if-nez v1, :cond_mi11tp
+    if-nez v1, :cond_rm9p
     const-string v1, "com.levelinfinite.hotta.gp"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-nez v1, :cond_mi11tp
-    const-string v1, "com.vng.mlbbvn"
-    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v1
-    if-eqz v1, :cond_chk_mi13p
+    if-eqz v1, :cond_chk_s25u
 
-    :cond_mi11tp
-    const/4 v0, 0x0
-    const-string v1, "Xiaomi"
-    const/4 v2, 0x0
-    const-string v3, "2107113SI"
+    :cond_rm9p
+    const-string v0, "nubia"
+    const-string v1, "nubia"
+    const-string v2, "NX769J"
+    const-string v3, "NX769J"
     invoke-static {p0, v0, v1, v2, v3}, Lcom/internal/PixelPropsUtils;->setGameProps(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
     return-void
 
-    # Xiaomi 13 Pro
-    :cond_chk_mi13p
-    const-string v1, "com.levelinfinite.sgameGlobal"
+    # Galaxy S25 Ultra (Wild Rift, TFT, NetEase)
+    :cond_chk_s25u
+    const-string v1, "com.riotgames.league.wildrift"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-nez v1, :cond_mi13p
-    const-string v1, "com.tencent.tmgp.sgame"
+    if-nez v1, :cond_s25u
+    const-string v1, "com.riotgames.league.wildrifttw"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-eqz v1, :cond_chk_f5
+    if-nez v1, :cond_s25u
+    const-string v1, "com.riotgames.league.wildriftvn"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_s25u
+    const-string v1, "com.riotgames.league.teamfighttactics"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_s25u
+    const-string v1, "com.riotgames.league.teamfighttacticstw"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_s25u
+    const-string v1, "com.riotgames.league.teamfighttacticsvn"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_s25u
+    const-string v1, "com.netease.lztgglobal"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :cond_chk_op13
 
-    :cond_mi13p
-    const-string v0, "Xiaomi"
-    const-string v1, "Xiaomi"
-    const/4 v2, 0x0
-    const-string v3, "2210132C"
+    :cond_s25u
+    const-string v0, "samsung"
+    const-string v1, "samsung"
+    const-string v2, "pa3q"
+    const-string v3, "SM-S938B"
     invoke-static {p0, v0, v1, v2, v3}, Lcom/internal/PixelPropsUtils;->setGameProps(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
     return-void
 
-    # POCO F5
-    :cond_chk_f5
+    # OnePlus 13 (Fortnite, Free Fire, MLBB, LoLM)
+    :cond_chk_op13
+    const-string v1, "com.epicgames.fortnite"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_op13
+    const-string v1, "com.epicgames.portal"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_op13
+    const-string v1, "com.tencent.lolm"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_op13
     const-string v1, "com.dts.freefiremax"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-nez v1, :cond_f5
+    if-nez v1, :cond_op13
     const-string v1, "com.dts.freefireth"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-nez v1, :cond_f5
+    if-nez v1, :cond_op13
     const-string v1, "com.mobile.legends"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
-    if-eqz v1, :cond_chk_bs4
+    if-nez v1, :cond_op13
+    const-string v1, "com.vng.mlbbvn"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :cond_chk_mi15
 
-    :cond_f5
-    const/4 v0, 0x0
-    const-string v1, "Xiaomi"
-    const/4 v2, 0x0
-    const-string v3, "23049PCD8G"
+    :cond_op13
+    const-string v0, "OnePlus"
+    const-string v1, "OnePlus"
+    const-string v2, "OP5D0DL1"
+    const-string v3, "CPH2653"
     invoke-static {p0, v0, v1, v2, v3}, Lcom/internal/PixelPropsUtils;->setGameProps(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
     return-void
 
-    # Black Shark 4
-    :cond_chk_bs4
-    const-string v1, "com.proximabeta.mf.uamo"
+    # Xiaomi 15 (Supercell, Honor of Kings)
+    :cond_chk_mi15
+    const-string v1, "com.supercell.clashofclans"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_mi15
+    const-string v1, "com.supercell.clashroyale"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_mi15
+    const-string v1, "com.supercell.brawlstars"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_mi15
+    const-string v1, "com.levelinfinite.sgameGlobal"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :cond_mi15
+    const-string v1, "com.tencent.tmgp.sgame"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
     if-eqz v1, :cond_done
 
-    const/4 v0, 0x0
-    const-string v1, "blackshark"
-    const/4 v2, 0x0
-    const-string v3, "2SM-X706B"
+    :cond_mi15
+    const-string v0, "Xiaomi"
+    const-string v1, "Xiaomi"
+    const-string v2, "dada"
+    const-string v3, "24129PN74C"
     invoke-static {p0, v0, v1, v2, v3}, Lcom/internal/PixelPropsUtils;->setGameProps(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+    return-void
 """
 
     photos_toggle_guard = ""

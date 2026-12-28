@@ -24,7 +24,7 @@ public class SusLabsHiddenAppsFragment extends BaseSusLabsFragment {
 
     @Override
     protected void buildScreen(Context ctx, PreferenceScreen screen) {
-        PreferenceCategory catHide = addCategory(ctx, screen, "Framework Root Hiding");
+        PreferenceCategory catHide = addCategory(ctx, screen, "Root Hiding");
         swRootHide = addSwitch(ctx, catHide,
                 "Root hiding (Smali v2.4)",
                 "Hide root managers, custom apps, ADB/Dev flags & verified-boot props",
@@ -55,7 +55,7 @@ public class SusLabsHiddenAppsFragment extends BaseSusLabsFragment {
                     refreshStates();
                 }));
 
-        catApps = addCategory(ctx, screen, "Hide Specific Apps");
+        catApps = addCategory(ctx, screen, "Hidden Apps");
     }
 
     @Override
