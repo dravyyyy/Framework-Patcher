@@ -107,7 +107,7 @@ def load_android_patch_profile(requested_api: int) -> tuple[str, dict]:
     return f"builtin_android_{ver}", {
         "android_version": ver,
         "dex_api": max(requested_api, 29),
-        "framework": {"ffp_pif": True, "hook_sysprops": True, "hook_settings": True},
+        "framework": {"ffp_pif": ver >= 13, "hook_sysprops": True, "hook_settings": True},
         "services": [],
         "miui-services": [],
     }
@@ -2868,6 +2868,8 @@ def inject_framework_jar(
 
     use_ffp_pif = kit.startswith("ffp_pif")
     ffp_meta: dict = {}
+    if use_ffp_pif and requested_api <= 32:
+        raise ValueError("You need a higher version than Android 12 for Play Integrity (FrameworkForge).")
     if use_ffp_pif:
         import ffp_bridge
         jar_bytes, ffp_meta = ffp_bridge.patch_framework_with_ffp(jar_bytes, api_level=requested_api)

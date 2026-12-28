@@ -2807,7 +2807,40 @@
         ::-webkit-scrollbar { width: 6px; height: 6px; }
         ::-webkit-scrollbar-track { background: transparent; }
         ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
-    </style>
+    
+        /* A12_FFP_LOCK */
+        .ffp-a12-locked {
+            opacity: 0.38 !important;
+            filter: grayscale(0.75);
+            cursor: not-allowed !important;
+            transition: opacity 0.2s ease, filter 0.2s ease;
+        }
+        #a12-integrity-toast {
+            position: fixed;
+            bottom: 26px;
+            left: 50%;
+            transform: translateX(-50%) translateY(14px);
+            background: rgba(18, 18, 22, 0.94);
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            padding: 10px 18px;
+            border-radius: 12px;
+            font-size: 13px;
+            font-weight: 500;
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+            z-index: 99999;
+            white-space: nowrap;
+        }
+        #a12-integrity-toast.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+</style>
 </head>
 <body>
     <div class="galaxy-bg" aria-hidden="true">
@@ -8789,5 +8822,113 @@ ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART/ODEX caches cle
             box.scrollTop = box.scrollHeight;
         }
     </script>
+
+<script>
+/* A12_FFP_LOCK_JS */
+(function () {
+    const A12_MSG = "You need a higher version than Android 12";
+
+    function isAndroid12Selected() {
+        const sel = document.getElementById("android-version-select");
+        return !!sel && (sel.value === "31" || sel.value === "32");
+    }
+
+    function showA12IntegrityToast() {
+        let toast = document.getElementById("a12-integrity-toast");
+        if (!toast) {
+            toast = document.createElement("div");
+            toast.id = "a12-integrity-toast";
+            document.body.appendChild(toast);
+        }
+        toast.textContent = A12_MSG;
+        toast.classList.add("show");
+        clearTimeout(toast._t);
+        toast._t = setTimeout(() => toast.classList.remove("show"), 2600);
+    }
+
+    function findFfpCard() {
+        const direct = document.querySelector(
+            '[data-patch-id="ffp_integrity"], [data-id="ffp_integrity"], #patch-card-ffp_integrity, #ffp_integrity'
+        );
+        if (direct) return direct.closest(".patch-card, .patch-item, .extra-card, .option-card, label, div") || direct;
+
+        const cb = document.querySelector('input[id*="ffp_integrity"], input[value="ffp_integrity"]');
+        if (cb) return cb.closest(".patch-card, .patch-item, .extra-card, .option-card, label, div") || cb;
+
+        for (const el of document.querySelectorAll("div, label, button")) {
+            if (el.children.length <= 6 && el.textContent && el.textContent.includes("Play Integrity (FrameworkForge)")) {
+                return el.closest(".patch-card, .patch-item, .extra-card, .option-card, label") || el;
+            }
+        }
+        return null;
+    }
+
+    function syncA12FfpLock() {
+        const card = findFfpCard();
+        if (!card) return;
+        const locked = isAndroid12Selected();
+        card.classList.toggle("ffp-a12-locked", locked);
+
+        if (locked) {
+            const cb = card.querySelector('input[type="checkbox"]');
+            if (cb && cb.checked) {
+                cb.checked = false;
+                cb.dispatchEvent(new Event("change", { bubbles: true }));
+            }
+            if (typeof window.extraPatchState === "object" && window.extraPatchState) {
+                window.extraPatchState["ffp_integrity"] = false;
+            }
+        }
+
+        if (!card.dataset.a12Bound) {
+            card.dataset.a12Bound = "1";
+            card.addEventListener("click", function (e) {
+                if (isAndroid12Selected()) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.stopImmediatePropagation();
+                    showA12IntegrityToast();
+                }
+            }, true);
+        }
+    }
+
+    // Force isExtraPatchEnabled('ffp_integrity') to false on A12
+    const origIsExtra = window.isExtraPatchEnabled;
+    if (typeof origIsExtra === "function") {
+        window.isExtraPatchEnabled = function (id) {
+            if (id === "ffp_integrity" && isAndroid12Selected()) return false;
+            return origIsExtra.apply(this, arguments);
+        };
+    }
+
+    const origSelectApi = window.selectAndroidApi;
+    if (typeof origSelectApi === "function") {
+        window.selectAndroidApi = function () {
+            const r = origSelectApi.apply(this, arguments);
+            setTimeout(syncA12FfpLock, 0);
+            return r;
+        };
+    }
+
+    const origVersionChange = window.onVersionChange;
+    if (typeof origVersionChange === "function") {
+        window.onVersionChange = function () {
+            const r = origVersionChange.apply(this, arguments);
+            setTimeout(syncA12FfpLock, 0);
+            return r;
+        };
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+        syncA12FfpLock();
+        const sel = document.getElementById("android-version-select");
+        if (sel) sel.addEventListener("change", syncA12FfpLock);
+        const obs = new MutationObserver(syncA12FfpLock);
+        obs.observe(document.body, { childList: true, subtree: true });
+    });
+    setTimeout(syncA12FfpLock, 300);
+})();
+</script>
 </body>
 </html>
