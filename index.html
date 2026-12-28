@@ -8851,51 +8851,59 @@ ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART/ODEX caches cle
         toast._t = setTimeout(() => toast.classList.remove("show"), 2600);
     }
 
-    function findFfpCard() {
-        const exact = document.querySelector(
-            '[data-patch-id="ffp_integrity"], [data-id="ffp_integrity"], #patch-card-ffp_integrity, #ffp_integrity'
+    function isContainerEl(el) {
+        if (!el || !el.textContent) return true;
+        const t = el.textContent;
+        return t.includes("Smali spoofs") || t.includes("Core Patches") || t.includes("Google Photos");
+    }
+
+    function findFfpRow() {
+        const direct = document.querySelector(
+            '[data-patch-id="ffp_integrity"], [data-id="ffp_integrity"], [onclick*="ffp_integrity"], #patch-ffp_integrity'
         );
-        if (exact) return exact;
+        if (direct && !isContainerEl(direct)) return direct;
 
-        const cb = document.querySelector('input[id*="ffp_integrity"], input[value="ffp_integrity"]');
-        if (cb) return cb.closest("label, .patch-card, .patch-item, .extra-card, .option-card") || cb.parentElement;
-
-        // Narrowest leaf-containing row that has the title text
-        let best = null;
-        for (const el of document.querySelectorAll("div, label, button, li")) {
-            if (!el.textContent || !el.textContent.includes("Play Integrity (FrameworkForge)")) continue;
-            if (el.querySelectorAll("input[type='checkbox']").length > 1) continue;
-            if (!best || el.textContent.length < best.textContent.length) best = el;
+        // Find the smallest element containing "Play Integrity (FrameworkForge)"
+        let leaf = null;
+        for (const el of document.querySelectorAll("div, span, button, label, li")) {
+            const t = el.textContent || "";
+            if (!t.includes("Play Integrity (FrameworkForge)")) continue;
+            if (isContainerEl(el)) continue;
+            if (!leaf || t.length < leaf.textContent.length) leaf = el;
         }
-        return best ? (best.closest(".patch-card, .patch-item, .extra-card, .option-card, label") || best) : null;
+        if (!leaf) return null;
+
+        // Walk up to the single row wrapper, stopping before the Extras container
+        let row = leaf;
+        while (row.parentElement && !isContainerEl(row.parentElement)) {
+            const parent = row.parentElement;
+            if (parent.tagName === "BODY" || parent.tagName === "SECTION") break;
+            row = parent;
+        }
+        return row;
     }
 
     function syncA12FfpLock() {
         const locked = isAndroid12Selected();
-        const card = findFfpCard();
+        const row = findFfpRow();
 
-        // Clear any stale lock from other elements first
+        // Always clear fade from Extras or any wrong element
         document.querySelectorAll(".ffp-a12-locked").forEach((el) => {
-            if (!locked || el !== card) el.classList.remove("ffp-a12-locked");
+            if (!locked || el !== row) el.classList.remove("ffp-a12-locked");
         });
 
-        if (!card) return;
-        card.classList.toggle("ffp-a12-locked", locked);
+        if (!row) return;
+        row.classList.toggle("ffp-a12-locked", locked);
 
         if (locked) {
-            const cb = card.querySelector('input[type="checkbox"]');
-            if (cb && cb.checked) {
-                cb.checked = false;
-                cb.dispatchEvent(new Event("change", { bubbles: true }));
-            }
             if (typeof window.extraPatchState === "object" && window.extraPatchState) {
                 window.extraPatchState["ffp_integrity"] = false;
             }
         }
 
-        if (!card.dataset.a12Bound) {
-            card.dataset.a12Bound = "1";
-            card.addEventListener("click", function (e) {
+        if (!row.dataset.a12Bound) {
+            row.dataset.a12Bound = "1";
+            row.addEventListener("click", function (e) {
                 if (isAndroid12Selected()) {
                     e.preventDefault();
                     e.stopPropagation();
@@ -8916,7 +8924,7 @@ ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART/ODEX caches cle
         syncA12FfpLock();
         const sel = document.getElementById("android-version-select");
         if (sel) sel.addEventListener("change", syncA12FfpLock);
-        new MutationObserver(syncA12FfpLock).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+        new MutationObserver(syncA12FfpLock).observe(document.body, { childList: true, subtree: true });
     });
     setTimeout(syncA12FfpLock, 300);
 })();
