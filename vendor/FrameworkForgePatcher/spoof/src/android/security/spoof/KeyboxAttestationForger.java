@@ -266,7 +266,7 @@ public final class KeyboxAttestationForger {
                     ? softKp.getPublic().getEncoded()
                     : origLeaf.getPublicKey().getEncoded());                             // public key
 
-            int osVerInt = parseOsVersionInt(spoofRelease);
+            int osVerInt = (android.os.Build.VERSION.SDK_INT < 33) ? 120000 : (parseOsVersionInt(spoofRelease));
             int osPatchYm = parsePatchYm(spoofSecurityPatch);
             int fullPatchYmd = parsePatchYmd(spoofSecurityPatch);
 
