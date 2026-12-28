@@ -90,10 +90,10 @@ public final class NativeSpoofHook {
     private static final String SETTINGS_GLOBAL_PIF_KEY = "suslabs_pif_json";
 
     // Proven Pixel 6a configuration replicating PlayIntegrityFix INJECT pif.prop exactly
-    private static final String DEFAULT_FP = "google/bluejay_beta/bluejay:CANARY/ZP11.261016.008/16754936:user/release-keys";
+    private static final String DEFAULT_FP = "google/bluejay_beta/bluejay:CANARY/ZP11.261120.006/17159518:user/release-keys";
     private static final String DEFAULT_MANUF = "Google";
     private static final String DEFAULT_MODEL = "Pixel 6a";
-    private static final String DEFAULT_PATCH = "2026-11-05";
+    private static final String DEFAULT_PATCH = "2026-12-05";
     private static final String DEFAULT_SDK = "32";
 
     // Track current process package name & process name
@@ -488,9 +488,13 @@ public final class NativeSpoofHook {
      */
     private static String readGlobalSettingSafe(String key) {
         try {
-            Application app = ActivityThread.currentApplication();
-            if (app != null) {
-                ContentResolver cr = app.getContentResolver();
+            android.content.Context ctx = ActivityThread.currentApplication();
+            if (ctx == null) {
+                ActivityThread at = ActivityThread.currentActivityThread();
+                if (at != null) ctx = at.getSystemContext();
+            }
+            if (ctx != null) {
+                ContentResolver cr = ctx.getContentResolver();
                 if (cr != null) {
                     return Settings.Global.getString(cr, key);
                 }
@@ -534,16 +538,13 @@ public final class NativeSpoofHook {
             }
 
             boolean hasAttest = KeyboxAttestationForger.hasAttestationExtension(chain);
-            boolean isDroidGuard = false;
-            String pkg = sCurrentPackageName;
-            if (pkg == null || pkg.isEmpty()) {
-                pkg = ActivityThread.currentPackageName();
+            String proc = sCurrentProcessName;
+            if (proc == null || proc.isEmpty()) {
+                proc = ActivityThread.currentProcessName();
             }
-            boolean isIntegrityApp = "com.google.android.gms".equals(pkg)
-                    || "com.android.vending".equals(pkg)
-                    || "io.github.vvb2060.keyattestation".equals(pkg);
-
-            if (!isIntegrityApp) {
+            boolean isDroidGuard = proc != null
+                    && ("com.google.android.gms.unstable".equals(proc) || proc.endsWith(".unstable"));
+            if (!isDroidGuard) {
                 StackTraceElement[] stack = Thread.currentThread().getStackTrace();
                 for (StackTraceElement element : stack) {
                     String className = element.getClassName();
@@ -554,7 +555,7 @@ public final class NativeSpoofHook {
                 }
             }
 
-            if (hasAttest || isDroidGuard || isIntegrityApp) {
+            if (hasAttest) {
                 String xmlContent = loadKeyboxXmlContent();
                 if (xmlContent != null && !xmlContent.isEmpty()) {
                     JSONObject pifJson = loadPifJson();
