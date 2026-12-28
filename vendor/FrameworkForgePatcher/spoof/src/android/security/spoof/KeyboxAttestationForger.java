@@ -340,10 +340,12 @@ public final class KeyboxAttestationForger {
                 sortedTee.add(e.getValue());
             }
 
+            byte[] attVerRaw = (osVerInt >= 140000) ? derInt(300) : kd.get(0).raw;
+            byte[] kmVerRaw  = (osVerInt >= 140000) ? derInt(300) : kd.get(2).raw;
             List<byte[]> newKd = new ArrayList<>(8);
-            newKd.add(kd.get(0).raw);      // attestationVersion
+            newKd.add(attVerRaw);          // attestationVersion
             newKd.add(derEnum(1));         // attestationSecurityLevel = TEE
-            newKd.add(kd.get(2).raw);      // keymasterVersion
+            newKd.add(kmVerRaw);           // keymasterVersion
             newKd.add(derEnum(1));         // keymasterSecurityLevel = TEE
             newKd.add(kd.get(4).raw);      // attestationChallenge (PRESERVED VERBATIM)
             newKd.add(kd.get(5).raw);      // uniqueId

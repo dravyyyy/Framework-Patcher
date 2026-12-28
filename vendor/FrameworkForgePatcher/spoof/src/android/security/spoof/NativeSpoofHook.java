@@ -364,7 +364,13 @@ public final class NativeSpoofHook {
             }
 
             // 1. Fingerprint (matches PlayIntegrityFix [PROP-VIRT] exact target set)
-            if (pifJson.has("FINGERPRINT") && "ro.build.fingerprint".equals(key)) {
+            if (pifJson.has("FINGERPRINT") && ("ro.build.fingerprint".equals(key)
+                    || "ro.system.build.fingerprint".equals(key)
+                    || "ro.vendor.build.fingerprint".equals(key)
+                    || "ro.bootimage.build.fingerprint".equals(key)
+                    || "ro.odm.build.fingerprint".equals(key)
+                    || "ro.product.build.fingerprint".equals(key)
+                    || "ro.system_ext.build.fingerprint".equals(key))) {
                 return pifJson.optString("FINGERPRINT", def);
             }
 
@@ -845,7 +851,15 @@ public final class NativeSpoofHook {
             List<String> vList = new ArrayList<>();
 
             String fp = json.optString("FINGERPRINT", "");
-            if (!fp.isEmpty()) { kList.add("ro.build.fingerprint"); vList.add(fp); }
+            if (!fp.isEmpty()) {
+                for (String fpProp : new String[] {
+                        "ro.build.fingerprint", "ro.system.build.fingerprint",
+                        "ro.vendor.build.fingerprint", "ro.bootimage.build.fingerprint",
+                        "ro.odm.build.fingerprint", "ro.product.build.fingerprint",
+                        "ro.system_ext.build.fingerprint"}) {
+                    kList.add(fpProp); vList.add(fp);
+                }
+            }
 
             String brand = json.optString("BRAND", "");
             if (!brand.isEmpty()) { kList.add("ro.product.brand"); vList.add(brand); }
