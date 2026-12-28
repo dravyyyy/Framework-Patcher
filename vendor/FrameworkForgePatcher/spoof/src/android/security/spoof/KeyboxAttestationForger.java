@@ -197,6 +197,18 @@ public final class KeyboxAttestationForger {
         if (origChain == null || origChain.length == 0 || !(origChain[0] instanceof X509Certificate)) {
             return null;
         }
+        // Preserve App Attest Key-signed leaves (length 1, non-self-signed):
+        // App Attest Key itself (chainLen >= 2) is already forged with the keybox;
+        // re-signing a length-1 leaf with O=TEE breaks its App Attest Key signature.
+        if (origChain.length == 1) {
+            X509Certificate leaf = (X509Certificate) origChain[0];
+            if (leaf.getIssuerX500Principal() != null
+                    && !leaf.getIssuerX500Principal().equals(leaf.getSubjectX500Principal())) {
+                Log.i(TAG, "Preserving App Attest Key-signed leaf (issuer="
+                        + leaf.getIssuerX500Principal().getName() + ")");
+                return origChain;
+            }
+        }
         ParsedKeybox kb = parseKeyboxXml(keyboxXml);
         if (kb == null || !kb.isValid()) {
             return null;
