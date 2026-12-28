@@ -8829,6 +8829,11 @@ ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART/ODEX caches cle
     const A12_MSG = "You need a higher version than Android 12";
 
     function isAndroid12Selected() {
+        const activeOpt = document.querySelector(".dropdown-option.selected[data-api]");
+        if (activeOpt) {
+            const api = activeOpt.getAttribute("data-api");
+            return api === "31" || api === "32";
+        }
         const sel = document.getElementById("android-version-select");
         return !!sel && (sel.value === "31" || sel.value === "32");
     }
@@ -8847,26 +8852,34 @@ ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART/ODEX caches cle
     }
 
     function findFfpCard() {
-        const direct = document.querySelector(
+        const exact = document.querySelector(
             '[data-patch-id="ffp_integrity"], [data-id="ffp_integrity"], #patch-card-ffp_integrity, #ffp_integrity'
         );
-        if (direct) return direct.closest(".patch-card, .patch-item, .extra-card, .option-card, label, div") || direct;
+        if (exact) return exact;
 
         const cb = document.querySelector('input[id*="ffp_integrity"], input[value="ffp_integrity"]');
-        if (cb) return cb.closest(".patch-card, .patch-item, .extra-card, .option-card, label, div") || cb;
+        if (cb) return cb.closest("label, .patch-card, .patch-item, .extra-card, .option-card") || cb.parentElement;
 
-        for (const el of document.querySelectorAll("div, label, button")) {
-            if (el.children.length <= 6 && el.textContent && el.textContent.includes("Play Integrity (FrameworkForge)")) {
-                return el.closest(".patch-card, .patch-item, .extra-card, .option-card, label") || el;
-            }
+        // Narrowest leaf-containing row that has the title text
+        let best = null;
+        for (const el of document.querySelectorAll("div, label, button, li")) {
+            if (!el.textContent || !el.textContent.includes("Play Integrity (FrameworkForge)")) continue;
+            if (el.querySelectorAll("input[type='checkbox']").length > 1) continue;
+            if (!best || el.textContent.length < best.textContent.length) best = el;
         }
-        return null;
+        return best ? (best.closest(".patch-card, .patch-item, .extra-card, .option-card, label") || best) : null;
     }
 
     function syncA12FfpLock() {
-        const card = findFfpCard();
-        if (!card) return;
         const locked = isAndroid12Selected();
+        const card = findFfpCard();
+
+        // Clear any stale lock from other elements first
+        document.querySelectorAll(".ffp-a12-locked").forEach((el) => {
+            if (!locked || el !== card) el.classList.remove("ffp-a12-locked");
+        });
+
+        if (!card) return;
         card.classList.toggle("ffp-a12-locked", locked);
 
         if (locked) {
@@ -8893,39 +8906,17 @@ ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART/ODEX caches cle
         }
     }
 
-    // Force isExtraPatchEnabled('ffp_integrity') to false on A12
-    const origIsExtra = window.isExtraPatchEnabled;
-    if (typeof origIsExtra === "function") {
-        window.isExtraPatchEnabled = function (id) {
-            if (id === "ffp_integrity" && isAndroid12Selected()) return false;
-            return origIsExtra.apply(this, arguments);
-        };
-    }
-
-    const origSelectApi = window.selectAndroidApi;
-    if (typeof origSelectApi === "function") {
-        window.selectAndroidApi = function () {
-            const r = origSelectApi.apply(this, arguments);
-            setTimeout(syncA12FfpLock, 0);
-            return r;
-        };
-    }
-
-    const origVersionChange = window.onVersionChange;
-    if (typeof origVersionChange === "function") {
-        window.onVersionChange = function () {
-            const r = origVersionChange.apply(this, arguments);
-            setTimeout(syncA12FfpLock, 0);
-            return r;
-        };
-    }
+    document.addEventListener("click", (e) => {
+        if (e.target.closest(".dropdown-option")) {
+            setTimeout(syncA12FfpLock, 50);
+        }
+    }, true);
 
     document.addEventListener("DOMContentLoaded", () => {
         syncA12FfpLock();
         const sel = document.getElementById("android-version-select");
         if (sel) sel.addEventListener("change", syncA12FfpLock);
-        const obs = new MutationObserver(syncA12FfpLock);
-        obs.observe(document.body, { childList: true, subtree: true });
+        new MutationObserver(syncA12FfpLock).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
     });
     setTimeout(syncA12FfpLock, 300);
 })();
