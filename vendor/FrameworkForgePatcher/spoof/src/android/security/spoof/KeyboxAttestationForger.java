@@ -465,7 +465,7 @@ public final class KeyboxAttestationForger {
             if (parts.length > 1 && !parts[1].isEmpty()) minor = Integer.parseInt(parts[1]);
             if (parts.length > 2 && !parts[2].isEmpty()) patch = Integer.parseInt(parts[2]);
         } catch (Throwable ignored) {}
-        if (major <= 0) major = Math.max(12, Build.VERSION.SDK_INT - 20);
+        if (major <= 0) major = (Build.VERSION.SDK_INT >= 37 ? 17 : 16);
         return major * 10000 + minor * 100 + patch;
     }
 

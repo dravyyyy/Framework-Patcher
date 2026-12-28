@@ -97,16 +97,20 @@ whiteout_file() {
 }
 
 if [ -f "$MODPATH/system/framework/framework.jar" ]; then
-  for F in \
-    /system/framework/boot-framework.vdex \
-    /system/framework/arm64/boot-framework.vdex \
-    /system/framework/arm/boot-framework.vdex \
-    /system/framework/arm64/boot-*.art \
-    /system/framework/arm64/boot-*.oat \
-    /system/framework/arm/boot-*.art \
-    /system/framework/arm/boot-*.oat; do
-    whiteout_file "$F"
-  done
+  DEV_API=$(getprop ro.build.version.sdk 2>/dev/null)
+  [ -z "$DEV_API" ] && DEV_API=33
+  if [ "$DEV_API" -ge 33 ]; then
+    for F in \
+      /system/framework/boot-framework.vdex \
+      /system/framework/arm64/boot-framework.vdex \
+      /system/framework/arm/boot-framework.vdex \
+      /system/framework/arm64/boot-*.art \
+      /system/framework/arm64/boot-*.oat \
+      /system/framework/arm/boot-*.art \
+      /system/framework/arm/boot-*.oat; do
+      whiteout_file "$F"
+    done
+  fi
   ODEX_CNT=0
   for F in \
     /system/framework/oat/*/*.odex /system/framework/oat/*/*.art \

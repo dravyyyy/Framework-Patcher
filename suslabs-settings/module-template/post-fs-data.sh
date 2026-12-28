@@ -45,12 +45,19 @@ if [ -f "$MODDIR/system/framework/framework.jar" ] && [ ! -f "$MODDIR/.oat_maske
     chmod 0644 "$DST" 2>/dev/null
   }
 
+  DEV_API=$(getprop ro.build.version.sdk 2>/dev/null)
+  [ -z "$DEV_API" ] && DEV_API=33
+  if [ "$DEV_API" -ge 33 ]; then
+    for F in \
+      /system/framework/boot-framework.vdex \
+      /system/framework/arm64/boot-framework.vdex \
+      /system/framework/arm/boot-framework.vdex \
+      /system/framework/arm64/boot-*.art /system/framework/arm64/boot-*.oat \
+      /system/framework/arm/boot-*.art /system/framework/arm/boot-*.oat; do
+      whiteout_file "$F"
+    done
+  fi
   for F in \
-    /system/framework/boot-framework.vdex \
-    /system/framework/arm64/boot-framework.vdex \
-    /system/framework/arm/boot-framework.vdex \
-    /system/framework/arm64/boot-*.art /system/framework/arm64/boot-*.oat \
-    /system/framework/arm/boot-*.art /system/framework/arm/boot-*.oat \
     /system/framework/oat/*/*.odex /system/framework/oat/*/*.art \
     /system/priv-app/*/oat/*/*.odex /system/priv-app/*/oat/*/*.art \
     /system/app/*/oat/*/*.odex /system/app/*/oat/*/*.art \

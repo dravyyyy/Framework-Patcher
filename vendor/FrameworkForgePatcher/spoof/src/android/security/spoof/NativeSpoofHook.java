@@ -368,9 +368,12 @@ public final class NativeSpoofHook {
                 return pifJson.optString("FINGERPRINT", def);
             }
 
-            // 2. Brand
+            // 2. Brand & Manufacturer
             if (pifJson.has("BRAND") && "ro.product.brand".equals(key)) {
                 return pifJson.optString("BRAND", def);
+            }
+            if (pifJson.has("MANUFACTURER") && "ro.product.manufacturer".equals(key)) {
+                return pifJson.optString("MANUFACTURER", def);
             }
 
             // 3. Model
@@ -564,7 +567,7 @@ public final class NativeSpoofHook {
                 }
 
                 if (isDroidGuard) {
-                    boolean bypass = SystemProperties.getBoolean("persist.sys.spoof.keystore_bypass", false);
+                    boolean bypass = SystemProperties.getBoolean("persist.sys.spoof.keystore_bypass", Build.VERSION.SDK_INT < 33);
                     if (bypass) {
                         Log.w(TAG, "DroidGuard key attestation: No valid keybox. Blocking hardware attestation for software fallback.");
                         throw new UnsupportedOperationException();
@@ -781,7 +784,11 @@ public final class NativeSpoofHook {
 
                 if ("DEVICE_INITIAL_SDK_INT".equals(key)) {
                     try {
-                        setIntField(Build.VERSION.class, key, Integer.parseInt(val));
+                        int sdkVal = Integer.parseInt(val);
+                        if (Build.VERSION.SDK_INT < 33 && sdkVal > 25 && loadKeyboxXmlContent() == null) {
+                            sdkVal = 25;
+                        }
+                        setIntField(Build.VERSION.class, key, sdkVal);
                     } catch (NumberFormatException ignored) {}
                 } else if ("SECURITY_PATCH".equals(key) || "RELEASE".equals(key)
                         || "INCREMENTAL".equals(key) || "SDK_INT".equals(key)) {
@@ -842,6 +849,9 @@ public final class NativeSpoofHook {
             String brand = json.optString("BRAND", "");
             if (!brand.isEmpty()) { kList.add("ro.product.brand"); vList.add(brand); }
 
+            String manuf = json.optString("MANUFACTURER", "");
+            if (!manuf.isEmpty()) { kList.add("ro.product.manufacturer"); vList.add(manuf); }
+
             String model = json.optString("MODEL", "");
             if (!model.isEmpty()) { kList.add("ro.product.model"); vList.add(model); }
 
@@ -862,6 +872,11 @@ public final class NativeSpoofHook {
 
             String sdk = json.optString("DEVICE_INITIAL_SDK_INT", "");
             if (!sdk.isEmpty()) {
+                try {
+                    if (Build.VERSION.SDK_INT < 33 && Integer.parseInt(sdk) > 25 && loadKeyboxXmlContent() == null) {
+                        sdk = "25";
+                    }
+                } catch (NumberFormatException ignored) {}
                 kList.add("ro.board.first_api_level"); vList.add(sdk);
                 kList.add("ro.product.first_api_level"); vList.add(sdk);
                 kList.add("ro.board.api_level"); vList.add(sdk);
