@@ -90,11 +90,11 @@ public final class NativeSpoofHook {
     private static final String SETTINGS_GLOBAL_PIF_KEY = "suslabs_pif_json";
 
     // Proven Pixel 6a configuration replicating PlayIntegrityFix INJECT pif.prop exactly
-    private static final String DEFAULT_FP = "google/bluejay_beta/bluejay:CANARY/ZP11.261120.006/17159518:user/release-keys";
+    private static final String DEFAULT_FP = "google/cubs_beta/cubs:CANARY/ZP11.261120.006/17159518:user/release-keys";
     private static final String DEFAULT_MANUF = "Google";
-    private static final String DEFAULT_MODEL = "Pixel 6a";
+    private static final String DEFAULT_MODEL = "Pixel 11";
     private static final String DEFAULT_PATCH = "2026-12-05";
-    private static final String DEFAULT_SDK = "32";
+    private static final String DEFAULT_SDK = "37";
 
     // Track current process package name & process name
     private static volatile String sCurrentPackageName = null;
@@ -979,6 +979,7 @@ public final class NativeSpoofHook {
                     else if ("caiman".equals(dev)) obj.put("MODEL", "Pixel 9 Pro");
                     else if ("komodo".equals(dev)) obj.put("MODEL", "Pixel 9 Pro XL");
                     else if ("comet".equals(dev)) obj.put("MODEL", "Pixel 9 Pro Fold");
+                    else if ("cubs".equals(dev)) obj.put("MODEL", "Pixel 11");
                 }
                 if (!obj.has("DEVICE_INITIAL_SDK_INT") || obj.optString("DEVICE_INITIAL_SDK_INT").isEmpty()) {
                     if ("bluejay".equals(dev)) obj.put("DEVICE_INITIAL_SDK_INT", "32");
@@ -986,6 +987,7 @@ public final class NativeSpoofHook {
                     else if ("shiba".equals(dev) || "husky".equals(dev) || "akita".equals(dev) || "tokay".equals(dev) || "caiman".equals(dev) || "komodo".equals(dev) || "comet".equals(dev)) obj.put("DEVICE_INITIAL_SDK_INT", "34");
                     else if ("tegu".equals(dev) || "stallion".equals(dev)) obj.put("DEVICE_INITIAL_SDK_INT", "35");
                     else if ("frankel".equals(dev) || "blazer".equals(dev) || "mustang".equals(dev) || "rango".equals(dev)) obj.put("DEVICE_INITIAL_SDK_INT", "36");
+                    else if ("cubs".equals(dev)) obj.put("DEVICE_INITIAL_SDK_INT", "37");
                     else obj.put("DEVICE_INITIAL_SDK_INT", "32");
                 }
             } else {

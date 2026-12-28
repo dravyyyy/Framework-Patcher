@@ -113,15 +113,15 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
     private static final String SETTINGS_GLOBAL_KEYBOX_KEY = "suslabs_keybox_xml";
     private static final String SETTINGS_GLOBAL_PIF_KEY = "suslabs_pif_json";
 
-    private static final String DEFAULT_FP = "google/bluejay_beta/bluejay:CANARY/ZP11.261016.008/16754936:user/release-keys";
-    private static final String DEFAULT_MODEL = "Pixel 6a";
+    private static final String DEFAULT_FP = "google/cubs_beta/cubs:CANARY/ZP11.261120.006/17159518:user/release-keys";
+    private static final String DEFAULT_MODEL = "Pixel 11";
     private static final String DEFAULT_MANUF = "Google";
-    private static final String DEFAULT_PATCH = "2026-11-05";
-    private static final String DEFAULT_SDK = "32";
+    private static final String DEFAULT_PATCH = "2026-12-05";
+    private static final String DEFAULT_SDK = "37";
 
     private static final String[][] PRESETS = {
         {"none", "Default (No Spoof)"},
-        {"pif", "Play Integrity (Pixel 6a)"},
+        {"pif", "Play Integrity (Pixel 11)"},
         {"rog8", "ASUS ROG Phone 8 Pro (120 FPS)"},
         {"mi14pro", "Xiaomi 14 Pro (120 FPS)"},
         {"s24u", "Samsung Galaxy S24 Ultra (Max Graphics)"},
@@ -407,7 +407,7 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
 
         restartGmsProcesses();
         updateSummaries();
-        Toast.makeText(context, "Reverted to default Pixel 6a profile", Toast.LENGTH_SHORT).show();
+        Toast.makeText(context, "Reverted to default Pixel 11 profile", Toast.LENGTH_SHORT).show();
     }
 
     // ==========================================
@@ -597,7 +597,7 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
         if (appObj == null) return "Default (No Spoof)";
         String mode = appObj.optString("mode", "");
         if ("pif".equalsIgnoreCase(mode)) {
-            return "Play Integrity (Pixel 6a)";
+            return "Play Integrity (Pixel 11)";
         }
         if ("preset".equalsIgnoreCase(mode)) {
             String pr = appObj.optString("preset", "");
@@ -840,7 +840,7 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
                     app.assignedProfileName = "Default (No Spoof)";
                 } else if ("pif".equals(key)) {
                     saveAppConfig(app.packageName, "pif", null, null);
-                    app.assignedProfileName = "Play Integrity (Pixel 6a)";
+                    app.assignedProfileName = "Play Integrity (Pixel 11)";
                 } else {
                     saveAppConfig(app.packageName, "preset", key, null);
                     app.assignedProfileName = preset[1];
@@ -1114,6 +1114,7 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
                     else if ("caiman".equals(dev)) obj.put("MODEL", "Pixel 9 Pro");
                     else if ("komodo".equals(dev)) obj.put("MODEL", "Pixel 9 Pro XL");
                     else if ("comet".equals(dev)) obj.put("MODEL", "Pixel 9 Pro Fold");
+                    else if ("cubs".equals(dev)) obj.put("MODEL", "Pixel 11");
                 }
                 if (!obj.has("DEVICE_INITIAL_SDK_INT") || obj.optString("DEVICE_INITIAL_SDK_INT").isEmpty()) {
                     if ("bluejay".equals(dev)) obj.put("DEVICE_INITIAL_SDK_INT", "32");
@@ -1121,6 +1122,7 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
                     else if ("shiba".equals(dev) || "husky".equals(dev) || "akita".equals(dev) || "tokay".equals(dev) || "caiman".equals(dev) || "komodo".equals(dev) || "comet".equals(dev)) obj.put("DEVICE_INITIAL_SDK_INT", "34");
                     else if ("tegu".equals(dev) || "stallion".equals(dev)) obj.put("DEVICE_INITIAL_SDK_INT", "35");
                     else if ("frankel".equals(dev) || "blazer".equals(dev) || "mustang".equals(dev) || "rango".equals(dev)) obj.put("DEVICE_INITIAL_SDK_INT", "36");
+                    else if ("cubs".equals(dev)) obj.put("DEVICE_INITIAL_SDK_INT", "37");
                     else obj.put("DEVICE_INITIAL_SDK_INT", "32");
                 }
             } else {
@@ -1209,8 +1211,8 @@ public class SpoofSettingsFragment extends MiuiSettingsPreferenceFragment implem
             String model = obj.optString("MODEL", DEFAULT_MODEL);
             String manuf = obj.optString("MANUFACTURER", DEFAULT_MANUF);
             String brand = obj.optString("BRAND", "google");
-            String device = obj.optString("DEVICE", "bluejay");
-            String product = obj.optString("PRODUCT", "bluejay_beta");
+            String device = obj.optString("DEVICE", "cubs");
+            String product = obj.optString("PRODUCT", "cubs_beta");
             String patch = obj.optString("SECURITY_PATCH", DEFAULT_PATCH);
             String sdk = obj.optString("DEVICE_INITIAL_SDK_INT", DEFAULT_SDK);
             String release = obj.optString("RELEASE", "");
