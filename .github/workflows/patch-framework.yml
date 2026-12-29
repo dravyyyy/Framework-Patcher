@@ -80,7 +80,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .suslabs-cache
-          key: suslabs-v2.1.0-cache-${{ hashFiles('suslabs-settings/src/**', 'suslabs-settings/stubs/**') }}
+          key: suslabs-v1.0.1-cache-${{ hashFiles('suslabs-settings/src/**', 'suslabs-settings/stubs/**') }}
 
       - name: Prepare FrameworksForge/FrameworkForgePatcher (Play Integrity)
         run: |
@@ -607,7 +607,7 @@ jobs:
             cat > work/mod/module.prop <<EOF
           id=dsv_corepatch_module
           name=Sus Labs Integrated (Settings + Framework)
-          version=v2.1.0
+          version=v1.0.1
           versionCode=210
           author=susdraven (Integrity: FrameworksForge)
           description=Sus Labs + FrameworksForge/FrameworkForgePatcher (Strong Integrity, Root Hiding, Spoof, FLAG_SECURE, CorePatch & CN Fix, API ${API_LVL}).

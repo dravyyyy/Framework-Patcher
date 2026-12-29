@@ -4,7 +4,7 @@
 
 **Android 12–17 Framework Patcher & Native Settings Suite for HyperOS, MIUI, and AOSP**
 
-[![Version](https://img.shields.io/badge/Version-v2.1.0-111827?style=flat-square)](https://github.com/dravyyyy/Framework-Patcher)
+[![Version](https://img.shields.io/badge/Version-v1.0.1-111827?style=flat-square)](https://github.com/dravyyyy/Framework-Patcher)
 [![Android](https://img.shields.io/badge/Android-12%E2%80%9317%20(API%2031%E2%80%9337)-16a34a?style=flat-square)](https://github.com/dravyyyy/Framework-Patcher)
 [![ROMs](https://img.shields.io/badge/ROMs-HyperOS%20%7C%20MIUI%20%7C%20AOSP-2563eb?style=flat-square)](https://github.com/dravyyyy/Framework-Patcher)
 [![Module](https://img.shields.io/badge/Module-Magisk%20%7C%20KernelSU%20%7C%20APatch-4b5563?style=flat-square)](https://github.com/dravyyyy/Framework-Patcher)
