@@ -1,5 +1,5 @@
 ui_print "*************************************************"
-ui_print "   Sus Labs v2.1.0 + FrameworkForgePatcher (Credits: FrameworksForge)"
+ui_print "   Sus Labs v1.0.1 + FrameworkForgePatcher (Credits: FrameworksForge)"
 ui_print "   Zero Extra APK (Native inside Settings.apk)"
 ui_print "   Bootloop Auto-Disable Guard: ENABLED"
 ui_print "*************************************************"
