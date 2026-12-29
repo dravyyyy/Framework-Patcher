@@ -8926,6 +8926,14 @@ ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART/ODEX caches cle
         if (sel) sel.addEventListener("change", syncA12FfpLock);
         new MutationObserver(syncA12FfpLock).observe(document.body, { childList: true, subtree: true });
     });
+    const origIsExtra = window.isExtraPatchEnabled;
+    if (typeof origIsExtra === "function") {
+        window.isExtraPatchEnabled = function (id) {
+            if (id === "ffp_integrity" && isAndroid12Selected()) return false;
+            return origIsExtra.apply(this, arguments);
+        };
+    }
+
     setTimeout(syncA12FfpLock, 300);
 })();
 </script>

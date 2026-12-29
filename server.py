@@ -2869,7 +2869,7 @@ def inject_framework_jar(
     use_ffp_pif = kit.startswith("ffp_pif")
     ffp_meta: dict = {}
     if use_ffp_pif and requested_api <= 32:
-        raise ValueError("You need a higher version than Android 12 for Play Integrity (FrameworkForge).")
+        print("[i] Android 12 (API <= 32): skipping Play Integrity (FrameworkForge)"); use_ffp_pif = False
     if use_ffp_pif:
         import ffp_bridge
         jar_bytes, ffp_meta = ffp_bridge.patch_framework_with_ffp(jar_bytes, api_level=requested_api)
