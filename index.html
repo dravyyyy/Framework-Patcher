@@ -2938,6 +2938,9 @@
             border-radius: 9px;
             transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
         }
+        .device-info-grid .soft-input::placeholder {
+            opacity: 0.5;
+        }
         .device-info-grid .soft-input:hover {
             border-color: var(--border-strong);
         }
@@ -3422,19 +3425,19 @@
                 <div class="device-info-grid">
                     <label class="field-label">
                         <span>Device Name<span class="req-dot" aria-hidden="true"></span></span>
-                        <input type="text" class="soft-input" id="dev-name" autocomplete="off" placeholder="Redmi K50i" maxlength="80" oninput="saveDeviceInfo()">
+                        <input type="text" class="soft-input" id="dev-name" autocomplete="off" placeholder="e.g. Redmi K50i" maxlength="80" oninput="saveDeviceInfo()">
                     </label>
                     <label class="field-label">
                         <span>Codename<span class="req-dot" aria-hidden="true"></span></span>
-                        <input type="text" class="soft-input mono" id="dev-codename" autocomplete="off" placeholder="xaga" maxlength="40" oninput="saveDeviceInfo()">
+                        <input type="text" class="soft-input mono" id="dev-codename" autocomplete="off" placeholder="e.g. xaga" maxlength="40" oninput="saveDeviceInfo()">
                     </label>
                     <label class="field-label">
                         <span>ROM Version<span class="req-dot" aria-hidden="true"></span></span>
-                        <input type="text" class="soft-input" id="dev-rom-version" autocomplete="off" placeholder="MIUI 13.0.14" maxlength="80" oninput="saveDeviceInfo()">
+                        <input type="text" class="soft-input" id="dev-rom-version" autocomplete="off" placeholder="e.g. MIUI 13.0.14" maxlength="80" oninput="saveDeviceInfo()">
                     </label>
                     <label class="field-label">
                         <span>Region / Notes</span>
-                        <input type="text" class="soft-input" id="dev-notes" autocomplete="off" placeholder="CN / Global" maxlength="200" oninput="saveDeviceInfo()">
+                        <input type="text" class="soft-input" id="dev-notes" autocomplete="off" placeholder="e.g. CN / Global" maxlength="200" oninput="saveDeviceInfo()">
                     </label>
                 </div>
             </div>
