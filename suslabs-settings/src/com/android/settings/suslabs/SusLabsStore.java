@@ -38,51 +38,50 @@ public final class SusLabsStore {
     };
 
     public static final String[] GAME_PACKAGES = {
+        "com.activision.callofduty.shooter",
+        "com.garena.game.codm",
+        "com.tencent.tmgp.kr.codm",
+        "com.vng.codmvn",
+        "com.proximabeta.mf.uamo",
         "com.ea.gp.fifamobile",
         "com.gameloft.android.ANMP.GloftA9HM",
         "com.madfingergames.legends",
         "com.pearlabyss.blackdesertm",
         "com.pearlabyss.blackdesertm.gl",
-        "com.activision.callofduty.shooter",
-        "com.garena.game.codm",
-        "com.tencent.tmgp.kr.codm",
-        "com.vng.codmvn",
         "com.pubg.imobile",
         "com.tencent.ig",
         "com.pubg.krmobile",
         "com.rekoo.pubgm",
         "com.tencent.tmgp.pubgmhd",
         "com.vng.pubgmobile",
-        "com.netease.lztgglobal",
+        "com.miHoYo.GenshinImpact",
+        "com.kurogame.wutheringwaves.global",
+        "com.HoYoverse.hkrpgoversea",
+        "com.HoYoverse.Nap",
+        "com.levelinfinite.hotta.gp",
         "com.riotgames.league.wildrift",
         "com.riotgames.league.wildrifttw",
         "com.riotgames.league.wildriftvn",
         "com.riotgames.league.teamfighttactics",
         "com.riotgames.league.teamfighttacticstw",
         "com.riotgames.league.teamfighttacticsvn",
+        "com.netease.lztgglobal",
         "com.epicgames.fortnite",
         "com.epicgames.portal",
         "com.tencent.lolm",
-        "com.supercell.clashofclans",
-        "com.ea.gp.apexlegendsmobilefps",
-        "com.levelinfinite.hotta.gp",
-        "com.vng.mlbbvn",
-        "com.levelinfinite.sgameGlobal",
-        "com.tencent.tmgp.sgame",
         "com.dts.freefiremax",
         "com.dts.freefireth",
         "com.mobile.legends",
-        "com.proximabeta.mf.uamo"
+        "com.vng.mlbbvn",
+        "com.supercell.clashofclans",
+        "com.supercell.clashroyale",
+        "com.supercell.brawlstars",
+        "com.levelinfinite.sgameGlobal",
+        "com.tencent.tmgp.sgame"
     };
 
     private SusLabsStore() {}
 
-    public static boolean isHyperOs() {
-        String hos = getSystemProp("ro.mi.os.version.name", "");
-        if (!hos.isEmpty()) return true;
-        String hosCode = getSystemProp("ro.mi.os.version.code", "");
-        return !hosCode.isEmpty();
-    }
 
     public static String getOsDisplayName() {
         String hos = getSystemProp("ro.mi.os.version.name", "");
@@ -145,12 +144,12 @@ public final class SusLabsStore {
             try {
                 File f = new File(p);
                 if (f.exists() && f.length() > 1024) {
-                    return "Native libnativespoof.so installed • Powered by FrameworksForge";
+                    return "Active (native spoof)";
                 }
             } catch (Throwable ignored) {
             }
         }
-        return "Managed by FrameworksForge/FrameworkForgePatcher";
+        return "Managed in Integrity";
     }
 
     public static Set<String> getCustomHiddenApps(Context ctx) {

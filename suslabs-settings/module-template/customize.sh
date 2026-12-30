@@ -111,23 +111,30 @@ if [ -f "$MODPATH/system/framework/framework.jar" ]; then
       whiteout_file "$F"
     done
   fi
+  # A12_SAFE_ODEX_GATE: keep system app .odex intact on API <= 32 (fixes A12 downloads/providers)
   ODEX_CNT=0
-  for F in \
-    /system/framework/oat/*/*.odex /system/framework/oat/*/*.art \
-    /system/priv-app/*/oat/*/*.odex /system/priv-app/*/oat/*/*.art \
-    /system/app/*/oat/*/*.odex /system/app/*/oat/*/*.art \
-    /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art \
-    /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \
-    /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \
-    /product/framework/oat/*/*.odex /product/framework/oat/*/*.art \
-    /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \
-    /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art \
-    /system/operator/libs/oat/*/*.odex /system/operator/libs/oat/*/*.art; do
+  for F in /system/framework/oat/*/*.odex /system/framework/oat/*/*.art /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art; do
     if [ -e "$F" ] || [ -L "$F" ]; then
       whiteout_file "$F"
       ODEX_CNT=$((ODEX_CNT + 1))
     fi
   done
+  if [ "$DEV_API" -ge 33 ]; then
+    for F in \
+      /system/priv-app/*/oat/*/*.odex /system/priv-app/*/oat/*/*.art \
+      /system/app/*/oat/*/*.odex /system/app/*/oat/*/*.art \
+      /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \
+      /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \
+      /product/framework/oat/*/*.odex /product/framework/oat/*/*.art \
+      /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \
+      /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art \
+      /system/operator/libs/oat/*/*.odex /system/operator/libs/oat/*/*.art; do
+      if [ -e "$F" ] || [ -L "$F" ]; then
+        whiteout_file "$F"
+        ODEX_CNT=$((ODEX_CNT + 1))
+      fi
+    done
+  fi
   touch "$MODPATH/.oat_masked_v2"
   ui_print "Masked stale boot-*.art/.oat & $ODEX_CNT prebuilt .odex/.art files with 0-byte stubs (kept .vdex)."
 fi

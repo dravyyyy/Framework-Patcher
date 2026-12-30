@@ -2887,6 +2887,16 @@ def inject_framework_jar(
         "ffp_pif+root_hide", "ffp_pif+gphotos_120fps+root_hide",
     )
 
+    if not use_ffp_pif and not include_ppu and not include_root_hide:
+        ok_align, aligned_cnt = verify_zipalign_4(jar_bytes)
+        return jar_bytes, {
+            "kit": kit, "class": "", "ppu_dex": "", "inst_hooks": 0, "feat_hook": False,
+            "root_hide": False, "rhu_class": "", "rhu_dex": "", "rh_inst_hooks": 0,
+            "rh_prop_hooks": 0, "rh_settings_hooks": 0, "rh_pkg_hooks": 0, "rh_debug_hooks": 0,
+            "aligned_entries": aligned_cnt, "dex_api": max(requested_api, 29),
+            "ffp_pif": False, "ffp_native_libs": [],
+        }
+
     if use_ffp_pif and not include_ppu and not include_root_hide:
         ok_align, aligned_cnt = verify_zipalign_4(jar_bytes)
         if not ok_align:
@@ -4243,64 +4253,6 @@ class BinaryAxml:
         return struct.pack("<HHI", RES_XML_TYPE, 8, total_sz) + bytes(body)
 
 
-def patch_manifest_axml(manifest_bytes: bytes) -> tuple[bytes, bool]:
-    """Register com.android.settings.suslabs.SusLabsActivity directly in binary AndroidManifest.xml."""
-    axml = BinaryAxml(manifest_bytes)
-    if "com.android.settings.suslabs.SusLabsActivity" in axml.strings:
-        return manifest_bytes, False
-
-    ns_idx = axml.get_android_ns_idx()
-
-    # Locate matching </application>
-    depth = 0
-    app_depth = -1
-    insert_idx = -1
-    for idx, (t, buf) in enumerate(axml.chunks):
-        if t == RES_XML_START_ELEMENT_TYPE:
-            tag = axml.get_str(struct.unpack_from("<I", buf, 20)[0])
-            depth += 1
-            if tag == "application" and app_depth < 0:
-                app_depth = depth
-        elif t == RES_XML_END_ELEMENT_TYPE:
-            tag = axml.get_str(struct.unpack_from("<I", buf, 20)[0])
-            if tag == "application" and depth == app_depth:
-                insert_idx = idx
-                break
-            depth = max(0, depth - 1)
-
-    if insert_idx < 0:
-        raise RuntimeError("Could not locate </application> in binary AndroidManifest.xml")
-
-    # Pre-register all attribute names (so any index shifts happen BEFORE building new chunks)
-    axml.ensure_attr_name("theme", ATTR_THEME)
-    axml.ensure_attr_name("label", ATTR_LABEL)
-    axml.ensure_attr_name("name", ATTR_NAME)
-    axml.ensure_attr_name("exported", ATTR_EXPORTED)
-    ns_idx = axml.get_android_ns_idx()
-
-    new_chunks = [
-        axml.make_start_element("activity", [
-            (ns_idx, "theme", ATTR_THEME, TYPE_REFERENCE, STYLE_THEME_DEVICEDEFAULT_NOACTIONBAR),
-            (ns_idx, "label", ATTR_LABEL, TYPE_STRING, "Sus Labs"),
-            (ns_idx, "name", ATTR_NAME, TYPE_STRING, "com.android.settings.suslabs.SusLabsActivity"),
-            (ns_idx, "exported", ATTR_EXPORTED, TYPE_INT_BOOLEAN, 0xFFFFFFFF),
-        ]),
-        axml.make_start_element("intent-filter", []),
-        axml.make_start_element("action", [
-            (ns_idx, "name", ATTR_NAME, TYPE_STRING, "com.android.settings.SUS_LABS"),
-        ]),
-        axml.make_end_element("action"),
-        axml.make_start_element("category", [
-            (ns_idx, "name", ATTR_NAME, TYPE_STRING, "android.intent.category.DEFAULT"),
-        ]),
-        axml.make_end_element("category"),
-        axml.make_end_element("intent-filter"),
-        axml.make_end_element("activity"),
-    ]
-
-    axml.chunks[insert_idx:insert_idx] = new_chunks
-    return axml.to_bytes(), True
-
 
 def _extract_native_icon_res_id(axml: BinaryAxml) -> int:
     """Reuse an existing native icon resource ID from settings_headers.xml if available."""
@@ -5121,7 +5073,7 @@ class CorePatchHandler(BaseHTTPRequestHandler):
                         stubs_root = BASE_DIR / "suslabs-settings" / "stubs"
                         src_dir = BASE_DIR / "suslabs-settings" / "src" / "com" / "android" / "settings" / "suslabs"
                         stub_srcs = [str(p) for p in sorted(stubs_root.rglob("*.java"))]
-                        app_srcs = [str(p) for p in sorted(src_dir.glob("*.java")) if p.name != "SusLabsActivity.java"]
+                        app_srcs = [str(p) for p in sorted(src_dir.glob("*.java"))]
                         run_cmd([javac_bin, "--release", "11", "-cp", str(android_jar), "-d", str(stub_dir)] + stub_srcs)
                         run_cmd([javac_bin, "--release", "11", "-cp", f"{android_jar}{os.pathsep}{stub_dir}", "-d", str(cls_dir)] + app_srcs)
                         run_cmd([str(d8_bin), "--min-api", "31", "--lib", str(android_jar), "--lib", str(stub_dir), "--output", str(dex_dir)]

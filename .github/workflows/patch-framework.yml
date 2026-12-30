@@ -96,7 +96,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .ffp-dex-cache
-          key: ffp-native-v2.1-dex-${{ hashFiles('vendor/FrameworkForgePatcher/spoof/src/**', 'vendor/FrameworkForgePatcher/spoof/stubs/**') }}
+          key: ffp-native-v1.0.1-dex-${{ hashFiles('vendor/FrameworkForgePatcher/spoof/src/**', 'vendor/FrameworkForgePatcher/spoof/stubs/**') }}
 
       - name: Compile FFP Native Integrity & UI DEX from Java source
         run: |
@@ -311,7 +311,11 @@ jobs:
         run: |
           set -e
           mkdir -p work/out .suslabs-cache
-          if [ "$KIT" = "ffp_settings" ]; then
+          if [ "$API_LEVEL" -le 32 ] 2>/dev/null && { [ "$KIT" = "ffp_settings" ] || [ "$KIT" = "suslabs_settings" ] || [ "$KIT" = "suslabs_settings+ffp" ]; }; then
+            echo "Android 12 (API $API_LEVEL): skipping Settings.apk patching (requires Android 13+)"
+            cp work/input_archive.bin work/out/Settings.apk
+            echo "out_file=work/out/Settings.apk" >> "$GITHUB_OUTPUT"
+          elif [ "$KIT" = "ffp_settings" ]; then
             FFP_EMBED_IN_SUSLABS=$([ "${KIT}" = "ffp_settings" ] && echo 0 || echo 1) python3 ffp_bridge.py --patch-settings work/input_archive.bin work/out/Settings.apk --api "$API_LEVEL"
             echo "out_file=work/out/Settings.apk" >> "$GITHUB_OUTPUT"
           elif [ "$KIT" = "suslabs_settings" ] || [ "$KIT" = "suslabs_settings+ffp" ]; then
@@ -326,7 +330,7 @@ jobs:
             if [ ! -s .suslabs-cache/suslabs_classes.dex ]; then
               mkdir -p work/stub_classes work/classes work/dex
               find suslabs-settings/stubs -name "*.java" > work/stubs.list
-              find suslabs-settings/src/com/android/settings/suslabs -name "*.java" ! -name "SusLabsActivity.java" > work/srcs.list
+              find suslabs-settings/src/com/android/settings/suslabs -name "*.java" > work/srcs.list
               javac --release 11 -cp "$ANDROID_JAR" -d work/stub_classes @work/stubs.list
               javac --release 11 -cp "$ANDROID_JAR:work/stub_classes" -d work/classes @work/srcs.list
               "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --lib work/stub_classes --output work/dex \
@@ -479,7 +483,7 @@ jobs:
           if [ ! -s .suslabs-cache/suslabs_classes.dex ]; then
             mkdir -p work/stub_classes
             find suslabs-settings/stubs -name "*.java" > work/stubs.list
-            find suslabs-settings/src/com/android/settings/suslabs -name "*.java" ! -name "SusLabsActivity.java" > work/srcs.list
+            find suslabs-settings/src/com/android/settings/suslabs -name "*.java" > work/srcs.list
             javac --release 11 -cp "$ANDROID_JAR" -d work/stub_classes @work/stubs.list
             javac --release 11 -cp "$ANDROID_JAR:work/stub_classes" -d work/classes @work/srcs.list
             "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --lib work/stub_classes --output work/dex \
@@ -504,7 +508,11 @@ jobs:
             gphotos|gphotos_120fps|root_hide|gphotos+root_hide|gphotos_120fps+root_hide|suslabs_framework|ffp_pif|ffp_pif+root_hide|ffp_pif+gphotos_120fps|ffp_pif+gphotos_120fps+root_hide)
               EFFECTIVE_FW_KIT="$FW_KIT" ;;
             *)
-              EFFECTIVE_FW_KIT="ffp_pif+gphotos_120fps+root_hide" ;;
+              if [ "$API_LVL" -le 32 ] 2>/dev/null; then
+                EFFECTIVE_FW_KIT="gphotos_120fps"
+              else
+                EFFECTIVE_FW_KIT="ffp_pif+gphotos_120fps+root_hide"
+              fi ;;
           esac
 
           # Phase 1: Download all provided ROM archives in parallel
@@ -576,7 +584,7 @@ jobs:
             (
               set -e
               BATCH_SETTINGS_IN="work/Settings.apk"
-              if [[ "$EFFECTIVE_FW_KIT" == ffp_pif* ]]; then
+              if [ "$API_LVL" -gt 32 ] 2>/dev/null && [[ "$EFFECTIVE_FW_KIT" == ffp_pif* ]]; then
                 FFP_EMBED_IN_SUSLABS=1 python3 ffp_bridge.py --patch-settings "$BATCH_SETTINGS_IN" work/Settings_ffp.apk --api "$API_LVL"
                 BATCH_SETTINGS_IN="work/Settings_ffp.apk"
               fi
@@ -608,7 +616,7 @@ jobs:
           id=dsv_corepatch_module
           name=Sus Labs Integrated (Settings + Framework)
           version=v1.0.1
-          versionCode=210
+          versionCode=101
           author=susdraven (Integrity: FrameworksForge)
           description=Sus Labs + FrameworksForge/FrameworkForgePatcher (Strong Integrity, Root Hiding, Spoof, FLAG_SECURE, CorePatch & CN Fix, API ${API_LVL}).
           EOF

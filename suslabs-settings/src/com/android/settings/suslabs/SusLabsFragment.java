@@ -8,7 +8,7 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 /**
- * Sus Labs v1.0.1 — Unified Native MIUI / HyperOS Hub (Android 12-17).
+ * Sus Labs v1.0.1 — Unified Native MIUI / HyperOS Hub (Android 13-17).
  * Play Integrity / PIF / Keybox / Per-App Spoofing (powered by FrameworkForgePatcher)
  * is integrated directly under Sus Labs -> Integrity with zero duplicate Settings entries.
  */

@@ -3,11 +3,11 @@
   "api_min": 31,
   "api_max": 32,
   "dex_api": 31,
-  "notes": "Android 12 / 12L (MIUI 13 / AOSP 12): legacy int PackageManager flags, KeyStore2 + KeyStore1 fallback, safe MIUI 13 CN hooks.",
+  "notes": "Android 12 / 12L (MIUI 13 / AOSP 12): Play Integrity (FrameworkForge) and Sus Labs disabled; legacy int PackageManager flags and safe MIUI 13 hooks.",
   "framework": {
     "hook_sysprops": true,
     "hook_settings": true,
-    "ffp_pif": true
+    "ffp_pif": false
   },
   "services": [
     {

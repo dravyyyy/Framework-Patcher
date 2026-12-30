@@ -26,8 +26,8 @@ public class SusLabsHiddenAppsFragment extends BaseSusLabsFragment {
     protected void buildScreen(Context ctx, PreferenceScreen screen) {
         PreferenceCategory catHide = addCategory(ctx, screen, "Root Hiding");
         swRootHide = addSwitch(ctx, catHide,
-                "Root hiding (Smali v2.4)",
-                "Hide root managers, custom apps, ADB/Dev flags & verified-boot props",
+                "Root hiding",
+                "Hide root managers & boot props",
                 true,
                 (checked) -> runAsync(() -> {
                     Context c = appCtx;
@@ -42,8 +42,8 @@ public class SusLabsHiddenAppsFragment extends BaseSusLabsFragment {
                     }
                 }));
         addAction(ctx, catHide,
-                "Clear custom hidden app list",
-                "Unhide all custom-selected apps (built-in root apps stay hidden)",
+                "Clear hidden apps",
+                "Reset custom hidden app list",
                 () -> runAsync(() -> {
                     Context c = appCtx;
                     boolean ok = c != null && SusLabsStore.clearCustomHiddenApps(c);

@@ -3913,7 +3913,27 @@
             return !!coreGroupState[groupId];
         }
 
+        const A12_LOCKED_EXTRAS = new Set(['ffp_integrity', 'suslabs_settings']);
+
+        function isA12ExtraLocked(patchId, apiNum = getSelectedApiNum()) {
+            return apiNum <= 32 && A12_LOCKED_EXTRAS.has(patchId);
+        }
+
+        function showA12LockedToast() {
+            let toast = document.getElementById('a12-integrity-toast');
+            if (!toast) {
+                toast = document.createElement('div');
+                toast.id = 'a12-integrity-toast';
+                document.body.appendChild(toast);
+            }
+            toast.textContent = 'You need a higher version than Android 12';
+            toast.classList.add('show');
+            clearTimeout(toast._t);
+            toast._t = setTimeout(() => toast.classList.remove('show'), 2600);
+        }
+
         function isExtraPatchEnabled(patchId) {
+            if (isA12ExtraLocked(patchId)) return false;
             return !!extraPatchState[patchId];
         }
 
@@ -4572,12 +4592,15 @@
             for (const p of PATCH_CATALOG) {
                 if (p.group !== 'extras') continue;
                 const ok = isPatchApplicable(p, apiNum);
-                if (!ok) extraPatchState[p.id] = false;
-                const on = ok && isExtraPatchEnabled(p.id);
+                const a12Locked = isA12ExtraLocked(p.id, apiNum);
+                if (!ok || a12Locked) extraPatchState[p.id] = false;
+                const on = ok && !a12Locked && isExtraPatchEnabled(p.id);
                 const row = document.getElementById('patch-row-' + p.id);
                 if (row) {
                     row.classList.toggle('is-active', on);
+                    row.classList.toggle('ffp-a12-locked', a12Locked);
                     row.setAttribute('aria-checked', on ? 'true' : 'false');
+                    row.setAttribute('aria-disabled', a12Locked ? 'true' : 'false');
                 }
             }
             const extrasChecked = extrasItems.filter(p => isExtraPatchEnabled(p.id)).length;
@@ -4683,7 +4706,13 @@
 
         function setSusLabsUniversal(enabled, silent = false) {
             const apiNum = getSelectedApiNum();
-            const otherExtras = PATCH_CATALOG.filter(p => p.group === 'extras' && p.id !== 'suslabs_settings' && isPatchApplicable(p, apiNum));
+            if (enabled && isA12ExtraLocked('suslabs_settings', apiNum)) {
+                extraPatchState['suslabs_settings'] = false;
+                if (!silent) showA12LockedToast();
+                updatePatchCountBadge();
+                return;
+            }
+            const otherExtras = PATCH_CATALOG.filter(p => p.group === 'extras' && p.id !== 'suslabs_settings' && !isA12ExtraLocked(p.id, apiNum) && isPatchApplicable(p, apiNum));
             extraPatchState['suslabs_settings'] = !!enabled;
             if (enabled) {
                 otherExtras.forEach(p => {
@@ -4720,9 +4749,10 @@
             const apiNum = getSelectedApiNum();
             const items = PATCH_CATALOG.filter(p => p.group === catId && isPatchApplicable(p, apiNum));
             if (catId === 'extras') {
-                const anyChecked = items.some(p => isExtraPatchEnabled(p.id));
+                const unlocked = items.filter(p => !isA12ExtraLocked(p.id, apiNum));
+                const anyChecked = unlocked.some(p => isExtraPatchEnabled(p.id));
                 susLabsAutoEnabledIds.clear();
-                items.forEach(p => {
+                unlocked.forEach(p => {
                     extraPatchState[p.id] = !anyChecked;
                 });
                 updatePatchCountBadge();
@@ -4818,7 +4848,12 @@
                 const nowOk = isPatchApplicable(p, newApiNum);
                 const row = document.getElementById('patch-row-' + p.id);
                 if (row) row.classList.toggle('hidden-by-version', !nowOk);
-                if (!nowOk) extraPatchState[p.id] = false;
+                if (!nowOk || isA12ExtraLocked(p.id, newApiNum)) extraPatchState[p.id] = false;
+            }
+            if (newApiNum <= 32) {
+                extraPatchState['ffp_integrity'] = false;
+                extraPatchState['suslabs_settings'] = false;
+                extraPatchState['gphotos_120fps_smali'] = true;
             }
         }
 
@@ -6166,7 +6201,7 @@
             }
 
             upsertLoadedFile(name, arrayBuffer, kind);
-            if (kind === 'apk' && name.toLowerCase().includes('settings') && !isExtraPatchEnabled('suslabs_settings')) {
+            if (kind === 'apk' && name.toLowerCase().includes('settings') && !isA12ExtraLocked('suslabs_settings') && !isExtraPatchEnabled('suslabs_settings')) {
                 setSusLabsUniversal(true, true);
             }
             return true;
@@ -8079,24 +8114,30 @@ if [ -f "$MODDIR/system/framework/framework.jar" ] && [ ! -f "$MODDIR/.oat_maske
     chmod 0644 "$DST" 2>/dev/null
   }
 
-  for F in \\
-    /system/framework/boot-framework.vdex \\
-    /system/framework/arm64/boot-framework.vdex \\
-    /system/framework/arm/boot-framework.vdex \\
-    /system/framework/arm64/boot-*.art /system/framework/arm64/boot-*.oat \\
-    /system/framework/arm/boot-*.art /system/framework/arm/boot-*.oat \\
-    /system/framework/oat/*/*.odex /system/framework/oat/*/*.art \\
-    /system/priv-app/*/oat/*/*.odex /system/priv-app/*/oat/*/*.art \\
-    /system/app/*/oat/*/*.odex /system/app/*/oat/*/*.art \\
-    /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art \\
-    /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \\
-    /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \\
-    /product/framework/oat/*/*.odex /product/framework/oat/*/*.art \\
-    /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \\
-    /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art \\
-    /system/operator/libs/oat/*/*.odex /system/operator/libs/oat/*/*.art; do
+  # A12_SAFE_ODEX_GATE: only mask boot-*.art/.oat and system app .odex on API >= 33
+  DEV_API=$(getprop ro.build.version.sdk 2>/dev/null)
+  [ -z "$DEV_API" ] && DEV_API=33
+  for F in /system/framework/oat/*/*.odex /system/framework/oat/*/*.art /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art; do
     whiteout_file "$F"
   done
+  if [ "$DEV_API" -ge 33 ]; then
+    for F in \\
+      /system/framework/boot-framework.vdex \\
+      /system/framework/arm64/boot-framework.vdex \\
+      /system/framework/arm/boot-framework.vdex \\
+      /system/framework/arm64/boot-*.art /system/framework/arm64/boot-*.oat \\
+      /system/framework/arm/boot-*.art /system/framework/arm/boot-*.oat \\
+      /system/priv-app/*/oat/*/*.odex /system/priv-app/*/oat/*/*.art \\
+      /system/app/*/oat/*/*.odex /system/app/*/oat/*/*.art \\
+      /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \\
+      /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \\
+      /product/framework/oat/*/*.odex /product/framework/oat/*/*.art \\
+      /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \\
+      /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art \\
+      /system/operator/libs/oat/*/*.odex /system/operator/libs/oat/*/*.art; do
+      whiteout_file "$F"
+    done
+  fi
   touch "$MODDIR/.oat_masked_v2"
 fi
 
@@ -8494,38 +8535,42 @@ whiteout_file() {
 }
 
 if [ -f "$MODPATH/system/framework/framework.jar" ]; then
-  # 1. Disable boot-framework.* (including vdex, since patched framework.jar has full DEX)
-  #    and disable chained boot-*.art / boot-*.oat extensions in /system/framework
-  for F in \\
-    /system/framework/boot-framework.vdex \\
-    /system/framework/arm64/boot-framework.vdex \\
-    /system/framework/arm/boot-framework.vdex \\
-    /system/framework/arm64/boot-*.art \\
-    /system/framework/arm64/boot-*.oat \\
-    /system/framework/arm/boot-*.art \\
-    /system/framework/arm/boot-*.oat; do
-    whiteout_file "$F"
-  done
-
-  # 2. Disable stale prebuilt .odex / .art for system apps & jars (fixes SettingsProvider.odex SIGSEGV)
-  #    while keeping untouched .vdex files intact for dex-stripped system APKs.
+  # 1. Disable boot-framework.* and system app .odex ONLY on API >= 33 (prevents A12 DownloadProvider/MediaProvider breakage)
+  DEV_API=$(getprop ro.build.version.sdk 2>/dev/null)
+  [ -z "$DEV_API" ] && DEV_API=33
   ODEX_CNT=0
-  for F in \\
-    /system/framework/oat/*/*.odex /system/framework/oat/*/*.art \\
-    /system/priv-app/*/oat/*/*.odex /system/priv-app/*/oat/*/*.art \\
-    /system/app/*/oat/*/*.odex /system/app/*/oat/*/*.art \\
-    /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art \\
-    /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \\
-    /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \\
-    /product/framework/oat/*/*.odex /product/framework/oat/*/*.art \\
-    /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \\
-    /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art \\
-    /system/operator/libs/oat/*/*.odex /system/operator/libs/oat/*/*.art; do
+  for F in /system/framework/oat/*/*.odex /system/framework/oat/*/*.art /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art; do
     if [ -e "$F" ] || [ -L "$F" ]; then
       whiteout_file "$F"
       ODEX_CNT=$((ODEX_CNT + 1))
     fi
   done
+  if [ "$DEV_API" -ge 33 ]; then
+    for F in \\
+      /system/framework/boot-framework.vdex \\
+      /system/framework/arm64/boot-framework.vdex \\
+      /system/framework/arm/boot-framework.vdex \\
+      /system/framework/arm64/boot-*.art \\
+      /system/framework/arm64/boot-*.oat \\
+      /system/framework/arm/boot-*.art \\
+      /system/framework/arm/boot-*.oat; do
+      whiteout_file "$F"
+    done
+    for F in \\
+      /system/priv-app/*/oat/*/*.odex /system/priv-app/*/oat/*/*.art \\
+      /system/app/*/oat/*/*.odex /system/app/*/oat/*/*.art \\
+      /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \\
+      /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \\
+      /product/framework/oat/*/*.odex /product/framework/oat/*/*.art \\
+      /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \\
+      /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art \\
+      /system/operator/libs/oat/*/*.odex /system/operator/libs/oat/*/*.art; do
+      if [ -e "$F" ] || [ -L "$F" ]; then
+        whiteout_file "$F"
+        ODEX_CNT=$((ODEX_CNT + 1))
+      fi
+    done
+  fi
   touch "$MODPATH/.oat_masked_v2"
   ui_print "Masked stale boot-*.art/.oat & $ODEX_CNT prebuilt .odex/.art files with 0-byte stubs (kept .vdex)."
 fi
@@ -8822,120 +8867,5 @@ ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART/ODEX caches cle
             box.scrollTop = box.scrollHeight;
         }
     </script>
-
-<script>
-/* A12_FFP_LOCK_JS */
-(function () {
-    const A12_MSG = "You need a higher version than Android 12";
-
-    function isAndroid12Selected() {
-        const activeOpt = document.querySelector(".dropdown-option.selected[data-api]");
-        if (activeOpt) {
-            const api = activeOpt.getAttribute("data-api");
-            return api === "31" || api === "32";
-        }
-        const sel = document.getElementById("android-version-select");
-        return !!sel && (sel.value === "31" || sel.value === "32");
-    }
-
-    function showA12IntegrityToast() {
-        let toast = document.getElementById("a12-integrity-toast");
-        if (!toast) {
-            toast = document.createElement("div");
-            toast.id = "a12-integrity-toast";
-            document.body.appendChild(toast);
-        }
-        toast.textContent = A12_MSG;
-        toast.classList.add("show");
-        clearTimeout(toast._t);
-        toast._t = setTimeout(() => toast.classList.remove("show"), 2600);
-    }
-
-    function isContainerEl(el) {
-        if (!el || !el.textContent) return true;
-        const t = el.textContent;
-        return t.includes("Smali spoofs") || t.includes("Core Patches") || t.includes("Google Photos");
-    }
-
-    function findFfpRow() {
-        const direct = document.querySelector(
-            '[data-patch-id="ffp_integrity"], [data-id="ffp_integrity"], [onclick*="ffp_integrity"], #patch-ffp_integrity'
-        );
-        if (direct && !isContainerEl(direct)) return direct;
-
-        // Find the smallest element containing "Play Integrity (FrameworkForge)"
-        let leaf = null;
-        for (const el of document.querySelectorAll("div, span, button, label, li")) {
-            const t = el.textContent || "";
-            if (!t.includes("Play Integrity (FrameworkForge)")) continue;
-            if (isContainerEl(el)) continue;
-            if (!leaf || t.length < leaf.textContent.length) leaf = el;
-        }
-        if (!leaf) return null;
-
-        // Walk up to the single row wrapper, stopping before the Extras container
-        let row = leaf;
-        while (row.parentElement && !isContainerEl(row.parentElement)) {
-            const parent = row.parentElement;
-            if (parent.tagName === "BODY" || parent.tagName === "SECTION") break;
-            row = parent;
-        }
-        return row;
-    }
-
-    function syncA12FfpLock() {
-        const locked = isAndroid12Selected();
-        const row = findFfpRow();
-
-        // Always clear fade from Extras or any wrong element
-        document.querySelectorAll(".ffp-a12-locked").forEach((el) => {
-            if (!locked || el !== row) el.classList.remove("ffp-a12-locked");
-        });
-
-        if (!row) return;
-        row.classList.toggle("ffp-a12-locked", locked);
-
-        if (locked) {
-            if (typeof window.extraPatchState === "object" && window.extraPatchState) {
-                window.extraPatchState["ffp_integrity"] = false;
-            }
-        }
-
-        if (!row.dataset.a12Bound) {
-            row.dataset.a12Bound = "1";
-            row.addEventListener("click", function (e) {
-                if (isAndroid12Selected()) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    e.stopImmediatePropagation();
-                    showA12IntegrityToast();
-                }
-            }, true);
-        }
-    }
-
-    document.addEventListener("click", (e) => {
-        if (e.target.closest(".dropdown-option")) {
-            setTimeout(syncA12FfpLock, 50);
-        }
-    }, true);
-
-    document.addEventListener("DOMContentLoaded", () => {
-        syncA12FfpLock();
-        const sel = document.getElementById("android-version-select");
-        if (sel) sel.addEventListener("change", syncA12FfpLock);
-        new MutationObserver(syncA12FfpLock).observe(document.body, { childList: true, subtree: true });
-    });
-    const origIsExtra = window.isExtraPatchEnabled;
-    if (typeof origIsExtra === "function") {
-        window.isExtraPatchEnabled = function (id) {
-            if (id === "ffp_integrity" && isAndroid12Selected()) return false;
-            return origIsExtra.apply(this, arguments);
-        };
-    }
-
-    setTimeout(syncA12FfpLock, 300);
-})();
-</script>
 </body>
 </html>
