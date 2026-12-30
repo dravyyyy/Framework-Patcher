@@ -20,7 +20,7 @@ if [ -f "$FLAG" ]; then
 fi
 
 # Self-heal stale prebuilt .odex/.art masks using 0-byte regular files (HybridMount/OverlayFS/MagicMount safe)
-if [ -f "$MODDIR/system/framework/framework.jar" ] && [ ! -f "$MODDIR/.oat_masked_v2" ]; then
+if [ -f "$MODDIR/system/framework/framework.jar" ] && [ ! -f "$MODDIR/.oat_masked_v3" ]; then
   find "$MODDIR/system" -type c 2>/dev/null | while IFS= read -r CFILE; do
     rm -f "$CFILE" 2>/dev/null
     : > "$CFILE"
@@ -57,24 +57,20 @@ if [ -f "$MODDIR/system/framework/framework.jar" ] && [ ! -f "$MODDIR/.oat_maske
       whiteout_file "$F"
     done
   fi
-  # A12_SAFE_ODEX_GATE: keep system app .odex intact on API <= 32
-  for F in /system/framework/oat/*/*.odex /system/framework/oat/*/*.art /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art; do
+  for F in \
+    /system/framework/oat/*/*.odex /system/framework/oat/*/*.art \
+    /system/priv-app/*/oat/*/*.odex /system/priv-app/*/oat/*/*.art \
+    /system/app/*/oat/*/*.odex /system/app/*/oat/*/*.art \
+    /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art \
+    /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \
+    /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \
+    /product/framework/oat/*/*.odex /product/framework/oat/*/*.art \
+    /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \
+    /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art \
+    /system/operator/libs/oat/*/*.odex /system/operator/libs/oat/*/*.art; do
     whiteout_file "$F"
   done
-  if [ "$DEV_API" -ge 33 ]; then
-    for F in \
-      /system/priv-app/*/oat/*/*.odex /system/priv-app/*/oat/*/*.art \
-      /system/app/*/oat/*/*.odex /system/app/*/oat/*/*.art \
-      /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \
-      /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \
-      /product/framework/oat/*/*.odex /product/framework/oat/*/*.art \
-      /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \
-      /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art \
-      /system/operator/libs/oat/*/*.odex /system/operator/libs/oat/*/*.art; do
-      whiteout_file "$F"
-    done
-  fi
-  touch "$MODDIR/.oat_masked_v2"
+  touch "$MODDIR/.oat_masked_v3"
 fi
 
 # Guard against HybridMount / Zygisk Next unmounting framework overlays out of zygote/apps.
