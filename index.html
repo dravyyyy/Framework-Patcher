@@ -2843,38 +2843,134 @@
 
         /* Device Release Metadata Box */
         .device-info-box {
-            background: var(--bg-inset);
+            background: var(--bg-tile-grad);
             border: 1px solid var(--border-subtle);
-            border-radius: 11px;
+            border-radius: 12px;
             box-shadow: var(--inner-tile-highlight);
-            padding: 0.68rem 0.76rem;
+            padding: 0.78rem 0.84rem;
             display: flex;
             flex-direction: column;
-            gap: 0.5rem;
+            gap: 0.68rem;
+            transition: border-color 0.18s ease, box-shadow 0.18s ease;
+        }
+        .device-info-box:focus-within {
+            border-color: var(--border-strong);
+            box-shadow: var(--inner-tile-highlight), 0 0 0 1px rgba(255, 255, 255, 0.06);
+        }
+        .device-info-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.6rem;
+            padding-bottom: 0.58rem;
+            border-bottom: 1px solid var(--border-subtle);
+        }
+        .device-info-head-left {
+            display: flex;
+            align-items: center;
+            gap: 0.56rem;
+            min-width: 0;
+            flex: 1;
+        }
+        .device-info-head-text {
+            display: flex;
+            flex-direction: column;
+            gap: 0.05rem;
+            min-width: 0;
+        }
+        .device-info-title {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--text-main);
+            line-height: 1.25;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .device-info-sub {
+            font-size: 0.67rem;
+            color: var(--text-muted);
+            line-height: 1.25;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .device-info-pill {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.63rem;
+            font-weight: 600;
+            color: var(--accent-bright);
+            background: var(--accent-muted);
+            border: 1px solid var(--accent-border);
+            padding: 0.16rem 0.48rem;
+            border-radius: 999px;
+            white-space: nowrap;
+            flex-shrink: 0;
         }
         .device-info-grid {
             display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 0.45rem;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.52rem 0.56rem;
         }
-        @media (max-width: 480px) {
+        @media (max-width: 340px) {
             .device-info-grid { grid-template-columns: 1fr; }
         }
         .device-info-grid .field-label {
-            gap: 0.22rem;
-            font-size: 0.69rem;
+            gap: 0.26rem;
+            font-size: 0.65rem;
+            font-weight: 600;
+            letter-spacing: 0.025em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+        }
+        .device-info-grid .field-label > span {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.28rem;
         }
         .device-info-grid .soft-input {
-            height: 33px;
-            font-size: 0.74rem;
-            padding: 0 0.62rem;
+            height: 36px;
+            font-size: 0.76rem;
+            font-weight: 500;
+            padding: 0 0.68rem;
+            background: var(--bg-inset);
+            border: 1px solid var(--border-subtle);
+            border-radius: 9px;
+            transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
         }
-        .req-star {
-            color: var(--accent-bright);
-            margin-left: 2px;
+        .device-info-grid .soft-input:hover {
+            border-color: var(--border-strong);
         }
-
-
+        .device-info-grid .soft-input:focus {
+            background: var(--bg-surface);
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-muted);
+        }
+        .req-dot {
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: var(--accent-bright);
+            opacity: 0.85;
+            display: inline-block;
+            flex-shrink: 0;
+        }
+        .backend-bar {
+            background: var(--bg-tile-grad);
+            border-radius: 12px;
+        }
+        .backend-bar-top {
+            flex-wrap: nowrap;
+        }
+        .backend-status-pill {
+            max-width: 62%;
+            overflow: hidden;
+        }
+        .backend-status-pill span:last-child {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
         /* Workflow & Release Popup Window (PC + Mobile) */
         .release-modal-backdrop {
             position: fixed;
@@ -2895,7 +2991,9 @@
             width: min(500px, calc(100vw - 2rem));
             max-height: min(86dvh, 520px);
             overflow-y: auto;
-            background: var(--bg-elevated);
+            background: var(--bg-tile-grad);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
             border: 1px solid var(--border-strong);
             border-radius: 18px;
             padding: 1.35rem;
@@ -3309,33 +3407,37 @@
                 </div>
 
             <div class="device-info-box" id="device-info-box">
-                <div class="backend-bar-top">
-                    <span class="backend-title">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-                        Device Info (Required for Release)
-                    </span>
-                    <span class="badge">GitHub Releases</span>
+                <div class="device-info-head">
+                    <div class="device-info-head-left">
+                        <span class="dropdown-icon-box" aria-hidden="true">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                        </span>
+                        <div class="device-info-head-text">
+                            <span class="device-info-title">Device Info</span>
+                            <span class="device-info-sub">Published with your GitHub Release</span>
+                        </div>
+                    </div>
+                    <span class="device-info-pill">Required</span>
                 </div>
                 <div class="device-info-grid">
                     <label class="field-label">
-                        <span>Device Name<span class="req-star">*</span></span>
-                        <input type="text" class="soft-input" id="dev-name" autocomplete="off" placeholder="e.g. Redmi K50i" maxlength="80" oninput="saveDeviceInfo()">
+                        <span>Device Name<span class="req-dot" aria-hidden="true"></span></span>
+                        <input type="text" class="soft-input" id="dev-name" autocomplete="off" placeholder="Redmi K50i" maxlength="80" oninput="saveDeviceInfo()">
                     </label>
                     <label class="field-label">
-                        <span>Codename<span class="req-star">*</span></span>
-                        <input type="text" class="soft-input mono" id="dev-codename" autocomplete="off" placeholder="e.g. xaga" maxlength="40" oninput="saveDeviceInfo()">
+                        <span>Codename<span class="req-dot" aria-hidden="true"></span></span>
+                        <input type="text" class="soft-input mono" id="dev-codename" autocomplete="off" placeholder="xaga" maxlength="40" oninput="saveDeviceInfo()">
                     </label>
                     <label class="field-label">
-                        <span>ROM / OS Version<span class="req-star">*</span></span>
-                        <input type="text" class="soft-input" id="dev-rom-version" autocomplete="off" placeholder="e.g. MIUI 13.0.14 CN" maxlength="80" oninput="saveDeviceInfo()">
+                        <span>ROM Version<span class="req-dot" aria-hidden="true"></span></span>
+                        <input type="text" class="soft-input" id="dev-rom-version" autocomplete="off" placeholder="MIUI 13.0.14" maxlength="80" oninput="saveDeviceInfo()">
                     </label>
                     <label class="field-label">
                         <span>Region / Notes</span>
-                        <input type="text" class="soft-input" id="dev-notes" autocomplete="off" placeholder="Optional (e.g. CN / Global)" maxlength="200" oninput="saveDeviceInfo()">
+                        <input type="text" class="soft-input" id="dev-notes" autocomplete="off" placeholder="CN / Global" maxlength="200" oninput="saveDeviceInfo()">
                     </label>
                 </div>
             </div>
-
             <div class="backend-bar" id="backend-bar">
                 <div class="backend-bar-top">
                     <span class="backend-title">
