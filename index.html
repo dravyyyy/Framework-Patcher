@@ -2840,6 +2840,40 @@
             opacity: 1;
             transform: translateX(-50%) translateY(0);
         }
+
+        /* Device Release Metadata Box */
+        .device-info-box {
+            background: var(--bg-inset);
+            border: 1px solid var(--border-subtle);
+            border-radius: 11px;
+            box-shadow: var(--inner-tile-highlight);
+            padding: 0.68rem 0.76rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+        .device-info-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.45rem;
+        }
+        @media (max-width: 480px) {
+            .device-info-grid { grid-template-columns: 1fr; }
+        }
+        .device-info-grid .field-label {
+            gap: 0.22rem;
+            font-size: 0.69rem;
+        }
+        .device-info-grid .soft-input {
+            height: 33px;
+            font-size: 0.74rem;
+            padding: 0 0.62rem;
+        }
+        .req-star {
+            color: var(--accent-bright);
+            margin-left: 2px;
+        }
+
 </style>
 </head>
 <body>
@@ -3139,45 +3173,61 @@
                     </div>
                 </div>
 
+            <div class="device-info-box" id="device-info-box">
+                <div class="backend-bar-top">
+                    <span class="backend-title">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                        Device Info (Required for Release)
+                    </span>
+                    <span class="badge">GitHub Releases</span>
+                </div>
+                <div class="device-info-grid">
+                    <label class="field-label">
+                        <span>Device Name<span class="req-star">*</span></span>
+                        <input type="text" class="soft-input" id="dev-name" placeholder="e.g. Redmi K50i" maxlength="80" oninput="saveDeviceInfo()">
+                    </label>
+                    <label class="field-label">
+                        <span>Codename<span class="req-star">*</span></span>
+                        <input type="text" class="soft-input mono" id="dev-codename" placeholder="e.g. xaga" maxlength="40" oninput="saveDeviceInfo()">
+                    </label>
+                    <label class="field-label">
+                        <span>ROM / OS Version<span class="req-star">*</span></span>
+                        <input type="text" class="soft-input" id="dev-rom-version" placeholder="e.g. MIUI 13.0.14 CN" maxlength="80" oninput="saveDeviceInfo()">
+                    </label>
+                    <label class="field-label">
+                        <span>Region / Notes</span>
+                        <input type="text" class="soft-input" id="dev-notes" placeholder="Optional (e.g. CN / Global)" maxlength="200" oninput="saveDeviceInfo()">
+                    </label>
+                </div>
+            </div>
+
             <div class="backend-bar" id="backend-bar">
                 <div class="backend-bar-top">
                     <span class="backend-title">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
-                        Smali Engine
+                        GitHub Actions Publisher
                     </span>
                     <button type="button" class="backend-status-pill" id="backend-status-pill" onclick="recheckActiveEngine()" title="Click to re-check status">
                         <span class="backend-dot"></span>
                         <span id="backend-status-text">Checking...</span>
                     </button>
                 </div>
-                <div class="backend-mode-tabs" id="backend-mode-tabs">
-                    <span class="seg-indicator seg-indicator-extras" id="mode-tabs-indicator" aria-hidden="true"></span>
-                    <button type="button" class="backend-mode-tab active" id="tab-mode-github" onclick="setSmaliMode('github')">GitHub Actions</button>
-                    <button type="button" class="backend-mode-tab" id="tab-mode-server" onclick="setSmaliMode('server')">Live Server</button>
-                </div>
                 <div class="gh-action-box" id="gh-action-box">
                     <div class="backend-input-row">
-                        <input type="url" class="soft-input" id="gh-framework-url" placeholder="Auto-runs in Build Module (or paste URL)" oninput="saveGhUrl()" onkeydown="if(event.key==='Enter') triggerGithubWorkflow()">
-                        <button type="button" class="btn btn-extras btn-sm" id="gh-run-btn" onclick="triggerGithubWorkflow()">Run Action</button>
+                        <input type="url" class="soft-input" id="gh-framework-url" placeholder="Direct HTTPS URL (or upload files in 01)" oninput="saveGhUrl()" onkeydown="if(event.key==='Enter') triggerGithubWorkflow()">
+                        <button type="button" class="btn btn-extras btn-sm" id="gh-run-btn" onclick="triggerGithubWorkflow()">Run &amp; Release</button>
                     </div>
-                    <span class="backend-hint" id="gh-kit-hint">Auto-runs with Build when an Extra is enabled</span>
+                    <span class="backend-hint" id="gh-kit-hint">Builds publish automatically to GitHub Releases</span>
                     <div class="gh-action-result" id="gh-action-result">
                         <span id="gh-action-status-line">Waiting for GitHub runner...</span>
                         <div class="gh-action-links" id="gh-action-links"></div>
                     </div>
                 </div>
-                <div class="gh-action-box" id="server-url-box" style="display:none;">
-                    <div class="backend-input-row">
-                        <input type="url" class="soft-input" id="backend-url" placeholder="http://127.0.0.1:8080 or https://your-service.onrender.com" onchange="onBackendUrlChange()" onkeydown="if(event.key==='Enter') checkBackendHealth(true)">
-                        <button type="button" class="btn btn-secondary btn-sm" id="backend-check-btn" onclick="checkBackendHealth(true)">Connect</button>
-                    </div>
-                    <span class="backend-hint">Connect waits up to 60s if a free cloud container is waking from sleep.</span>
-                </div>
             </div>
 
             <button type="button" class="btn btn-full" id="build-btn" disabled onclick="buildSingleModule()">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                Build Module
+                Build &amp; Publish Release
             </button>
 
             <div class="progress-wrap" id="progress-wrap">
@@ -3210,19 +3260,15 @@
                     <div class="success-header">
                         <span class="success-header-left">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-                            <span id="success-headline">Build Ready</span>
+                            <span id="success-headline">Workflow Dispatched</span>
                         </span>
                         <span class="badge" id="success-size-badge"></span>
                     </div>
-                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:0.55rem;width:100%;">
-                        <a id="download-link" class="btn btn-full">Download Module ZIP</a>
-                        <a id="download-rom-link" class="btn btn-secondary btn-full">Download Direct ROM Pack</a>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:0.55rem;width:100%;">
+                        <a id="workflow-run-link" class="btn btn-full" href="https://github.com/dravyyyy/Framework-Patcher/actions" target="_blank" rel="noopener">Open Workflow Run</a>
+                        <a id="release-page-link" class="btn btn-secondary btn-full" href="https://github.com/dravyyyy/Framework-Patcher/releases" target="_blank" rel="noopener">View on Releases Page</a>
                     </div>
                     <div class="spoof-status-banner" id="spoof-status-banner"></div>
-                    <div class="direct-downloads" id="direct-downloads" style="display:none;">
-                        <span class="direct-downloads-label">Individual Patched Files (ROM-Ready)</span>
-                        <div class="direct-jar-grid" id="direct-jar-grid"></div>
-                    </div>
                 </div>
             </div>
 
@@ -3982,14 +4028,88 @@
         }
 
         function inferDefaultSmaliMode() {
-            const saved = safeStorageGet('corepatch_smali_mode');
-            if (saved === 'github' || saved === 'server') return saved;
-            const host = (window.location.hostname || '').toLowerCase();
-            if (window.location.protocol === 'file:' || host === 'localhost' || host === '127.0.0.1' ||
-                host.endsWith('.onrender.com') || host.endsWith('.railway.app') || /^192\.168\.|^10\.|^172\./.test(host)) {
-                return 'server';
-            }
             return 'github';
+        }
+
+        function getDeviceInfo() {
+            return {
+                device_name: (document.getElementById('dev-name')?.value || '').trim(),
+                device_codename: (document.getElementById('dev-codename')?.value || '').trim(),
+                rom_version: (document.getElementById('dev-rom-version')?.value || '').trim(),
+                release_notes: (document.getElementById('dev-notes')?.value || '').trim()
+            };
+        }
+
+        function saveDeviceInfo() {
+            const d = getDeviceInfo();
+            safeStorageSet('corepatch_dev_name', d.device_name);
+            safeStorageSet('corepatch_dev_codename', d.device_codename);
+            safeStorageSet('corepatch_dev_rom', d.rom_version);
+            safeStorageSet('corepatch_dev_notes', d.release_notes);
+        }
+
+        function loadDeviceInfo() {
+            const map = [
+                ['dev-name', 'corepatch_dev_name'],
+                ['dev-codename', 'corepatch_dev_codename'],
+                ['dev-rom-version', 'corepatch_dev_rom'],
+                ['dev-notes', 'corepatch_dev_notes']
+            ];
+            for (const [id, key] of map) {
+                const el = document.getElementById(id);
+                const val = safeStorageGet(key);
+                if (el && val) el.value = val;
+            }
+        }
+
+        function requireDeviceInfo() {
+            const d = getDeviceInfo();
+            if (!d.device_name) {
+                document.getElementById('dev-name')?.focus();
+                showToast('Enter your Device Name first', 'warn');
+                return null;
+            }
+            if (!d.device_codename) {
+                document.getElementById('dev-codename')?.focus();
+                showToast('Enter your Device Codename first', 'warn');
+                return null;
+            }
+            if (!d.rom_version) {
+                document.getElementById('dev-rom-version')?.focus();
+                showToast('Enter your ROM / OS Version first', 'warn');
+                return null;
+            }
+            saveDeviceInfo();
+            return d;
+        }
+
+        function updateReleaseCard({ headline, badge, runUrl, releaseUrl, statusText, statusClass }) {
+            const container = document.getElementById('download-container');
+            const hl = document.getElementById('success-headline');
+            const bg = document.getElementById('success-size-badge');
+            const wfLink = document.getElementById('workflow-run-link');
+            const relLink = document.getElementById('release-page-link');
+            const banner = document.getElementById('spoof-status-banner');
+            if (hl && headline) hl.textContent = headline;
+            if (bg && badge !== undefined) bg.textContent = badge;
+            if (wfLink && runUrl) {
+                wfLink.href = runUrl;
+                wfLink.textContent = /\/actions\/runs\/\d+/.test(runUrl) ? 'Open Workflow Run' : 'Open Actions Tab';
+            }
+            if (relLink && releaseUrl) {
+                relLink.href = releaseUrl;
+                relLink.textContent = /\/releases\/tag\//.test(releaseUrl) ? 'Open Published Release' : 'View on Releases Page';
+            }
+            if (banner) {
+                banner.className = 'spoof-status-banner' + (statusClass ? ' ' + statusClass : '');
+                if (statusText) {
+                    banner.textContent = statusText;
+                    banner.style.display = 'block';
+                } else {
+                    banner.style.display = 'none';
+                }
+            }
+            if (container) container.style.display = 'block';
         }
 
         let smaliEngineMode = inferDefaultSmaliMode();
@@ -4188,20 +4308,148 @@
             const runBtn = document.getElementById('gh-run-btn');
             if (runBtn) {
                 runBtn.disabled = false;
-                runBtn.textContent = 'Run Action';
+                runBtn.textContent = 'Run & Release';
             }
             if (!quiet) {
                 showToast('Stopped polling', 'warn');
             }
         }
 
+        function startReleasePolling(prevRunId, triggeredAt, actionsUrl, releasesUrl, devInfo, labelText) {
+            stopGithubPolling(true);
+            ghPollActive = true;
+            const badgeText = `${devInfo.device_name} (${devInfo.device_codename})`;
+            const stopBtnHtml = `<button type="button" class="direct-jar-chip" style="cursor:pointer;" onclick="stopGithubPolling(false)">Stop Tracking</button>`;
+
+            updateReleaseCard({
+                headline: 'Workflow Queued',
+                badge: badgeText,
+                runUrl: actionsUrl,
+                releaseUrl: releasesUrl,
+                statusText: `Queued on GitHub Actions for ${badgeText} — ${devInfo.rom_version}. Your patched ZIPs will appear on the Releases page automatically.`,
+                statusClass: ''
+            });
+            setGhResult(
+                '',
+                'Workflow queued on GitHub runner...',
+                `<a class="direct-jar-chip" href="${escapeHtml(actionsUrl)}" target="_blank" rel="noopener">Open Workflow</a>` +
+                `<a class="direct-jar-chip" href="${escapeHtml(releasesUrl)}" target="_blank" rel="noopener">Releases Page</a>${stopBtnHtml}`
+            );
+
+            let polls = 0;
+            let discoveredRunId = 0;
+            const startMs = Date.now();
+
+            const pollNext = async () => {
+                if (!ghPollActive) return;
+                polls++;
+                const elapsed = Math.max(1, Math.round((Date.now() - startMs) / 1000));
+                try {
+                    const statusQs = discoveredRunId > 0
+                        ? `action=status&run_id=${discoveredRunId}`
+                        : `action=status&prev_run_id=${prevRunId}&since=${triggeredAt}`;
+                    const sr = await fetch(`/api/github-workflow?${statusQs}`, { cache: 'no-store' });
+                    const sd = await safeParseJson(sr);
+                    if (!ghPollActive) return;
+                    if (sr.ok && sd && sd.ok) {
+                        if (sd.found && sd.run_id) discoveredRunId = Number(sd.run_id) || discoveredRunId;
+                        const runUrl = sd.html_url || actionsUrl;
+                        const relUrl = sd.release_url || sd.releases_url || releasesUrl;
+
+                        if (!sd.found) {
+                            setGhResult(
+                                '',
+                                `Waiting for GitHub runner to start (${elapsed}s)...`,
+                                `<a class="direct-jar-chip" href="${escapeHtml(runUrl)}" target="_blank" rel="noopener">Open Actions</a>` +
+                                `<a class="direct-jar-chip" href="${escapeHtml(releasesUrl)}" target="_blank" rel="noopener">Releases Page</a>${stopBtnHtml}`
+                            );
+                        } else if (sd.status !== 'completed') {
+                            const st = String(sd.status || 'running').replace(/_/g, ' ');
+                            updateReleaseCard({
+                                headline: `Workflow ${st} (#${discoveredRunId})`,
+                                badge: badgeText,
+                                runUrl,
+                                releaseUrl: releasesUrl,
+                                statusText: `Running on GitHub Actions (${elapsed}s). Open the workflow link above to watch live logs, or check the Releases page once complete.`,
+                                statusClass: ''
+                            });
+                            setGhResult(
+                                '',
+                                `GitHub runner: ${st} (${elapsed}s)...`,
+                                `<a class="direct-jar-chip" href="${escapeHtml(runUrl)}" target="_blank" rel="noopener">Open Workflow Run</a>` +
+                                `<a class="direct-jar-chip" href="${escapeHtml(releasesUrl)}" target="_blank" rel="noopener">Releases Page</a>${stopBtnHtml}`
+                            );
+                        } else {
+                            stopGithubPolling(true);
+                            const step03 = document.getElementById('step-badge-03');
+                            if (sd.conclusion === 'success') {
+                                if (step03) step03.classList.add('step-done');
+                                setProgress(100, 'Published to GitHub Releases');
+                                log(`[RELEASE] Published ${badgeText} -> ${relUrl}`);
+                                showToast('Published to GitHub Releases!', 'ok');
+                                updateReleaseCard({
+                                    headline: 'Published to GitHub Releases',
+                                    badge: badgeText,
+                                    runUrl,
+                                    releaseUrl: relUrl,
+                                    statusText: `Completed in ${elapsed}s! ${sd.release_title || (badgeText + ' — ' + devInfo.rom_version)} is now live on the Releases page.`,
+                                    statusClass: 'verified'
+                                });
+                                setGhResult(
+                                    'ok',
+                                    `Published to Releases in ${elapsed}s!`,
+                                    `<a class="direct-jar-chip" href="${escapeHtml(relUrl)}" target="_blank" rel="noopener">Open Release</a>` +
+                                    `<a class="direct-jar-chip" href="${escapeHtml(runUrl)}" target="_blank" rel="noopener">View Workflow Run</a>`
+                                );
+                            } else {
+                                hideProgress();
+                                log(`[ERROR] ${labelText} workflow ended with: ${sd.conclusion || 'failed'} (${runUrl})`);
+                                showToast(`Workflow ${sd.conclusion || 'failed'}`, 'err');
+                                updateReleaseCard({
+                                    headline: `Workflow ${sd.conclusion || 'failed'}`,
+                                    badge: badgeText,
+                                    runUrl,
+                                    releaseUrl: releasesUrl,
+                                    statusText: `The GitHub Actions workflow ended with status "${sd.conclusion || 'failed'}". Open the Workflow Run link above to inspect the logs.`,
+                                    statusClass: 'pending'
+                                });
+                                setGhResult(
+                                    'err',
+                                    `Workflow ended with status: ${sd.conclusion || 'failed'}.`,
+                                    `<a class="direct-jar-chip" href="${escapeHtml(runUrl)}" target="_blank" rel="noopener">Inspect Workflow Logs</a>`
+                                );
+                            }
+                            return;
+                        }
+                    }
+                } catch (_) {}
+
+                if (polls >= 150) {
+                    stopGithubPolling(true);
+                    setGhResult(
+                        '',
+                        'Still running on GitHub — track progress using the workflow link.',
+                        `<a class="direct-jar-chip" href="${escapeHtml(discoveredRunId ? actionsUrl + '/runs/' + discoveredRunId : actionsUrl)}" target="_blank" rel="noopener">Open Workflow</a>` +
+                        `<a class="direct-jar-chip" href="${escapeHtml(releasesUrl)}" target="_blank" rel="noopener">Releases Page</a>`
+                    );
+                    return;
+                }
+                ghPollTimeout = setTimeout(pollNext, polls < 6 ? 2500 : 4000);
+            };
+
+            ghPollTimeout = setTimeout(pollNext, 2500);
+        }
+
         async function triggerGithubWorkflow() {
+            const devInfo = requireDeviceInfo();
+            if (!devInfo) return;
+
             const urlInput = document.getElementById('gh-framework-url');
             const runBtn = document.getElementById('gh-run-btn');
             const rawUrl = (urlInput ? urlInput.value : '').trim();
             if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
-                setGhResult('err', 'Paste a direct https:// download URL to framework.jar first (Pixeldrain or GitHub Release).');
-                showToast('Paste a valid framework.jar URL', 'warn');
+                setGhResult('err', 'Paste a direct https:// download URL first (Pixeldrain or GitHub Release), or upload files in Step 01.');
+                showToast('Paste a valid https:// file URL', 'warn');
                 return;
             }
             if (/drive\.google\.com/i.test(rawUrl)) {
@@ -4211,39 +4459,55 @@
 
             saveGhUrl();
             const lowerRaw = rawUrl.toLowerCase();
+            const apiLevel = document.getElementById('android-version-select')?.value || '37';
+            const apiNum = parseInt(apiLevel, 10) || 37;
+            const androidVer = (API_META[apiLevel] && API_META[apiLevel].ver) || apiLevel;
             const wantFfpUrl = isExtraPatchEnabled('ffp_integrity');
             const wantSlUrl = isExtraPatchEnabled('suslabs_settings');
-            const kit = (lowerRaw.includes('settings') && lowerRaw.includes('.apk'))
-                ? (wantSlUrl && wantFfpUrl ? 'suslabs_settings+ffp' : (wantFfpUrl ? 'ffp_settings' : 'suslabs_settings'))
-                : lowerRaw.includes('miui-services.jar')
-                    ? 'suslabs_miui_services'
-                    : lowerRaw.includes('services.jar')
-                        ? 'suslabs_services'
-                        : resolveSelectedSmaliKit('ffp_pif+gphotos_120fps+root_hide');
-            const apiLevel = document.getElementById('android-version-select')?.value || '37';
-            const androidVer = (API_META[apiLevel] && API_META[apiLevel].ver) || apiLevel;
+
+            const payload = {
+                api_level: apiLevel,
+                device_name: devInfo.device_name,
+                device_codename: devInfo.device_codename,
+                rom_version: devInfo.rom_version,
+                release_notes: devInfo.release_notes,
+                patch_suslabs_servers: wantSlUrl && apiNum > 32,
+                patch_settings_mode: (apiNum > 32 && (wantSlUrl || wantFfpUrl))
+                    ? (wantSlUrl && wantFfpUrl ? 'both' : (wantFfpUrl ? 'ffp' : 'suslabs'))
+                    : 'none'
+            };
+
+            let ghTargetName = 'framework.jar';
+            if (lowerRaw.includes('settings') && lowerRaw.includes('.apk')) {
+                ghTargetName = 'Settings.apk';
+                payload.settings_apk_url = rawUrl;
+                payload.kit = (wantSlUrl && wantFfpUrl ? 'suslabs_settings+ffp' : (wantFfpUrl ? 'ffp_settings' : 'suslabs_settings'));
+            } else if (lowerRaw.includes('miui-services.jar')) {
+                ghTargetName = 'miui-services.jar';
+                payload.miui_services_url = rawUrl;
+                payload.kit = 'suslabs_miui_services';
+            } else if (lowerRaw.includes('services.jar')) {
+                ghTargetName = 'services.jar';
+                payload.services_url = rawUrl;
+                payload.kit = 'suslabs_services';
+            } else {
+                payload.framework_url = rawUrl;
+                payload.kit = resolveSelectedSmaliKit(apiNum <= 32 ? 'gphotos_120fps' : 'ffp_pif+gphotos_120fps+root_hide');
+            }
 
             stopGithubPolling(true);
-            ghPollActive = true;
             if (runBtn) {
                 runBtn.disabled = true;
                 runBtn.textContent = 'Starting...';
             }
-            const ghTargetName = (kit === 'suslabs_settings' || kit === 'ffp_settings' || kit === 'suslabs_settings+ffp')
-                ? 'Settings.apk'
-                : kit === 'suslabs_miui_services'
-                    ? 'miui-services.jar'
-                    : kit === 'suslabs_services'
-                        ? 'services.jar'
-                        : 'framework.jar';
-            setGhResult('', `Dispatching ${ghTargetName} (${kit}, Android ${androidVer}) to GitHub Actions...`);
-            log(`[TARGET] ${ghTargetName} -> ${formatSmaliKitLabel(kit)} (Android ${androidVer})`);
+            setGhResult('', `Dispatching ${ghTargetName} for ${devInfo.device_name} (${devInfo.device_codename})...`);
+            log(`[DISPATCH] ${devInfo.device_name} (${devInfo.device_codename}) | ${ghTargetName} -> ${payload.kit} (Android ${androidVer})`);
 
             try {
                 const res = await fetch('/api/github-workflow', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ framework_url: rawUrl, kit, api_level: apiLevel })
+                    body: JSON.stringify(payload)
                 });
                 const data = await safeParseJson(res);
                 if (!res.ok || !data || !data.ok) {
@@ -4253,69 +4517,10 @@
                 const triggeredAt = data.triggered_at || Date.now();
                 const prevRunId = Number(data.prev_run_id || 0);
                 const actionsUrl = data.actions_url || 'https://github.com/dravyyyy/Framework-Patcher/actions';
+                const releasesUrl = data.releases_url || 'https://github.com/dravyyyy/Framework-Patcher/releases';
                 if (runBtn) runBtn.textContent = 'Running...';
-                showToast('GitHub Actions workflow started', 'ok');
-
-                const stopBtnHtml = `<button type="button" class="direct-jar-chip" style="cursor:pointer;" onclick="stopGithubPolling(false)">Stop Polling</button>`;
-                setGhResult('', 'Workflow queued on GitHub Ubuntu runner...', `<a class="direct-jar-chip" href="${escapeHtml(actionsUrl)}" target="_blank" rel="noopener">Open Actions</a>${stopBtnHtml}`);
-
-                let polls = 0;
-                let discoveredRunId = 0;
-                const startMs = Date.now();
-
-                const pollNext = async () => {
-                    if (!ghPollActive) return;
-                    polls++;
-                    const elapsed = Math.max(1, Math.round((Date.now() - startMs) / 1000));
-                    try {
-                        const statusQs = discoveredRunId > 0
-                            ? `action=status&run_id=${discoveredRunId}`
-                            : `action=status&prev_run_id=${prevRunId}&since=${triggeredAt}`;
-                        const sr = await fetch(`/api/github-workflow?${statusQs}`, { cache: 'no-store' });
-                        const sd = await safeParseJson(sr);
-                        if (!ghPollActive) return;
-                        if (sr.ok && sd && sd.ok) {
-                            if (sd.found && sd.run_id) discoveredRunId = Number(sd.run_id) || discoveredRunId;
-                            const runUrl = sd.html_url || actionsUrl;
-                            if (!sd.found) {
-                                setGhResult('', `Waiting for GitHub runner to start (${elapsed}s)...`, `<a class="direct-jar-chip" href="${escapeHtml(runUrl)}" target="_blank" rel="noopener">Open Actions</a>${stopBtnHtml}`);
-                            } else if (sd.status !== 'completed') {
-                                setGhResult('', `GitHub runner: ${String(sd.status || 'running').replace(/_/g, ' ')} (${elapsed}s)...`, `<a class="direct-jar-chip" href="${escapeHtml(runUrl)}" target="_blank" rel="noopener">View Live Run</a>${stopBtnHtml}`);
-                            } else {
-                                stopGithubPolling(true);
-                                if (sd.conclusion === 'success' && sd.artifact) {
-                                    const sz = formatBytes(sd.artifact.size_in_bytes);
-                                    log(`[PATCH] ${ghTargetName} -> ${formatSmaliKitLabel(kit)} (${sd.artifact.name})`);
-                                    showToast('GitHub Actions build finished', 'ok');
-                                    setGhResult(
-                                        'ok',
-                                        `Completed in ${elapsed}s! ${sd.artifact.name} (${sz}) is ready.`,
-                                        `<a class="direct-jar-chip" href="${escapeHtml(sd.artifact.download_url)}">${ICONS.download}<span>Download Patched ZIP (GitHub Release)</span></a>` +
-                                        `<a class="direct-jar-chip" href="${escapeHtml(runUrl)}" target="_blank" rel="noopener">View Run</a>`
-                                    );
-                                } else if (sd.conclusion === 'success') {
-                                    log(`[PATCH] ${ghTargetName} -> ${formatSmaliKitLabel(kit)}`);
-                                    showToast('Workflow completed', 'ok');
-                                    setGhResult('ok', 'Workflow succeeded! Open the run to download your artifact.', `<a class="direct-jar-chip" href="${escapeHtml(runUrl)}" target="_blank" rel="noopener">Open Run</a>`);
-                                } else {
-                                    log(`[ERROR] ${ghTargetName} -> ${formatSmaliKitLabel(kit)} (${sd.conclusion || 'failed'})`);
-                                    showToast(`Workflow ${sd.conclusion || 'failed'}`, 'err');
-                                    setGhResult('err', `Workflow ended with status: ${sd.conclusion || 'failed'}.`, `<a class="direct-jar-chip" href="${escapeHtml(runUrl)}" target="_blank" rel="noopener">Inspect Logs</a>`);
-                                }
-                                return;
-                            }
-                        }
-                    } catch (_) {}
-
-                    if (polls >= 90) {
-                        stopGithubPolling(true);
-                        setGhResult('', 'Still running on GitHub — check the Actions tab directly.', `<a class="direct-jar-chip" href="${escapeHtml(actionsUrl)}" target="_blank" rel="noopener">Open Actions</a>`);
-                        return;
-                    }
-                    ghPollTimeout = setTimeout(pollNext, 4000);
-                };
-
-                ghPollTimeout = setTimeout(pollNext, 3500);
+                showToast('Workflow started — tracking release', 'ok');
+                startReleasePolling(prevRunId, triggeredAt, actionsUrl, releasesUrl, devInfo, ghTargetName);
             } catch (err) {
                 log(`[ERROR] ${ghTargetName} -> ${err.message}`);
                 setGhResult('err', err.message);
@@ -6044,6 +6249,7 @@
 
             const bUrlEl = document.getElementById('backend-url');
             if (bUrlEl) bUrlEl.value = getDefaultBackendUrl();
+            loadDeviceInfo();
             const ghUrlEl = document.getElementById('gh-framework-url');
             if (ghUrlEl) ghUrlEl.value = safeStorageGet('corepatch_gh_fw_url') || '';
             setSmaliMode(smaliEngineMode);
@@ -7612,6 +7818,9 @@
 
         async function buildSingleModule() {
             if (loadedFiles.length === 0 || isBuilding) return;
+            const devInfo = requireDeviceInfo();
+            if (!devInfo) return;
+
             if (typeof JSZip === 'undefined' && window.__jszipFallbackPromise) {
                 await window.__jszipFallbackPromise;
             }
@@ -7620,8 +7829,9 @@
                 showToast('JSZip library unavailable — reload page', 'err');
                 return;
             }
+
             isBuilding = true;
-            revokeAllDownloadUrls();
+            stopGithubPolling(true);
 
             const dot = document.getElementById('console-dot');
             const step03 = document.getElementById('step-badge-03');
@@ -7632,7 +7842,7 @@
             const demoBtn = document.getElementById('demo-btn');
             if (buildBtn) {
                 buildBtn.disabled = true;
-                buildBtn.textContent = 'Building...';
+                buildBtn.textContent = 'Preparing & Uploading...';
             }
             if (demoBtn) demoBtn.disabled = true;
 
@@ -7642,165 +7852,75 @@
             setProgress(4, 'Initializing...');
 
             try {
-                const moduleZip = new JSZip();
-                const directRomZip = new JSZip();
-                const directDownloads = [];
-                let extractedLib64 = null;
-                let extractedLib32 = null;
                 const selectedApi = document.getElementById('android-version-select')?.value || '37';
                 const selectedApiNum = parseInt(selectedApi, 10) || 37;
-                const enabledGroupTitles = getApplicableCoreGroups(selectedApiNum)
-                    .filter(g => isCoreGroupEnabled(g.id))
-                    .map(g => g.title);
+                const selectedAndroidVer = (API_META[selectedApi] && API_META[selectedApi].ver) || selectedApi;
+
                 const activePatches = PATCH_CATALOG.filter(p => {
                     if (!isPatchApplicable(p, selectedApiNum)) return false;
                     if (p.group === 'extras') return isExtraPatchEnabled(p.id);
                     return !!p.default && isCoreGroupEnabled(p.group);
                 });
-                const selectedAndroidVer = (API_META[selectedApi] && API_META[selectedApi].ver) || selectedApi;
-                enforceLockedModuleInfo();
-                const modName = LOCKED_MODULE_INFO.name;
-                const modAuthor = LOCKED_MODULE_INFO.author;
-                const safeAuthorSlug = modAuthor.replace(/[^a-zA-Z0-9_-]/g, '_') || 'susdraven';
 
-                const reportLines = [
-                    `Framework-Patcher Build Report (v1.0.1 — Direct ROM + Strong Integrity)`,
-                    `Author: ${modAuthor}`,
-                    `Target Android: Android ${selectedAndroidVer}`,
-                    `Timestamp: ${new Date().toISOString()}`,
-                    `Enabled Patches: ${enabledGroupTitles.join(', ') || 'None'}`,
-                    `Active Internal Rules: ${activePatches.length}`,
-                    `----------------------------------------`
-                ];
-
-                let totalPatchedItems = 0;
-                const totalFiles = loadedFiles.length;
                 const wantFfpIntegrity = activePatches.some(p => p.patchType === 'ffp_integrity_kit');
-                const wantGPhotos120   = activePatches.some(p => p.patchType === 'gphotos_120fps_kit');
-                const wantRootHiding   = activePatches.some(p => p.patchType === 'root_hiding_smali_kit');
                 const wantSusLabs      = activePatches.some(p => p.patchType === 'suslabs_integrated_kit');
-                const wantPpuKit       = wantGPhotos120;
-                const smaliKitId       = resolveSelectedSmaliKit('');
-                const wantAnySmaliKit  = Boolean(smaliKitId);
-                const fwSpoofAudit     = {
-                    checked: false,
-                    hasClass: false, className: '', instHookCount: 0, hasInstHook: false, hasFeatHook: false, ppuDex: '',
-                    hasRootHideClass: false, rhuClassName: '', rhuDex: '',
-                    rhInstHooks: 0, rhPropHooks: 0, rhSettingsHooks: 0, rhPkgHooks: 0, rhDebugHooks: 0,
-                    hasFfpHook: false, hasFfpNative: false
-                };
-                let frameworkJarProcessed = false;
-                let settingsApkPatched = false;
-                let susLabsServerHooks = 0;
+                const smaliKitId       = resolveSelectedSmaliKit('') || 'none';
+                const patchSlServers   = wantSusLabs && selectedApiNum > 32;
+                const patchStMode      = (selectedApiNum > 32 && (wantSusLabs || wantFfpIntegrity))
+                    ? (wantSusLabs && wantFfpIntegrity ? 'both' : (wantFfpIntegrity ? 'ffp' : 'suslabs'))
+                    : 'none';
 
-                // When Sus Labs is enabled, defer toggleable methods in services.jar / miui-services.jar to Smali engine
                 const SUSLABS_DYNAMIC_IDS = new Set([
                     'sec_window', 'cp_verifysig', 'cp_downgrade', 'cp_shared_uid', 'cp_keyset', 'cp_perm_sig',
                     'sec_miui_cap', 'miui_sysapp', 'cn_broadcast_coldstart', 'cn_broadcast_blocklist',
                     'cn_coldstart_service', 'cn_no_forcestop', 'cn_smartpower_intercept', 'cn_greeze_off', 'cn_powerfrozen_off'
                 ]);
-                const staticBrowserPatches = wantSusLabs
+                const staticBrowserPatches = patchSlServers
                     ? activePatches.filter(p => !SUSLABS_DYNAMIC_IDS.has(p.id))
                     : activePatches;
 
+                log(`[DEVICE] ${devInfo.device_name} (${devInfo.device_codename}) • ${devInfo.rom_version} • Android ${selectedAndroidVer}`);
+
+                const preparedFiles = [];
+                let totalPatchedItems = 0;
+                const totalFiles = loadedFiles.length;
+
                 for (let fIdx = 0; fIdx < totalFiles; fIdx++) {
                     const fileObj = loadedFiles[fIdx];
-                    const basePct = 5 + (fIdx / totalFiles) * 78;
-                    const slicePct = 78 / totalFiles;
+                    const lowerName = fileObj.name.toLowerCase();
+                    const basePct = 5 + (fIdx / totalFiles) * 35;
+                    const slicePct = 35 / totalFiles;
 
-                    setProgress(basePct, `Extracting ${fileObj.name}...`);
-                    const filePlanNames = [];
-                    const lowerFileName = fileObj.name.toLowerCase();
-                    if (enabledGroupTitles.length > 0) filePlanNames.push(...enabledGroupTitles);
-                    if (lowerFileName === 'framework.jar' && wantAnySmaliKit) filePlanNames.push(formatSmaliKitLabel(smaliKitId));
-                    if (wantSusLabs && (fileObj.kind === 'apk' || lowerFileName === 'services.jar' || lowerFileName === 'miui-services.jar')) {
-                        filePlanNames.push('Sus Labs');
-                    }
-                    log(`[TARGET] ${fileObj.name} -> ${filePlanNames.length > 0 ? filePlanNames.join(', ') : 'No patches enabled'}`);
-                    await new Promise(r => setTimeout(r, 15));
-
-                    if (fileObj.kind === 'apk') {
-                        const rawApkBytes = new Uint8Array(fileObj.data);
-                        let finalApkBytes = rawApkBytes;
-                        const wantSettingsPatch = wantSusLabs || wantFfpIntegrity;
-                        const settingsKit = (wantSusLabs && wantFfpIntegrity)
-                            ? 'suslabs_settings+ffp'
-                            : (wantFfpIntegrity ? 'ffp_settings' : 'suslabs_settings');
-                        const settingsSrvMode = (wantSusLabs && wantFfpIntegrity)
-                            ? 'both'
-                            : (wantFfpIntegrity ? 'ffp' : 'suslabs');
-                        if (wantSettingsPatch) {
-                            if (smaliEngineMode === 'server') {
-                                const baseUrl = getBackendUrl();
-                                if (!baseUrl) {
-                                    throw new Error('Smali Backend URL is empty. Set Live Server URL or switch to GitHub Actions.');
-                                }
-                                setProgress(basePct + slicePct * 0.35, `Patching ${fileObj.name} (${settingsKit}) via Live Server...`);
-                                let resp;
-                                try {
-                                    resp = await fetch(`${baseUrl}/api/patch-settings?mode=${encodeURIComponent(settingsSrvMode)}&api=${encodeURIComponent(selectedApi)}`, {
-                                        method: 'POST',
-                                        headers: { 'Content-Type': 'application/octet-stream' },
-                                        body: rawApkBytes
-                                    });
-                                } catch (netErr) {
-                                    throw new Error(`Could not reach Live Server at ${baseUrl}. Start server.py or switch to GitHub Actions.`);
-                                }
-                                if (!resp.ok) {
-                                    const j = await safeParseJson(resp);
-                                    throw new Error(`Settings.apk patcher error: ${(j && j.error) ? j.error : 'HTTP ' + resp.status}`);
-                                }
-                                finalApkBytes = new Uint8Array(await resp.arrayBuffer());
-                                const hdrXml = resp.headers.get('X-SusLabs-Headers-Xml') || 'headers';
-                                const hdrDex = resp.headers.get('X-SusLabs-Dex') || 'classesN.dex';
-                                log(`[PATCH] ${fileObj.name} | ${formatSmaliKitLabel(settingsKit)} (${hdrXml}, ${hdrDex})`);
-                                reportLines.push(`PATCHED_SETTINGS ${fileObj.targetPath}${fileObj.name}: ${settingsKit} (${hdrDex}, ${hdrXml})`);
-                            } else {
-                                const ghRes = await runOneClickGithubSmali(
-                                    rawApkBytes, settingsKit, selectedApi,
-                                    basePct, slicePct, 'settings', 'apk', fileObj.name
-                                );
-                                if (!ghRes.bytes) {
-                                    throw new Error('GitHub Actions finished without returning patched Settings.apk bytes.');
-                                }
-                                finalApkBytes = ghRes.bytes;
-                                log(`[PATCH] ${fileObj.name} | ${formatSmaliKitLabel(settingsKit)} via GitHub Actions`);
-                                reportLines.push(`PATCHED_SETTINGS ${fileObj.targetPath}${fileObj.name}: ${settingsKit} (GitHub Actions)`);
-                            }
-                            settingsApkPatched = true;
-                            totalPatchedItems += 1;
-                        } else {
-                            log(`[SKIP] ${fileObj.name} -> Sus Labs & FrameworkForge toggles are OFF`);
+                    let slotKey = '';
+                    let prefix = '';
+                    let ext = 'jar';
+                    if (lowerName === 'framework.jar') {
+                        slotKey = 'framework'; prefix = 'fw'; ext = 'jar';
+                    } else if (lowerName === 'services.jar') {
+                        slotKey = 'services'; prefix = 'svc'; ext = 'jar';
+                    } else if (lowerName === 'miui-services.jar') {
+                        slotKey = 'miui_services'; prefix = 'miui'; ext = 'jar';
+                    } else if (fileObj.kind === 'apk' || lowerName.includes('settings')) {
+                        if (selectedApiNum <= 32) {
+                            log(`[SKIP] ${fileObj.name} -> Settings.apk patching requires Android 13+`);
+                            continue;
                         }
+                        slotKey = 'settings'; prefix = 'settings'; ext = 'apk';
+                    } else {
+                        log(`[SKIP] ${fileObj.name} -> unsupported target for release workflow`);
+                        continue;
+                    }
 
-                        moduleZip.file(`${fileObj.targetPath}${fileObj.name}`, finalApkBytes, { compression: 'STORE' });
-                        moduleZip.file(`${fileObj.targetPath}.replace`, '');
-                        directRomZip.file(`${fileObj.targetPath}${fileObj.name}`, finalApkBytes, { compression: 'STORE' });
-                        directDownloads.push({
+                    if (slotKey === 'settings') {
+                        preparedFiles.push({
+                            slotKey, prefix, ext,
                             name: fileObj.name,
-                            meta: `${settingsApkPatched ? 'Sus Labs integrated' : 'Unmodified'} • ${formatBytes(finalApkBytes.byteLength)}`,
-                            blob: new Blob([finalApkBytes], { type: 'application/vnd.android.package-archive' })
+                            bytes: new Uint8Array(fileObj.data)
                         });
                         continue;
                     }
 
-                    if (fileObj.kind === 'dex') {
-                        const rawBytes = new Uint8Array(fileObj.data);
-                        const rawAudit = /^classes\d*\.dex$/i.test(fileObj.name) ? fwSpoofAudit : null;
-                        if (rawAudit) rawAudit.checked = true;
-                        const { bytes: patchedDex, patchedNames } = await patchDexBuffer(rawBytes, activePatches, fileObj.name, fileObj.name, rawAudit);
-                        totalPatchedItems += patchedNames.length;
-                        if (patchedNames.length === 0) log(`[SKIP] ${fileObj.name} -> 0 matching targets`);
-                        patchedNames.forEach(n => reportLines.push(`PATCHED ${fileObj.name}: ${n}`));
-                        moduleZip.file(`${fileObj.targetPath}${fileObj.name}`, patchedDex, { compression: 'DEFLATE' });
-                        directDownloads.push({
-                            name: fileObj.name,
-                            meta: `${patchedNames.length} patched`,
-                            blob: new Blob([patchedDex], { type: 'application/octet-stream' })
-                        });
-                        continue;
-                    }
-
+                    setProgress(basePct, `Patching ${fileObj.name}...`);
                     const innerZip = new JSZip();
                     let jarContent;
                     try {
@@ -7808,971 +7928,83 @@
                     } catch (zipErr) {
                         throw new Error(`${fileObj.name} is not a valid ZIP/JAR archive (${zipErr.message}).`);
                     }
+
                     const alignedEntries = [];
-                    let jarModifiedCount = 0;
                     const entryKeys = Object.keys(jarContent.files).filter(k => !jarContent.files[k].dir);
+                    const dexPatchList = (slotKey === 'services' || slotKey === 'miui_services') ? staticBrowserPatches : activePatches;
 
                     for (let eIdx = 0; eIdx < entryKeys.length; eIdx++) {
                         const filename = entryKeys[eIdx];
-                        const zipEntry = jarContent.files[filename];
-                        const rawBytes = await zipEntry.async('uint8array');
-
+                        const rawBytes = await jarContent.files[filename].async('uint8array');
                         if (filename.startsWith('classes') && filename.endsWith('.dex')) {
-                            setProgress(basePct + slicePct * (0.15 + 0.65 * (eIdx / Math.max(1, entryKeys.length))), `Patching ${fileObj.name} (${filename})...`);
+                            setProgress(basePct + slicePct * (0.1 + 0.75 * (eIdx / Math.max(1, entryKeys.length))), `Patching ${fileObj.name} (${filename})...`);
                             await new Promise(r => setTimeout(r, 0));
-                            const auditObj = fileObj.name.toLowerCase() === 'framework.jar' ? fwSpoofAudit : null;
-                            if (auditObj) auditObj.checked = true;
-                            const dexPatchList = (lowerFileName === 'services.jar' || lowerFileName === 'miui-services.jar') ? staticBrowserPatches : activePatches;
-                            const { bytes: patchedDex, patchedNames } = await patchDexBuffer(rawBytes, dexPatchList, fileObj.name, filename, auditObj);
+                            const { bytes: patchedDex, patchedNames } = await patchDexBuffer(rawBytes, dexPatchList, fileObj.name, filename, null);
                             alignedEntries.push({ name: filename, data: patchedDex });
-                            if (patchedNames.length > 0) {
-                                jarModifiedCount += patchedNames.length;
-                                totalPatchedItems += patchedNames.length;
-                                patchedNames.forEach(n => reportLines.push(`PATCHED ${fileObj.name} (${filename}): ${n}`));
-                            }
+                            totalPatchedItems += patchedNames.length;
                         } else {
                             alignedEntries.push({ name: filename, data: rawBytes });
                         }
                     }
 
-                    setProgress(basePct + slicePct * 0.85, `ZipAligning ${fileObj.name}...`);
-                    await new Promise(r => setTimeout(r, 10));
                     const alignedJarBytes = buildZipAlignedJar(alignedEntries);
                     const alignCheck = verifyZipAlign4(alignedJarBytes);
                     if (!alignCheck.ok) {
                         throw new Error(`zipalign -c 4 failed on ${fileObj.name} at offset ${alignCheck.offset}`);
                     }
+                    preparedFiles.push({ slotKey, prefix, ext, name: fileObj.name, bytes: alignedJarBytes });
+                }
 
-                    let finalJarBytes = alignedJarBytes;
-                    let finalAlignCount = alignCheck.count;
-                    const isFrameworkJar = fileObj.name.toLowerCase() === 'framework.jar';
-                    if (isFrameworkJar) frameworkJarProcessed = true;
+                if (preparedFiles.length === 0) {
+                    throw new Error('No supported ROM files queued (add framework.jar, services.jar, miui-services.jar, or Settings.apk).');
+                }
 
-                    if (isFrameworkJar && wantAnySmaliKit && smaliEngineMode === 'server') {
-                        const baseUrl = getBackendUrl();
-                        if (!baseUrl) {
-                            throw new Error('Smali Backend URL is empty. Set your Live Server URL in Step 03 or switch to GitHub Actions.');
-                        }
-                        setProgress(basePct + slicePct * 0.92, `Injecting ${smaliKitId} Smali via Live Server...`);
-                        let resp;
-                        try {
-                            resp = await fetch(`${baseUrl}/api/inject-framework?kit=${encodeURIComponent(smaliKitId)}&api=${encodeURIComponent(selectedApi)}`, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/octet-stream' },
-                                body: finalJarBytes
-                            });
-                        } catch (netErr) {
-                            throw new Error(`Could not reach Live Server at ${baseUrl}. Start your backend (or switch to GitHub Actions) and retry.`);
-                        }
-                        if (!resp.ok) {
-                            const j = await safeParseJson(resp);
-                            const errDetail = (j && j.error) ? j.error : `HTTP ${resp.status}`;
-                            throw new Error(`Smali Backend error: ${errDetail}`);
-                        }
-                        finalJarBytes = new Uint8Array(await resp.arrayBuffer());
-                        const postAlign = verifyZipAlign4(finalJarBytes);
-                        if (!postAlign.ok) {
-                            throw new Error(`Backend returned non-aligned framework.jar at offset ${postAlign.offset}`);
-                        }
-                        finalAlignCount = postAlign.count;
-
-                        const hdrClass = resp.headers.get('X-Spoof-Class') || '';
-                        const hdrInst  = parseInt(resp.headers.get('X-Spoof-Inst-Hooks') || '0', 10);
-                        const hdrFeat  = resp.headers.get('X-Spoof-Feat-Hook') === 'true';
-                        const hdrDex   = resp.headers.get('X-Spoof-Dex') || '';
-                        const hdrRhCls = resp.headers.get('X-RootHide-Class') || '';
-                        const hdrRhDex = resp.headers.get('X-RootHide-Dex') || '';
-                        const hdrRhProps = parseInt(resp.headers.get('X-RootHide-Props') || '0', 10);
-                        const hdrRhSet   = parseInt(resp.headers.get('X-RootHide-Settings') || '0', 10);
-                        const hdrRhPkg   = parseInt(resp.headers.get('X-RootHide-Pkgs') || '0', 10);
-                        const hdrRhInst  = parseInt(resp.headers.get('X-RootHide-Inst') || '0', 10);
-                        const hdrRhDbg   = parseInt(resp.headers.get('X-RootHide-Debug') || '0', 10);
-
-                        fwSpoofAudit.checked = true;
-                        let injectedHooks = 0;
-                        if (wantFfpIntegrity) {
-                            fwSpoofAudit.hasFfpHook = true;
-                            fwSpoofAudit.hasFfpNative = true;
-                            injectedHooks += 2;
-                            log('[PATCH] framework.jar | FrameworkForgePatcher -> Strong Integrity (NativeSpoofHook + KeyboxForger + libnativespoof.so)');
-                            reportLines.push(`INJECTED_FFP framework.jar: kit=${smaliKitId}, NativeSpoofHook + libnativespoof.so`);
-                        }
-                        if (wantPpuKit || hdrClass) {
-                            fwSpoofAudit.hasClass = true;
-                            fwSpoofAudit.className = hdrClass || 'Lcom/internal/PixelPropsUtils;';
-                            fwSpoofAudit.instHookCount = hdrInst;
-                            fwSpoofAudit.hasInstHook = hdrInst > 0;
-                            fwSpoofAudit.hasFeatHook = hdrFeat;
-                            fwSpoofAudit.ppuDex = hdrDex;
-                            injectedHooks += (hdrInst + (hdrFeat ? 1 : 0) + 1);
-                            log(`[PATCH] framework.jar | PixelPropsUtils -> Pixel Props + 120FPS (Inst ${hdrInst}/2, Feat ${hdrFeat ? 'OK' : 'MISS'})`);
-                            reportLines.push(`INJECTED_SMALI framework.jar: kit=${smaliKitId}, class=${fwSpoofAudit.className} (${hdrDex}), Instrumentation=${hdrInst}/2, hasSystemFeature=${hdrFeat}`);
-                        }
-                        if (wantRootHiding || hdrRhCls) {
-                            fwSpoofAudit.hasRootHideClass = true;
-                            fwSpoofAudit.rhuClassName = hdrRhCls || 'Lcom/internal/RootHideUtils;';
-                            fwSpoofAudit.rhuDex = hdrRhDex;
-                            fwSpoofAudit.rhPropHooks = hdrRhProps;
-                            fwSpoofAudit.rhSettingsHooks = hdrRhSet;
-                            fwSpoofAudit.rhPkgHooks = hdrRhPkg;
-                            fwSpoofAudit.rhInstHooks = hdrRhInst;
-                            fwSpoofAudit.rhDebugHooks = hdrRhDbg;
-                            injectedHooks += (1 + hdrRhProps + hdrRhSet + hdrRhPkg + hdrRhInst + hdrRhDbg);
-                            log(`[PATCH] framework.jar | RootHideUtils v2 -> Root Hiding (Props:${hdrRhProps} Set:${hdrRhSet} Pkgs:${hdrRhPkg} Build:${hdrRhInst} Dbg:${hdrRhDbg})`);
-                            reportLines.push(`INJECTED_ROOT_HIDE framework.jar: class=${fwSpoofAudit.rhuClassName} (${hdrRhDex}), Props=${hdrRhProps}, Settings=${hdrRhSet}, Pkgs=${hdrRhPkg}, Build=${hdrRhInst}, Debug=${hdrRhDbg}`);
-                        }
-                        jarModifiedCount += injectedHooks;
-                        totalPatchedItems += injectedHooks;
-                    } else if (isFrameworkJar && wantAnySmaliKit && smaliEngineMode === 'github') {
-                        const ghResult = await runOneClickGithubSmali(finalJarBytes, smaliKitId, selectedApi, basePct + slicePct * 0.85, slicePct * 0.15);
-                        if (ghResult.bytes) {
-                            const postAlign = verifyZipAlign4(ghResult.bytes);
-                            if (!postAlign.ok) {
-                                throw new Error(`GitHub Actions returned non-aligned framework.jar at offset ${postAlign.offset}`);
-                            }
-                            finalJarBytes = ghResult.bytes;
-                            finalAlignCount = postAlign.count;
-                            setProgress(basePct + slicePct * 0.99, 'Verifying injected Smali hooks...');
-                            await auditInjectedFramework(finalJarBytes, fwSpoofAudit);
-                            const ffpHooks = (fwSpoofAudit.hasFfpHook ? 1 : 0) + (fwSpoofAudit.hasFfpNative ? 1 : 0);
-                            const ppuHooks = (fwSpoofAudit.hasClass ? 1 : 0) + fwSpoofAudit.instHookCount + (fwSpoofAudit.hasFeatHook ? 1 : 0);
-                            const rhHooks  = (fwSpoofAudit.hasRootHideClass ? 1 : 0) + fwSpoofAudit.rhPropHooks + fwSpoofAudit.rhSettingsHooks + fwSpoofAudit.rhPkgHooks + fwSpoofAudit.rhInstHooks + fwSpoofAudit.rhDebugHooks;
-                            const injectedHooks = ffpHooks + ppuHooks + rhHooks;
-                            jarModifiedCount += injectedHooks;
-                            totalPatchedItems += injectedHooks;
-                            if (wantFfpIntegrity || ffpHooks > 0) {
-                                log(`[PATCH] framework.jar | FrameworkForgePatcher -> Strong Integrity (Hook:${fwSpoofAudit.hasFfpHook ? 'OK' : 'MISS'}, NativeLib:${fwSpoofAudit.hasFfpNative ? 'OK' : 'MISS'})`);
-                                reportLines.push(`INJECTED_FFP framework.jar (GitHub Actions): kit=${smaliKitId}, Hook=${fwSpoofAudit.hasFfpHook}, NativeLib=${fwSpoofAudit.hasFfpNative}`);
-                            }
-                            if (wantPpuKit || fwSpoofAudit.hasClass) {
-                                log(`[PATCH] framework.jar | PixelPropsUtils -> Pixel Props + 120FPS (Inst ${fwSpoofAudit.instHookCount}/2, Feat ${fwSpoofAudit.hasFeatHook ? 'OK' : 'MISS'})`);
-                                reportLines.push(`INJECTED_SMALI framework.jar (GitHub Actions): kit=${smaliKitId}, class=${fwSpoofAudit.className} (${fwSpoofAudit.ppuDex}), Instrumentation=${fwSpoofAudit.instHookCount}/2, hasSystemFeature=${fwSpoofAudit.hasFeatHook}`);
-                            }
-                            if (wantRootHiding || fwSpoofAudit.hasRootHideClass) {
-                                log(`[PATCH] framework.jar | RootHideUtils v2 -> Root Hiding (Props:${fwSpoofAudit.rhPropHooks} Set:${fwSpoofAudit.rhSettingsHooks} Pkgs:${fwSpoofAudit.rhPkgHooks} Build:${fwSpoofAudit.rhInstHooks} Dbg:${fwSpoofAudit.rhDebugHooks})`);
-                                reportLines.push(`INJECTED_ROOT_HIDE framework.jar (GitHub Actions): class=${fwSpoofAudit.rhuClassName} (${fwSpoofAudit.rhuDex}), Props=${fwSpoofAudit.rhPropHooks}, Settings=${fwSpoofAudit.rhSettingsHooks}, Pkgs=${fwSpoofAudit.rhPkgHooks}, Build=${fwSpoofAudit.rhInstHooks}, Debug=${fwSpoofAudit.rhDebugHooks}`);
-                            }
-                        } else if (ghResult.artifact) {
-                            log(`[NOTICE] GitHub Actions succeeded but direct browser fetch was unavailable — download artifact from Extras Smali Engine.`);
-                            setGhResult(
-                                'ok',
-                                `Completed! ${ghResult.artifact.name} is ready.`,
-                                `<a class="direct-jar-chip" href="${escapeHtml(ghResult.artifact.download_url)}">${ICONS.download}<span>Download Patched ZIP (GitHub Release)</span></a>` +
-                                `<a class="direct-jar-chip" href="${escapeHtml(ghResult.runUrl)}" target="_blank" rel="noopener">View Run</a>`
-                            );
-                        }
-                    }
-
-                    const isServicesJar = (lowerFileName === 'services.jar');
-                    const isMiuiServicesJar = (lowerFileName === 'miui-services.jar');
-                    if (wantSusLabs && (isServicesJar || isMiuiServicesJar)) {
-                        const slKit = isServicesJar ? 'suslabs_services' : 'suslabs_miui_services';
-                        const slEndpoint = isServicesJar ? '/api/patch-services' : '/api/patch-miui-services';
-                        const slPrefix = isServicesJar ? 'svc' : 'miui';
-                        if (smaliEngineMode === 'server') {
-                            const baseUrl = getBackendUrl();
-                            if (!baseUrl) {
-                                throw new Error('Smali Backend URL is empty. Set Live Server URL or switch to GitHub Actions.');
-                            }
-                            setProgress(basePct + slicePct * 0.92, `Injecting Sus Labs toggles into ${fileObj.name}...`);
-                            let resp;
-                            try {
-                                resp = await fetch(`${baseUrl}${slEndpoint}?api=${encodeURIComponent(selectedApi)}`, {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/octet-stream' },
-                                    body: finalJarBytes
-                                });
-                            } catch (netErr) {
-                                throw new Error(`Could not reach Live Server at ${baseUrl} for ${fileObj.name}.`);
-                            }
-                            if (!resp.ok) {
-                                const j = await safeParseJson(resp);
-                                throw new Error(`Sus Labs ${fileObj.name} error: ${(j && j.error) ? j.error : 'HTTP ' + resp.status}`);
-                            }
-                            finalJarBytes = new Uint8Array(await resp.arrayBuffer());
-                            const postAlign = verifyZipAlign4(finalJarBytes);
-                            if (!postAlign.ok) {
-                                throw new Error(`Backend returned non-aligned ${fileObj.name} at offset ${postAlign.offset}`);
-                            }
-                            finalAlignCount = postAlign.count;
-                            const hooksParsed = parseInt(resp.headers.get('X-SusLabs-Hooks') || '', 10);
-                            const hooksCnt = Number.isNaN(hooksParsed) ? 1 : hooksParsed;
-                            if (hooksCnt <= 0) {
-                                throw new Error(`Sus Labs ${fileObj.name}: backend applied 0 hooks (ROM does not match the patch profile).`);
-                            }
-                            const flDex = resp.headers.get('X-SusLabs-Dex') || '';
-                            susLabsServerHooks += hooksCnt;
-                            jarModifiedCount += hooksCnt;
-                            totalPatchedItems += hooksCnt;
-                            log(`[PATCH] ${fileObj.name} | Sus Labs live toggles (${hooksCnt} hook(s), ${flDex})`);
-                            reportLines.push(`INJECTED_SUSLABS ${fileObj.name}: hooks=${hooksCnt}, flags_dex=${flDex}`);
-                        } else {
-                            const ghRes = await runOneClickGithubSmali(
-                                finalJarBytes, slKit, selectedApi,
-                                basePct + slicePct * 0.85, slicePct * 0.15, slPrefix, 'jar', fileObj.name
-                            );
-                            if (ghRes.bytes) {
-                                const postAlign = verifyZipAlign4(ghRes.bytes);
-                                if (!postAlign.ok) {
-                                    throw new Error(`GitHub Actions returned non-aligned ${fileObj.name} at offset ${postAlign.offset}`);
-                                }
-                                finalJarBytes = ghRes.bytes;
-                                finalAlignCount = postAlign.count;
-                                susLabsServerHooks += 1;
-                                jarModifiedCount += 1;
-                                totalPatchedItems += 1;
-                                log(`[PATCH] ${fileObj.name} | Sus Labs live toggles injected via GitHub Actions`);
-                                reportLines.push(`INJECTED_SUSLABS ${fileObj.name}: live Settings.Global toggles (GitHub Actions)`);
-                            }
-                        }
-                    }
-
-                    if (jarModifiedCount === 0) {
-                        log(`[SKIP] ${fileObj.name} -> 0 matching targets`);
-                    }
-                    reportLines.push(`ZIPALIGN_4_VERIFIED ${fileObj.targetPath}${fileObj.name} (${finalAlignCount} entries, ${jarModifiedCount} patched)`);
-
-                    moduleZip.file(`${fileObj.targetPath}${fileObj.name}`, finalJarBytes, { compression: 'STORE' });
-                    directRomZip.file(`${fileObj.targetPath}${fileObj.name}`, finalJarBytes, { compression: 'STORE' });
-                    if (isFrameworkJar) {
-                        try {
-                            const fwCheckZip = await new JSZip().loadAsync(finalJarBytes);
-                            if (fwCheckZip.files['ffp/lib64/libnativespoof.so']) {
-                                extractedLib64 = await fwCheckZip.files['ffp/lib64/libnativespoof.so'].async('uint8array');
-                                moduleZip.file('system/lib64/libnativespoof.so', extractedLib64, { compression: 'STORE' });
-                                directRomZip.file('system/lib64/libnativespoof.so', extractedLib64, { compression: 'STORE' });
-                                directDownloads.push({
-                                    name: 'libnativespoof.so',
-                                    meta: `system/lib64 • ${formatBytes(extractedLib64.byteLength)}`,
-                                    blob: new Blob([extractedLib64], { type: 'application/octet-stream' })
-                                });
-                                log('[ROM] Extracted system/lib64/libnativespoof.so for Direct ROM placement');
-                            }
-                            if (fwCheckZip.files['ffp/lib/libnativespoof.so']) {
-                                extractedLib32 = await fwCheckZip.files['ffp/lib/libnativespoof.so'].async('uint8array');
-                                moduleZip.file('system/lib/libnativespoof.so', extractedLib32, { compression: 'STORE' });
-                                directRomZip.file('system/lib/libnativespoof.so', extractedLib32, { compression: 'STORE' });
-                            }
-                        } catch (_) {}
-                    }
-                    directDownloads.push({
-                        name: fileObj.name,
-                        meta: `${jarModifiedCount} patched • ${formatBytes(finalJarBytes.byteLength)}`,
-                        blob: new Blob([finalJarBytes], { type: 'application/java-archive' })
+                const jobId = `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+                const stagedFiles = {};
+                for (let i = 0; i < preparedFiles.length; i++) {
+                    const pf = preparedFiles[i];
+                    const assetName = `in_${pf.prefix}_${jobId}.${pf.ext}`;
+                    const upBase = 42 + (i / preparedFiles.length) * 44;
+                    const upSlice = 44 / preparedFiles.length;
+                    log(`[STAGE] Uploading ${pf.name} (${formatBytes(pf.bytes.byteLength)})...`);
+                    await uploadJarInChunks(pf.bytes, assetName, (pct, cur, tot) => {
+                        setProgress(upBase + upSlice * (pct / 100), `Uploading ${pf.name} part ${cur}/${tot} (${pct}%)...`);
                     });
+                    stagedFiles[pf.slotKey] = assetName;
                 }
 
-
-
-                const wantKeepAlive = activePatches.some(p => p.patchType === 'module_keepalive');
-
-                // Built-in Bootloop Auto-Disable Protection (Magisk / KernelSU / KernelSU Next / APatch)
-                const postFsDataScript = `#!/system/bin/sh
-# CorePatch Studio — Bootloop Auto-Disable Guard + Auto-Whiteout (post-fs-data)
-# Runs BEFORE module files are mounted. Never calls setprop (safe in blocking stage).
-MODDIR=\${0%/*}
-FLAG="$MODDIR/.boot_in_progress"
-LOG="$MODDIR/bootloop_guard.log"
-
-if [ -f "$FLAG" ]; then
-  touch "$MODDIR/disable"
-  rm -f "$FLAG"
-  {
-    echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 'boot')] Previous boot failed to complete. Module auto-disabled."
-  } >> "$LOG" 2>/dev/null
-  rm -rf /data/dalvik-cache/*/*framework* /data/dalvik-cache/*/*services* /data/dalvik-cache/*/*miui* /data/misc/apexdata/com.android.art/dalvik-cache/* /data/system/package_cache/* 2>/dev/null
-  sync
-  if [ -f "$MODDIR/disable" ]; then
-    /system/bin/reboot 2>/dev/null || reboot 2>/dev/null
-  fi
-  exit 0
-fi
-
-# Self-heal stale prebuilt .odex/.art masks using 0-byte regular files (HybridMount/OverlayFS/MagicMount safe)
-if [ -f "$MODDIR/system/framework/framework.jar" ] && [ ! -f "$MODDIR/.oat_masked_v2" ]; then
-  find "$MODDIR/system" -type c 2>/dev/null | while IFS= read -r CFILE; do
-    rm -f "$CFILE" 2>/dev/null
-    : > "$CFILE"
-    chmod 0644 "$CFILE" 2>/dev/null
-  done
-  whiteout_file() {
-    SRC="$1"
-    [ -e "$SRC" ] || [ -L "$SRC" ] || return 0
-    case "$SRC" in
-      /system/*) DST="$MODDIR$SRC" ;;
-      /system_ext/*|/product/*) DST="$MODDIR/system$SRC" ;;
-      *) return 0 ;;
-    esac
-    APP_DIR=$(dirname "$(dirname "$(dirname "$DST")")")
-    [ -f "$APP_DIR/.replace" ] && return 0
-    if [ -f "$DST" ] && [ ! -s "$DST" ] && [ ! -c "$DST" ]; then
-      return 0
-    fi
-    mkdir -p "$(dirname "$DST")"
-    rm -f "$DST" 2>/dev/null
-    : > "$DST"
-    chmod 0644 "$DST" 2>/dev/null
-  }
-
-  # A12_SAFE_ODEX_GATE: only mask boot-*.art/.oat and system app .odex on API >= 33
-  DEV_API=$(getprop ro.build.version.sdk 2>/dev/null)
-  [ -z "$DEV_API" ] && DEV_API=33
-  for F in /system/framework/oat/*/*.odex /system/framework/oat/*/*.art /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art; do
-    whiteout_file "$F"
-  done
-  if [ "$DEV_API" -ge 33 ]; then
-    for F in \\
-      /system/framework/boot-framework.vdex \\
-      /system/framework/arm64/boot-framework.vdex \\
-      /system/framework/arm/boot-framework.vdex \\
-      /system/framework/arm64/boot-*.art /system/framework/arm64/boot-*.oat \\
-      /system/framework/arm/boot-*.art /system/framework/arm/boot-*.oat \\
-      /system/priv-app/*/oat/*/*.odex /system/priv-app/*/oat/*/*.art \\
-      /system/app/*/oat/*/*.odex /system/app/*/oat/*/*.art \\
-      /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \\
-      /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \\
-      /product/framework/oat/*/*.odex /product/framework/oat/*/*.art \\
-      /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \\
-      /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art \\
-      /system/operator/libs/oat/*/*.odex /system/operator/libs/oat/*/*.art; do
-      whiteout_file "$F"
-    done
-  fi
-  touch "$MODDIR/.oat_masked_v2"
-fi
-
-# Guard against HybridMount / Zygisk Next unmounting framework overlays out of zygote/apps.
-# When framework.jar is patched, zygote compiles a new boot image in RAM; unmounting the module's
-# overlays afterward exposes stock .odex files (gson.odex, org.apache.http.legacy.odex, KeyChain.odex)
-# and causes instant SIGBUS/SIGSEGV crash loops in SystemUI, Settings, and GApps.
-if [ -f "$MODDIR/system/framework/framework.jar" ]; then
-  HM_CFG="/data/adb/hybrid-mount/config.toml"
-  if [ -f "$HM_CFG" ] && grep -qE '^[[:space:]]*disable_umount[[:space:]]*=[[:space:]]*false' "$HM_CFG" 2>/dev/null; then
-    sed -i 's/^[[:space:]]*disable_umount[[:space:]]*=[[:space:]]*false/disable_umount = true/' "$HM_CFG" 2>/dev/null
-  fi
-  for ZN_BIN in /data/adb/modules/zygisksu/bin/zygiskd /data/adb/modules/zygisksu/bin/zygiskd64 /data/adb/modules/zygisksu/bin/zygisk-ctl; do
-    if [ -x "$ZN_BIN" ]; then
-      "$ZN_BIN" enforce-denylist disabled >/dev/null 2>&1 || true
-      break
-    fi
-  done
-  if [ -f /data/adb/zygisksu/denylist_enforce ]; then
-    printf '0' > /data/adb/zygisksu/denylist_enforce 2>/dev/null || true
-  fi
-fi
-
-for LIBF in "$MODDIR/system/lib64/libnativespoof.so" "$MODDIR/system/lib/libnativespoof.so"; do
-  [ -f "$LIBF" ] && chcon u:object_r:system_lib_file:s0 "$LIBF" 2>/dev/null || true
-done
-
-touch "$FLAG"
-sync
-`;
-
-                const rootHidePropSnippet = (wantRootHiding || wantSusLabs) ? `
-  # Boot-safe native property spoofing (RootHide + Stale Security Patch guard)
-  RP_BIN=""
-  for RP_CAND in /data/adb/ksu/bin/resetprop /data/adb/ap/bin/resetprop /data/adb/magisk/resetprop /sbin/resetprop "$(command -v resetprop 2>/dev/null)"; do
-    if [ -n "$RP_CAND" ] && [ -x "$RP_CAND" ]; then
-      RP_BIN="$RP_CAND"
-      break
-    fi
-  done
-  if [ -n "$RP_BIN" ] && [ "$(settings get global suslabs_roothide 2>/dev/null | tr -d '\\r\\n')" != "0" ]; then
-    spoof_if_unsafe() {
-      CUR_VAL=$(getprop "$1" 2>/dev/null)
-      [ -n "$CUR_VAL" ] && [ "$CUR_VAL" != "$2" ] && "$RP_BIN" -n "$1" "$2" >/dev/null 2>&1
-    }
-    spoof_if_unsafe ro.boot.verifiedbootstate green
-    spoof_if_unsafe ro.boot.vbmeta.device_state locked
-    spoof_if_unsafe ro.boot.veritymode enforcing
-    spoof_if_unsafe ro.boot.flash.locked 1
-    spoof_if_unsafe ro.secureboot.lockstate locked
-    spoof_if_unsafe ro.boot.lockstate locked
-    spoof_if_unsafe ro.boot.warranty_bit 0
-    spoof_if_unsafe ro.vendor.boot.warranty_bit 0
-    spoof_if_unsafe ro.warranty_bit 0
-    spoof_if_unsafe ro.debuggable 0
-    spoof_if_unsafe ro.secure 1
-    spoof_if_unsafe ro.adb.secure 1
-    spoof_if_unsafe sys.oem_unlock_allowed 0
-    spoof_if_unsafe ro.oem_unlock_supported 0
-    spoof_if_unsafe ro.boot.oem_unlock_support 0
-    spoof_if_unsafe ro.boot.veritymode.managed yes
-    spoof_if_unsafe ro.boot.vbmeta.invalidate_on_error yes
-    spoof_if_unsafe persist.service.adb.enable 0
-    spoof_if_unsafe persist.service.debuggable 0
-    for P_DEL in init.svc.magisk_pfs init.svc.magisk_service persist.magisk.hide; do
-      [ -n "$(getprop "$P_DEL" 2>/dev/null)" ] && "$RP_BIN" -n --delete "$P_DEL" >/dev/null 2>&1
-    done
-    for P_TAG in ro.build.tags ro.system.build.tags ro.vendor.build.tags ro.product.build.tags ro.system_ext.build.tags ro.odm.build.tags; do
-      CUR_T=$(getprop "$P_TAG" 2>/dev/null)
-      case "$CUR_T" in
-        *test-keys*|*dev-keys*) "$RP_BIN" -n "$P_TAG" release-keys >/dev/null 2>&1 ;;
-      esac
-    done
-    for P_TYPE in ro.build.type ro.system.build.type ro.vendor.build.type ro.product.build.type ro.system_ext.build.type ro.odm.build.type; do
-      CUR_TY=$(getprop "$P_TYPE" 2>/dev/null)
-      case "$CUR_TY" in
-        userdebug|eng) "$RP_BIN" -n "$P_TYPE" user >/dev/null 2>&1 ;;
-      esac
-    done
-  fi
-
-  # Play Integrity / PIF properties are managed natively by FrameworksForge/FrameworkForgePatcher
-` : '';
-
-                const keepAliveSnippet = wantKeepAlive ? `
-  # Optional HyperOS CN Notification & Cold-Start Keep-Alive Daemon
-  add_millet_pkg() {
-    PKG="$1"
-    CUR=$(settings get system MILLET_NO_RESTRICT_APP 2>/dev/null)
-    if [ -z "$CUR" ] || [ "$CUR" = "null" ]; then
-      settings put system MILLET_NO_RESTRICT_APP "$PKG" >/dev/null 2>&1
-      return 0
-    fi
-    case ",$CUR," in
-      *",$PKG,"*) return 1 ;;
-      *)
-        settings put system MILLET_NO_RESTRICT_APP "$CUR,$PKG" >/dev/null 2>&1
-        return 0
-        ;;
-    esac
-  }
-
-  grant_fcm_app() {
-    PKG="$1"
-    cmd appops set "$PKG" 10008 allow >/dev/null 2>&1
-    cmd appops set "$PKG" 10053 allow >/dev/null 2>&1
-    cmd appops set "$PKG" 10021 allow >/dev/null 2>&1
-    cmd appops set "$PKG" RUN_IN_BACKGROUND allow >/dev/null 2>&1
-    cmd appops set "$PKG" RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1
-    cmd appops set "$PKG" WAKE_LOCK allow >/dev/null 2>&1
-    dumpsys greezer LM add "$PKG" >/dev/null 2>&1
-  }
-
-  device_config put activity_manager greezer_gms_limit false >/dev/null 2>&1
-  dumpsys greezer IM GMS disable >/dev/null 2>&1
-  for pkg in com.google.android.gms com.google.android.gsf com.android.vending; do
-    dumpsys deviceidle whitelist "+$pkg" >/dev/null 2>&1
-    am set-standby-bucket "$pkg" active >/dev/null 2>&1
-    grant_fcm_app "$pkg"
-    add_millet_pkg "$pkg"
-  done
-
-  FCM_PKGS=$(cmd package query-receivers --brief -a com.google.android.c2dm.intent.RECEIVE 2>/dev/null | grep '/' | cut -d/ -f1 | tr -d ' \\r' | sort -u)
-  for pkg in $FCM_PKGS; do
-    [ -n "$pkg" ] || continue
-    grant_fcm_app "$pkg"
-    add_millet_pkg "$pkg"
-    dumpsys deviceidle whitelist "+$pkg" >/dev/null 2>&1
-    am set-standby-bucket "$pkg" active >/dev/null 2>&1
-  done
-
-  for pkg in $(pm list packages -3 2>/dev/null | cut -d: -f2 | tr -d '\\r'); do
-    [ -n "$pkg" ] || continue
-    cmd appops set "$pkg" 10008 allow >/dev/null 2>&1
-    cmd appops set "$pkg" 10053 allow >/dev/null 2>&1
-    cmd appops set "$pkg" RUN_IN_BACKGROUND allow >/dev/null 2>&1
-    cmd appops set "$pkg" RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1
-  done
-
-  am broadcast -a com.google.android.intent.action.GCM_RECONNECT -p com.google.android.gms >/dev/null 2>&1
-  am broadcast -a com.google.android.intent.action.MCS_HEARTBEAT -p com.google.android.gms >/dev/null 2>&1
-
-  while true; do
-    sleep 60
-    if add_millet_pkg com.google.android.gms; then
-      add_millet_pkg com.google.android.gsf
-      for pkg in $FCM_PKGS; do
-        [ -n "$pkg" ] && add_millet_pkg "$pkg"
-      done
-      dumpsys greezer IM GMS disable >/dev/null 2>&1
-      dumpsys greezer LM add com.google.android.gms >/dev/null 2>&1
-      am broadcast -a com.google.android.intent.action.GCM_RECONNECT -p com.google.android.gms >/dev/null 2>&1
-    fi
-  done
-` : '';
-
-                const serviceScript = `#!/system/bin/sh
-# CorePatch Studio — Bootloop Watchdog & Boot Completion Guard (late_start service)
-# Tracks ONLY the init-spawned main zygote64/zygote PID (PPID=1) to prevent false positives
-# when pidof returns multiple PIDs during post-boot app forking.
-MODDIR=\${0%/*}
-FLAG="$MODDIR/.boot_in_progress"
-LOG="$MODDIR/bootloop_guard.log"
-
-(
-  ELAPSED=0
-  TIMEOUT=240
-  LAST_ZYGOTE=""
-  ZYGOTE_RESTARTS=0
-
-  get_main_zygote() {
-    PIDS=$(pidof zygote64 2>/dev/null)
-    [ -z "$PIDS" ] && PIDS=$(pidof zygote 2>/dev/null)
-    LOWEST=""
-    for P in $PIDS; do
-      if [ -r "/proc/$P/status" ]; then
-        while IFS= read -r LINE; do
-          case "$LINE" in
-            PPid:*)
-              PPID_VAL=\${LINE#PPid:}
-              PPID_VAL=$(echo "$PPID_VAL" | tr -d ' \\t\\r')
-              if [ "$PPID_VAL" = "1" ]; then
-                echo "$P"
-                return 0
-              fi
-              break
-              ;;
-          esac
-        done < "/proc/$P/status"
-      fi
-      if [ -z "$LOWEST" ] || [ "$P" -lt "$LOWEST" ] 2>/dev/null; then
-        LOWEST="$P"
-      fi
-    done
-    [ -n "$LOWEST" ] && echo "$LOWEST"
-  }
-
-  trigger_rescue() {
-    REASON="$1"
-    touch "$MODDIR/disable"
-    rm -f "$FLAG"
-    {
-      echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 'watchdog')] $REASON -> Auto-disabled module & rebooting."
-      echo "--- Crash Snapshot (logcat) ---"
-      logcat -d -b crash -b main -b system 2>/dev/null | grep -v "SystemServerTiming" | grep -E "FATAL EXCEPTION|AndroidRuntime|VerifyError|NoSuchMethodError|ExceptionInInitializer|LinkageError|SystemServer|RootHideUtils|SIGSEGV|Abort message" | tail -n 50
-      echo "-------------------------------"
-    } >> "$LOG" 2>/dev/null
-    rm -rf /data/dalvik-cache/*/*framework* /data/dalvik-cache/*/*services* /data/dalvik-cache/*/*miui* /data/dalvik-cache/*/*SettingsProvider* /data/misc/apexdata/com.android.art/dalvik-cache/* /data/system/package_cache/* 2>/dev/null
-    sync
-    if [ -f "$MODDIR/disable" ]; then
-      /system/bin/reboot 2>/dev/null || reboot 2>/dev/null
-    fi
-    exit 0
-  }
-
-  while [ "$(getprop sys.boot_completed 2>/dev/null)" != "1" ]; do
-    CUR_ZYGOTE=$(get_main_zygote)
-    if [ -n "$CUR_ZYGOTE" ]; then
-      if [ -n "$LAST_ZYGOTE" ] && [ "$CUR_ZYGOTE" != "$LAST_ZYGOTE" ] && [ ! -d "/proc/$LAST_ZYGOTE" ]; then
-        ZYGOTE_RESTARTS=$((ZYGOTE_RESTARTS + 1))
-        if [ "$ZYGOTE_RESTARTS" -ge 4 ]; then
-          trigger_rescue "Zygote crash-loop detected ($ZYGOTE_RESTARTS restarts, last=$LAST_ZYGOTE cur=$CUR_ZYGOTE)"
-        fi
-      fi
-      LAST_ZYGOTE="$CUR_ZYGOTE"
-    fi
-
-    if [ "$ELAPSED" -ge "$TIMEOUT" ]; then
-      trigger_rescue "Boot timed out after \${TIMEOUT}s"
-    fi
-
-    sleep 3
-    ELAPSED=$((ELAPSED + 3))
-  done
-
-  # Snapshot the live init-parented main Zygote PID after boot_completed
-  BOOT_ZYGOTE=$(get_main_zygote)
-  sleep 20
-
-  # Only rescue if the actual main Zygote PID died and stayed dead across a 3s recheck
-  if [ -n "$BOOT_ZYGOTE" ] && [ ! -d "/proc/$BOOT_ZYGOTE" ]; then
-    sleep 3
-    NOW_ZYGOTE=$(get_main_zygote)
-    if [ ! -d "/proc/$BOOT_ZYGOTE" ] && [ "$NOW_ZYGOTE" != "$BOOT_ZYGOTE" ]; then
-      trigger_rescue "Main Zygote died right after boot_completed (old=$BOOT_ZYGOTE new=$NOW_ZYGOTE)"
-    fi
-  fi
-
-  if [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
-    rm -f "$FLAG"
-    sync
-  fi
-  # Ensure custom keybox.xml & pif.prop remain readable by GMS / Settings under enforcing SELinux
-  for _sf in /data/system/keybox.xml /data/local/tmp/keybox.xml /data/system/pif.prop /data/system/pif.json; do
-    if [ -f "$_sf" ]; then
-      chmod 644 "$_sf" 2>/dev/null || true
-      chcon u:object_r:system_file:s0 "$_sf" 2>/dev/null || true
-    fi
-  done
-${rootHidePropSnippet}${keepAliveSnippet}) >/dev/null 2>&1 &
-`;
-
-                moduleZip.file('post-fs-data.sh', postFsDataScript);
-                moduleZip.file('service.sh', serviceScript);
-                reportLines.push('BUNDLED post-fs-data.sh + service.sh (Automatic Bootloop Auto-Disable Guard: next-boot disable + 4x zygote crash & 240s hang watchdog)');
-
-                if (wantKeepAlive) {
-                    moduleZip.file('system.prop',
-`# Optional HyperOS 4 CN Notification Keep-Alive (disables freezer without breaking PowerKeeper / refresh rate)
-persist.sys.powmillet.enable=false
-persist.sys.gz.enable=false
-persist.sys.millet.enable=false
-persist.sys.smartpower.fz.enable=false
-`);
-                    log('[PATCH] system.prop + service.sh -> Boot Keep-Alive Guard');
-                    reportLines.push('BUNDLED system.prop (powmillet/gz/millet/smartpower freezer disabled)');
-                    reportLines.push('BUNDLED service.sh keep-alive daemon (MILLET_NO_RESTRICT_APP guard + Greezer IM GMS disable + AppOps 10008/10053 + FCM reconnect)');
+                setProgress(90, 'Dispatching GitHub Actions release workflow...');
+                const dispRes = await fetch('/api/github-workflow', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        staged: true,
+                        chunked: true,
+                        staged_files: stagedFiles,
+                        kit: smaliKitId,
+                        api_level: selectedApi,
+                        patch_suslabs_servers: patchSlServers,
+                        patch_settings_mode: patchStMode,
+                        device_name: devInfo.device_name,
+                        device_codename: devInfo.device_codename,
+                        rom_version: devInfo.rom_version,
+                        release_notes: devInfo.release_notes
+                    })
+                });
+                const dispData = await safeParseJson(dispRes);
+                if (!dispRes.ok || !dispData || !dispData.ok) {
+                    throw new Error((dispData && dispData.error) || `GitHub dispatch HTTP ${dispRes.status}`);
                 }
 
-                if (wantAnySmaliKit && !frameworkJarProcessed) {
-                    log(`[SKIP] framework.jar -> Missing (needed for ${formatSmaliKitLabel(smaliKitId)})`);
-                    reportLines.push('NOTICE: Extras Smali enabled without framework.jar in queue');
-                } else if (fwSpoofAudit.checked && !wantAnySmaliKit) {
-                    if (fwSpoofAudit.hasClass && fwSpoofAudit.hasInstHook && fwSpoofAudit.hasFeatHook) {
-                        reportLines.push(`VERIFIED_SPOOF framework.jar: ${fwSpoofAudit.className} + Instrumentation.newApplication + ApplicationPackageManager.hasSystemFeature`);
-                    } else if (fwSpoofAudit.hasClass || fwSpoofAudit.hasInstHook || fwSpoofAudit.hasFeatHook) {
-                        reportLines.push(`PARTIAL_SPOOF framework.jar: class=${fwSpoofAudit.hasClass}, Instrumentation=${fwSpoofAudit.hasInstHook}, hasSystemFeature=${fwSpoofAudit.hasFeatHook}`);
-                    }
-                }
+                const triggeredAt = dispData.triggered_at || Date.now();
+                const prevRunId = Number(dispData.prev_run_id || 0);
+                const actionsUrl = dispData.actions_url || 'https://github.com/dravyyyy/Framework-Patcher/actions';
+                const releasesUrl = dispData.releases_url || 'https://github.com/dravyyyy/Framework-Patcher/releases';
 
-                moduleZip.file('module.prop',
-`id=dsv_corepatch_module
-name=${modName}
-version=v1.0.1
-versionCode=101
-author=${modAuthor}${wantFfpIntegrity ? ' (Integrity: FrameworksForge)' : ''}
-description=4-Byte ZipAligned CorePatch, DSV, Secure Flag${wantFfpIntegrity ? ', FrameworkForgePatcher Integrity' : ''}${wantRootHiding ? ', Smali Root Hiding' : ''} & HyperOS CN Notification Fix (Android ${selectedAndroidVer}, Bootloop Guard)
-`);
-
-                moduleZip.file('customize.sh',
-`ui_print "*************************************************"
-ui_print "   Framework-Patcher v1.0.1 (Sus Labs + Integrity) by ${modAuthor}"
-ui_print "   Target Android: Android ${selectedAndroidVer} (ZipAligned 4)"
-ui_print "   Total Patched Targets: ${totalPatchedItems}"
-ui_print "   Bootloop Auto-Disable Guard: ENABLED"
-ui_print "*************************************************"
-
-# Bidirectional auto-align for miui-services.jar & miui-framework.jar across MIUI 13 (A12) through HyperOS 4 (A17)
-for MIUI_JAR in miui-services.jar miui-framework.jar; do
-  if [ -f "$MODPATH/system/system_ext/framework/$MIUI_JAR" ] && [ ! -f "/system/system_ext/framework/$MIUI_JAR" ] && [ ! -f "/system_ext/framework/$MIUI_JAR" ] && [ -f "/system/framework/$MIUI_JAR" ]; then
-    mkdir -p "$MODPATH/system/framework"
-    mv -f "$MODPATH/system/system_ext/framework/$MIUI_JAR" "$MODPATH/system/framework/$MIUI_JAR"
-    ui_print "Adjusted $MIUI_JAR path -> /system/framework/"
-  elif [ -f "$MODPATH/system/framework/$MIUI_JAR" ] && [ ! -f "/system/framework/$MIUI_JAR" ] && { [ -f "/system/system_ext/framework/$MIUI_JAR" ] || [ -f "/system_ext/framework/$MIUI_JAR" ]; }; then
-    mkdir -p "$MODPATH/system/system_ext/framework"
-    mv -f "$MODPATH/system/framework/$MIUI_JAR" "$MODPATH/system/system_ext/framework/$MIUI_JAR"
-    ui_print "Adjusted $MIUI_JAR path -> /system/system_ext/framework/"
-  fi
-done
-
-# Bidirectional auto-align for Settings.apk (A12-A17 default /system/system_ext/priv-app, fallback /system/priv-app)
-if [ -f "$MODPATH/system/priv-app/Settings/Settings.apk" ] && { [ -f "/system/system_ext/priv-app/Settings/Settings.apk" ] || [ -f "/system_ext/priv-app/Settings/Settings.apk" ]; } && [ ! -f "/system/priv-app/Settings/Settings.apk" ]; then
-  mkdir -p "$MODPATH/system/system_ext/priv-app/Settings"
-  mv -f "$MODPATH/system/priv-app/Settings/Settings.apk" "$MODPATH/system/system_ext/priv-app/Settings/Settings.apk"
-  touch "$MODPATH/system/system_ext/priv-app/Settings/.replace"
-  rm -rf "$MODPATH/system/priv-app/Settings" 2>/dev/null
-  ui_print "Adjusted Settings.apk -> /system/system_ext/priv-app/Settings/"
-elif [ -f "$MODPATH/system/system_ext/priv-app/Settings/Settings.apk" ] && [ -f "/system/priv-app/Settings/Settings.apk" ] && [ ! -f "/system/system_ext/priv-app/Settings/Settings.apk" ] && [ ! -f "/system_ext/priv-app/Settings/Settings.apk" ]; then
-  mkdir -p "$MODPATH/system/priv-app/Settings"
-  mv -f "$MODPATH/system/system_ext/priv-app/Settings/Settings.apk" "$MODPATH/system/priv-app/Settings/Settings.apk"
-  touch "$MODPATH/system/priv-app/Settings/.replace"
-  rm -rf "$MODPATH/system/system_ext/priv-app/Settings" 2>/dev/null
-  ui_print "Adjusted Settings.apk -> /system/priv-app/Settings/"
-fi
-
-# Preserve stock Settings native lib/ directory whenever .replace is used
-for SDIR in /system/system_ext/priv-app/Settings /system/priv-app/Settings; do
-  if [ -f "$MODPATH$SDIR/Settings.apk" ] && [ -f "$MODPATH$SDIR/.replace" ]; then
-    STOCK_LIB="$SDIR/lib"
-    [ ! -d "$STOCK_LIB" ] && [ "$SDIR" = "/system/system_ext/priv-app/Settings" ] && STOCK_LIB="/system_ext/priv-app/Settings/lib"
-    if [ -d "$STOCK_LIB" ] && [ ! -d "$MODPATH$SDIR/lib" ]; then
-      cp -a "$STOCK_LIB" "$MODPATH$SDIR/lib" 2>/dev/null
-      ui_print "Preserved stock Settings native lib/ directory."
-    fi
-  fi
-done
-
-# Extract embedded FrameworkForgePatcher libnativespoof.so from framework.jar if bundled
-if [ -f "$MODPATH/system/framework/framework.jar" ]; then
-  if unzip -l "$MODPATH/system/framework/framework.jar" 2>/dev/null | grep -q "ffp/lib64/libnativespoof.so"; then
-    mkdir -p "$MODPATH/system/lib64"
-    unzip -p "$MODPATH/system/framework/framework.jar" "ffp/lib64/libnativespoof.so" > "$MODPATH/system/lib64/libnativespoof.so" 2>/dev/null
-    chmod 0644 "$MODPATH/system/lib64/libnativespoof.so" 2>/dev/null
-    ui_print "Staged FrameworkForgePatcher -> /system/lib64/libnativespoof.so"
-  fi
-  if unzip -l "$MODPATH/system/framework/framework.jar" 2>/dev/null | grep -q "ffp/lib/libnativespoof.so"; then
-    mkdir -p "$MODPATH/system/lib"
-    unzip -p "$MODPATH/system/framework/framework.jar" "ffp/lib/libnativespoof.so" > "$MODPATH/system/lib/libnativespoof.so" 2>/dev/null
-    chmod 0644 "$MODPATH/system/lib/libnativespoof.so" 2>/dev/null
-    ui_print "Staged FrameworkForgePatcher -> /system/lib/libnativespoof.so"
-  fi
-fi
-
-set_perm_recursive $MODPATH/system 0 0 0755 0644
-
-# Enforce system_lib_file SELinux label so gms.unstable can dlopen libnativespoof.so
-for LIBF in "$MODPATH/system/lib64/libnativespoof.so" "$MODPATH/system/lib/libnativespoof.so"; do
-  if [ -f "$LIBF" ]; then
-    set_perm "$LIBF" 0 0 0644 u:object_r:system_lib_file:s0
-    chcon u:object_r:system_lib_file:s0 "$LIBF" 2>/dev/null || true
-  fi
-done
-
-# On odexed ROMs (e.g. MIUI 13 / A12), prebuilt system .odex/.art files (such as
-# SettingsProvider.odex) were AOT-compiled against the stock boot-framework.art and
-# SIGSEGV in system_server when framework.jar changes. Whiteout stale .odex/.art/.oat
-# AFTER set_perm_recursive while KEEPING untouched .vdex files so dex-stripped APKs
-# continue loading bytecode via ART's vdex fallback.
-# Use 0-byte regular files (0644) instead of c 0 0 whiteouts (HybridMount/OverlayFS/MagicMount safe)
-whiteout_file() {
-  SRC="$1"
-  [ -e "$SRC" ] || [ -L "$SRC" ] || return 0
-  case "$SRC" in
-    /system/*) DST="$MODPATH$SRC" ;;
-    /system_ext/*|/product/*) DST="$MODPATH/system$SRC" ;;
-    *) return 0 ;;
-  esac
-  # Skip oat children inside directories already replaced via .replace (e.g. Settings)
-  APP_DIR=$(dirname "$(dirname "$(dirname "$DST")")")
-  [ -f "$APP_DIR/.replace" ] && return 0
-  mkdir -p "$(dirname "$DST")"
-  rm -f "$DST" 2>/dev/null
-  : > "$DST"
-  chmod 0644 "$DST" 2>/dev/null
-}
-
-if [ -f "$MODPATH/system/framework/framework.jar" ]; then
-  # 1. Disable boot-framework.* and system app .odex ONLY on API >= 33 (prevents A12 DownloadProvider/MediaProvider breakage)
-  DEV_API=$(getprop ro.build.version.sdk 2>/dev/null)
-  [ -z "$DEV_API" ] && DEV_API=33
-  ODEX_CNT=0
-  for F in /system/framework/oat/*/*.odex /system/framework/oat/*/*.art /system_ext/framework/oat/*/*.odex /system_ext/framework/oat/*/*.art; do
-    if [ -e "$F" ] || [ -L "$F" ]; then
-      whiteout_file "$F"
-      ODEX_CNT=$((ODEX_CNT + 1))
-    fi
-  done
-  if [ "$DEV_API" -ge 33 ]; then
-    for F in \\
-      /system/framework/boot-framework.vdex \\
-      /system/framework/arm64/boot-framework.vdex \\
-      /system/framework/arm/boot-framework.vdex \\
-      /system/framework/arm64/boot-*.art \\
-      /system/framework/arm64/boot-*.oat \\
-      /system/framework/arm/boot-*.art \\
-      /system/framework/arm/boot-*.oat; do
-      whiteout_file "$F"
-    done
-    for F in \\
-      /system/priv-app/*/oat/*/*.odex /system/priv-app/*/oat/*/*.art \\
-      /system/app/*/oat/*/*.odex /system/app/*/oat/*/*.art \\
-      /system_ext/priv-app/*/oat/*/*.odex /system_ext/priv-app/*/oat/*/*.art \\
-      /system_ext/app/*/oat/*/*.odex /system_ext/app/*/oat/*/*.art \\
-      /product/framework/oat/*/*.odex /product/framework/oat/*/*.art \\
-      /product/priv-app/*/oat/*/*.odex /product/priv-app/*/oat/*/*.art \\
-      /product/app/*/oat/*/*.odex /product/app/*/oat/*/*.art \\
-      /system/operator/libs/oat/*/*.odex /system/operator/libs/oat/*/*.art; do
-      if [ -e "$F" ] || [ -L "$F" ]; then
-        whiteout_file "$F"
-        ODEX_CNT=$((ODEX_CNT + 1))
-      fi
-    done
-  fi
-  touch "$MODPATH/.oat_masked_v2"
-  ui_print "Masked stale boot-*.art/.oat & $ODEX_CNT prebuilt .odex/.art files with 0-byte stubs (kept .vdex)."
-fi
-
-if [ -f "$MODPATH/system/framework/services.jar" ]; then
-  for F in /system/framework/oat/arm64/services.art /system/framework/oat/arm64/services.odex /system/framework/oat/arm64/services.vdex /system/framework/oat/arm/services.art /system/framework/oat/arm/services.odex /system/framework/oat/arm/services.vdex; do
-    whiteout_file "$F"
-  done
-  ui_print "Disabled stale services.odex / services.vdex files."
-fi
-
-for MIUI_BASE in /system/framework /system/system_ext/framework; do
-  if [ -f "$MODPATH$MIUI_BASE/miui-services.jar" ]; then
-    for F in "$MIUI_BASE/oat/arm64/miui-services.art" "$MIUI_BASE/oat/arm64/miui-services.odex" "$MIUI_BASE/oat/arm64/miui-services.vdex" "$MIUI_BASE/oat/arm/miui-services.art" "$MIUI_BASE/oat/arm/miui-services.odex" "$MIUI_BASE/oat/arm/miui-services.vdex"; do
-      whiteout_file "$F"
-    done
-  fi
-done
-if [ -f "$MODPATH/system/framework/framework.jar" ]; then
-  HM_CFG="/data/adb/hybrid-mount/config.toml"
-  if [ -f "$HM_CFG" ] && grep -qE '^[[:space:]]*disable_umount[[:space:]]*=[[:space:]]*false' "$HM_CFG" 2>/dev/null; then
-    sed -i 's/^[[:space:]]*disable_umount[[:space:]]*=[[:space:]]*false/disable_umount = true/' "$HM_CFG" 2>/dev/null
-    ui_print "HybridMount detected: set disable_umount = true (prevents A13 SystemUI/Settings SIGBUS)."
-  fi
-  for ZN_BIN in /data/adb/modules/zygisksu/bin/zygiskd /data/adb/modules/zygisksu/bin/zygiskd64 /data/adb/modules/zygisksu/bin/zygisk-ctl; do
-    if [ -x "$ZN_BIN" ]; then
-      "$ZN_BIN" enforce-denylist disabled >/dev/null 2>&1 || true
-      ui_print "Zygisk Next detected: disabled enforce-denylist (prevents zygote overlay unmount crash)."
-      break
-    fi
-  done
-  if [ -f /data/adb/zygisksu/denylist_enforce ]; then
-    printf '0' > /data/adb/zygisksu/denylist_enforce 2>/dev/null || true
-  fi
-fi
-
-set_perm $MODPATH/post-fs-data.sh 0 0 0755
-set_perm $MODPATH/service.sh 0 0 0755
-rm -f "$MODPATH/.boot_in_progress"
-if [ -f "$MODPATH/system/framework/framework.jar" ]; then
-  ui_print "Clearing stale ART/ODEX caches for new framework.jar..."
-  rm -rf /data/dalvik-cache/arm/* /data/dalvik-cache/arm64/* 2>/dev/null
-  rm -rf /data/app/*/*/oat /data/app/*/oat 2>/dev/null
-  rm -rf /data/user*/0/com.google.android.gms/app_chimera/m/*/oat /data/data/com.google.android.gms/app_chimera/m/*/oat 2>/dev/null
-  rm -f /data/system/package-watchdog.xml 2>/dev/null
-else
-  rm -rf /data/dalvik-cache/*/*framework*
-  rm -rf /data/dalvik-cache/*/*services*
-  rm -rf /data/dalvik-cache/*/*miui*
-  rm -rf /data/dalvik-cache/*/*Settings*
-fi
-rm -rf /data/misc/apexdata/com.android.art/dalvik-cache/*
-rm -rf /data/system/package_cache/*
-ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART/ODEX caches cleared."
-`);
-
-                reportLines.push(`----------------------------------------`, `Total Patched Targets: ${totalPatchedItems}`);
-                const reportText = reportLines.join('\n');
-                moduleZip.file('PATCH_REPORT.txt', reportText);
-                directDownloads.push({ name: 'PATCH_REPORT.txt', meta: 'Report', blob: new Blob([reportText], { type: 'text/plain' }) });
-
-                const romGuide = [
-                    `Framework-Patcher v1.0.1 — Direct ROM Placement Guide (Zero Module / Zero service.sh)`,
-                    `=====================================================================================`,
-                    `Target Android: Android ${selectedAndroidVer} (API ${selectedApi})`,
-                    ``,
-                    `1. PLACE FILES DIRECTLY IN YOUR ROM PARTITIONS:`,
-                    `   - system/framework/framework.jar                 -> chmod 0644 (u:object_r:system_file:s0)`,
-                    `   - system/framework/services.jar                  -> chmod 0644 (u:object_r:system_file:s0)`,
-                    `   - system/system_ext/framework/miui-services.jar  -> chmod 0644 (A13-A17; /system/framework/ on A12)`,
-                    `   - system/system_ext/priv-app/Settings/Settings.apk -> chmod 0644 (keep stock lib/ folder intact)`,
-                    extractedLib64 ? `   - system/lib64/libnativespoof.so                 -> chmod 0644 (u:object_r:system_lib_file:s0)` : `   - (No native lib needed for selected patches)`,
-                    ``,
-                    `2. IF BUILDING EXT4/EROFS ROM IMAGES (fs_config & file_contexts):`,
-                    `   Add to system_fs_config:`,
-                    `     system/system/lib64/libnativespoof.so 0 0 0644`,
-                    `   Add to system_file_contexts:`,
-                    `     /system/lib64/libnativespoof\\.so u:object_r:system_lib_file:s0`,
-                    `     /system/system/lib64/libnativespoof\\.so u:object_r:system_lib_file:s0`,
-                    ``,
-                    `3. REMOVE STALE PREBUILT OAT/ART FILES IN YOUR ROM KITCHEN (PREVENTS BOOTLOOP):`,
-                    `   - system/framework/boot-framework.vdex & system/framework/arm64/boot-*`,
-                    `   - system/framework/oat/arm64/services.*`,
-                    `   - system_ext/framework/oat/arm64/miui-services.*`,
-                    `   - system_ext/priv-app/Settings/oat/`,
-                    ``,
-                    `4. STRONG INTEGRITY WITHOUT ANY ROOT MODULE OR SERVICE:`,
-                    `   - Open Settings -> Sus Labs -> Integrity -> Attestation keybox and import your keybox.xml`,
-                    `     (saved natively in Settings.Global — zero SELinux denials, zero service.sh required).`,
-                    `   - Or pre-bake defaults directly into your ROM at:`,
-                    `       /system/etc/suslabs/keybox.xml  (chmod 0644)`,
-                    `       /system/etc/suslabs/pif.prop    (chmod 0644)`,
-                ].join('\n');
-
-                const magiskUpdateBinary = "#!/sbin/sh\numask 022\nui_print() { echo \"$1\"; }\nrequire_new_magisk() {\n  ui_print \"*******************************\"\n  ui_print \" Please install Magisk v20.4+! \"\n  ui_print \"*******************************\"\n  exit 1\n}\nOUTFD=$2\nZIPFILE=$3\nmount /data 2>/dev/null\n[ -f /data/adb/magisk/util_functions.sh ] || require_new_magisk\n. /data/adb/magisk/util_functions.sh\n[ $MAGISK_VER_CODE -lt 20400 ] && require_new_magisk\ninstall_module\nexit 0\n";
-                const directRomUpdateBinary = "#!/sbin/sh\n# Framework-Patcher v1.0.1 \u2014 TWRP / OrangeFox Recovery-Flashable Direct ROM Installer\nOUTFD=\"$2\"\nZIPFILE=\"$3\"\nTMPDIR=\"/dev/tmp/fp_directrom\"\n\nui_print() {\n  if [ -n \"$OUTFD\" ] && [ -e \"/proc/self/fd/$OUTFD\" ]; then\n    echo \"ui_print $1\" > \"/proc/self/fd/$OUTFD\"\n    echo \"ui_print\" > \"/proc/self/fd/$OUTFD\"\n  else\n    echo \"$1\"\n  fi\n}\n\nabort_flash() {\n  ui_print \"! ERROR: $1\"\n  rm -rf \"$TMPDIR\" 2>/dev/null\n  exit 1\n}\n\nui_print \"*************************************************\"\nui_print \"  Framework-Patcher Direct ROM Flasher (v1.0.1)\"\nui_print \"  TWRP / OrangeFox \u2014 Zero Module / Zero Service\"\nui_print \"*************************************************\"\n\nrm -rf \"$TMPDIR\"\nmkdir -p \"$TMPDIR\" || abort_flash \"Cannot create temp dir $TMPDIR\"\nunzip -oq \"$ZIPFILE\" \"system/*\" -d \"$TMPDIR\" || abort_flash \"Failed extracting system/ files\"\n\ntry_mount_rw() {\n  MP=\"$1\"\n  [ -d \"$MP\" ] || return 1\n  mount \"$MP\" >/dev/null 2>&1 || true\n  mount -o rw,remount \"$MP\" >/dev/null 2>&1 || true\n  DEV=$(awk -v m=\"$MP\" '$2==m {print $1; exit}' /proc/mounts 2>/dev/null)\n  if [ -n \"$DEV\" ] && [ -b \"$DEV\" ]; then\n    blockdev --setrw \"$DEV\" >/dev/null 2>&1 || true\n    mount -o rw,remount \"$MP\" >/dev/null 2>&1 || true\n  fi\n}\n\nfor MP in /system_root /system /system_ext /data; do\n  try_mount_rw \"$MP\"\ndone\n\nSYS_ROOT=\"\"\nfor CAND in /system_root/system /system/system /system; do\n  if [ -f \"$CAND/build.prop\" ] || [ -d \"$CAND/framework\" ]; then\n    SYS_ROOT=\"$CAND\"\n    break\n  fi\ndone\n[ -n \"$SYS_ROOT\" ] || abort_flash \"Could not locate mounted /system partition.\"\n\nSYSEXT_ROOT=\"\"\nif [ -d \"/system_ext/framework\" ] || [ -d \"/system_ext/priv-app\" ]; then\n  SYSEXT_ROOT=\"/system_ext\"\nelif [ -d \"$SYS_ROOT/system_ext/framework\" ] || [ -d \"$SYS_ROOT/system_ext/priv-app\" ]; then\n  SYSEXT_ROOT=\"$SYS_ROOT/system_ext\"\nfi\n\nui_print \"- System partition : $SYS_ROOT\"\n[ -n \"$SYSEXT_ROOT\" ] && ui_print \"- System_ext path  : $SYSEXT_ROOT\"\n\nif ! (touch \"$SYS_ROOT/.fp_rw_check\" 2>/dev/null && rm -f \"$SYS_ROOT/.fp_rw_check\" 2>/dev/null); then\n  ui_print \"! $SYS_ROOT is READ-ONLY (EROFS or ext4 shared_blocks).\"\n  ui_print \"! Flash Framework-Patcher_Module_*.zip in KernelSU/Magisk, OR\"\n  ui_print \"! extract system/* from this ZIP into your ROM kitchen on PC.\"\n  abort_flash \"$SYS_ROOT is not writable in recovery.\"\nfi\n\ninstall_file() {\n  SRC=\"$1\"\n  DST=\"$2\"\n  CTX=\"$3\"\n  mkdir -p \"$(dirname \"$DST\")\" || abort_flash \"Cannot create $(dirname \"$DST\")\"\n  cp -f \"$SRC\" \"$DST\" || abort_flash \"Failed copying to $DST\"\n  chown 0:0 \"$DST\" 2>/dev/null || true\n  chmod 0644 \"$DST\" 2>/dev/null || true\n  chcon \"$CTX\" \"$DST\" 2>/dev/null || true\n  ui_print \"+ Installed: $DST\"\n}\n\nif [ -f \"$TMPDIR/system/framework/framework.jar\" ]; then\n  install_file \"$TMPDIR/system/framework/framework.jar\" \"$SYS_ROOT/framework/framework.jar\" \"u:object_r:system_file:s0\"\n  rm -f \"$SYS_ROOT/framework/boot-framework.vdex\"         \"$SYS_ROOT/framework/arm64/boot-framework.vdex\"         \"$SYS_ROOT/framework/arm/boot-framework.vdex\"         \"$SYS_ROOT/framework/arm64/boot-\"*.art         \"$SYS_ROOT/framework/arm64/boot-\"*.oat         \"$SYS_ROOT/framework/arm/boot-\"*.art         \"$SYS_ROOT/framework/arm/boot-\"*.oat         \"$SYS_ROOT/framework/oat/\"*/*.odex         \"$SYS_ROOT/framework/oat/\"*/*.art 2>/dev/null || true\n  ui_print \"- Cleaned stale boot-framework & framework oat/art files\"\nfi\n\nif [ -f \"$TMPDIR/system/framework/services.jar\" ]; then\n  install_file \"$TMPDIR/system/framework/services.jar\" \"$SYS_ROOT/framework/services.jar\" \"u:object_r:system_file:s0\"\n  rm -f \"$SYS_ROOT/framework/oat/\"*/services.* 2>/dev/null || true\nfi\n\nif [ -f \"$TMPDIR/system/lib64/libnativespoof.so\" ]; then\n  install_file \"$TMPDIR/system/lib64/libnativespoof.so\" \"$SYS_ROOT/lib64/libnativespoof.so\" \"u:object_r:system_lib_file:s0\"\nfi\nif [ -f \"$TMPDIR/system/lib/libnativespoof.so\" ]; then\n  install_file \"$TMPDIR/system/lib/libnativespoof.so\" \"$SYS_ROOT/lib/libnativespoof.so\" \"u:object_r:system_lib_file:s0\"\nfi\n\nMIUI_SRC=\"\"\n[ -f \"$TMPDIR/system/system_ext/framework/miui-services.jar\" ] && MIUI_SRC=\"$TMPDIR/system/system_ext/framework/miui-services.jar\"\n[ -z \"$MIUI_SRC\" ] && [ -f \"$TMPDIR/system/framework/miui-services.jar\" ] && MIUI_SRC=\"$TMPDIR/system/framework/miui-services.jar\"\nif [ -n \"$MIUI_SRC\" ]; then\n  if [ -n \"$SYSEXT_ROOT\" ] && [ -f \"$SYSEXT_ROOT/framework/miui-services.jar\" ]; then\n    install_file \"$MIUI_SRC\" \"$SYSEXT_ROOT/framework/miui-services.jar\" \"u:object_r:system_file:s0\"\n    rm -f \"$SYSEXT_ROOT/framework/oat/\"*/miui-services.* 2>/dev/null || true\n  else\n    install_file \"$MIUI_SRC\" \"$SYS_ROOT/framework/miui-services.jar\" \"u:object_r:system_file:s0\"\n    rm -f \"$SYS_ROOT/framework/oat/\"*/miui-services.* 2>/dev/null || true\n  fi\nfi\n\nSET_SRC=\"\"\n[ -f \"$TMPDIR/system/system_ext/priv-app/Settings/Settings.apk\" ] && SET_SRC=\"$TMPDIR/system/system_ext/priv-app/Settings/Settings.apk\"\n[ -z \"$SET_SRC\" ] && [ -f \"$TMPDIR/system/priv-app/Settings/Settings.apk\" ] && SET_SRC=\"$TMPDIR/system/priv-app/Settings/Settings.apk\"\nif [ -n \"$SET_SRC\" ]; then\n  if [ -n \"$SYSEXT_ROOT\" ] && [ -d \"$SYSEXT_ROOT/priv-app/Settings\" ]; then\n    install_file \"$SET_SRC\" \"$SYSEXT_ROOT/priv-app/Settings/Settings.apk\" \"u:object_r:system_file:s0\"\n    rm -rf \"$SYSEXT_ROOT/priv-app/Settings/oat\" 2>/dev/null || true\n  else\n    install_file \"$SET_SRC\" \"$SYS_ROOT/priv-app/Settings/Settings.apk\" \"u:object_r:system_file:s0\"\n    rm -rf \"$SYS_ROOT/priv-app/Settings/oat\" 2>/dev/null || true\n  fi\nfi\n\nui_print \"- Clearing Dalvik / ART & package caches...\"\nrm -rf /data/dalvik-cache/arm/* /data/dalvik-cache/arm64/*        /data/misc/apexdata/com.android.art/dalvik-cache/*        /data/system/package_cache/* 2>/dev/null || true\nrm -f /data/system/package-watchdog.xml 2>/dev/null || true\n\nrm -rf \"$TMPDIR\" 2>/dev/null\nsync\nui_print \"*************************************************\"\nui_print \"  Done! Reboot to apply patched ROM files.\"\nui_print \"*************************************************\"\nexit 0\n";
-                moduleZip.file('META-INF/com/google/android/update-binary', magiskUpdateBinary, { unixPermissions: '755' });
-                moduleZip.file('META-INF/com/google/android/updater-script', '#MAGISK\n', { unixPermissions: '644' });
-                directRomZip.file('META-INF/com/google/android/update-binary', directRomUpdateBinary, { unixPermissions: '755' });
-                directRomZip.file('META-INF/com/google/android/updater-script', '#DirectROM\n', { unixPermissions: '644' });
-
-                directRomZip.file('ROM_PLACEMENT_GUIDE.txt', romGuide);
-                directRomZip.file('PATCH_REPORT.txt', reportText);
-
-                setProgress(92, 'Packaging Flashable Module + Direct ROM Pack...');
-                const [moduleBlob, directRomBlob] = await Promise.all([
-                    moduleZip.generateAsync({ type: 'blob', compression: 'STORE' }),
-                    directRomZip.generateAsync({ type: 'blob', compression: 'STORE' })
-                ]);
-
-                const moduleUrl = URL.createObjectURL(moduleBlob);
-                const romUrl = URL.createObjectURL(directRomBlob);
-                activeObjectUrls.push(moduleUrl, romUrl);
-
-                const modFilename = `Framework-Patcher_Module_Android${selectedAndroidVer}_${safeAuthorSlug}.zip`;
-                const romFilename = `Framework-Patcher_DirectROM_Android${selectedAndroidVer}_${safeAuthorSlug}.zip`;
-
-                const dlLink = document.getElementById('download-link');
-                if (dlLink) {
-                    dlLink.href = moduleUrl;
-                    dlLink.download = modFilename;
-                    dlLink.innerHTML = `${ICONS.download} Flashable Module (KSU/Magisk)`;
-                }
-
-                const romLink = document.getElementById('download-rom-link');
-                if (romLink) {
-                    romLink.href = romUrl;
-                    romLink.download = romFilename;
-                    romLink.innerHTML = `${ICONS.download} Flashable Direct ROM (TWRP/OFOX)`;
-                }
-
-                const szBadge = document.getElementById('success-size-badge');
-                if (szBadge) szBadge.textContent = `${formatBytes(moduleBlob.size)} / ${formatBytes(directRomBlob.size)}`;
-
-                const directWrap = document.getElementById('direct-downloads');
-                const directGrid = document.getElementById('direct-jar-grid');
-                if (directWrap && directGrid) {
-                    directGrid.innerHTML = '';
-                    for (const item of directDownloads) {
-                        const itemUrl = URL.createObjectURL(item.blob);
-                        activeObjectUrls.push(itemUrl);
-                        const a = document.createElement('a');
-                        a.className = 'direct-jar-chip';
-                        a.href = itemUrl;
-                        a.download = item.name;
-                        const chipIcon = (item.name.endsWith('.txt') || item.name.endsWith('.xml')) ? ICONS.fileText : ICONS.download;
-                        const metaHtml = item.meta ? `<span class="chip-meta">&bull; ${escapeHtml(item.meta)}</span>` : '';
-                        a.innerHTML = `${chipIcon}<span>${escapeHtml(item.name)}</span>${metaHtml}`;
-                        directGrid.appendChild(a);
-                    }
-                    directWrap.style.display = 'flex';
-                }
-
-                const spoofBanner = document.getElementById('spoof-status-banner');
-                if (spoofBanner) {
-                    spoofBanner.className = 'spoof-status-banner';
-                    const ppuOk = fwSpoofAudit.hasClass && fwSpoofAudit.hasInstHook && fwSpoofAudit.hasFeatHook;
-                    const rhOk  = fwSpoofAudit.hasRootHideClass && fwSpoofAudit.rhPropHooks > 0 && fwSpoofAudit.rhPkgHooks > 0;
-                    const ffpOk = fwSpoofAudit.hasFfpHook || fwSpoofAudit.hasFfpNative;
-                    const verifiedParts = [];
-                    if (ffpOk) {
-                        const natTag = fwSpoofAudit.hasFfpNative ? ' + libnativespoof.so' : '';
-                        verifiedParts.push(`FrameworkForgePatcher PIF${natTag}`);
-                    }
-                    if (ppuOk) {
-                        const dexTag = fwSpoofAudit.ppuDex ? ` (${fwSpoofAudit.ppuDex})` : '';
-                        verifiedParts.push(`${fwSpoofAudit.className}${dexTag} + Instrumentation (${fwSpoofAudit.instHookCount}/2) + hasSystemFeature`);
-                    }
-                    if (rhOk) {
-                        const rDex = fwSpoofAudit.rhuDex ? ` (${fwSpoofAudit.rhuDex})` : '';
-                        verifiedParts.push(`${fwSpoofAudit.rhuClassName}${rDex} [Props:${fwSpoofAudit.rhPropHooks}, Settings:${fwSpoofAudit.rhSettingsHooks}, Pkgs:${fwSpoofAudit.rhPkgHooks}, Build:${fwSpoofAudit.rhInstHooks}]`);
-                    }
-                    if (settingsApkPatched) {
-                        verifiedParts.push('Sus Labs integrated natively inside Settings.apk');
-                    }
-                    if (susLabsServerHooks > 0) {
-                        verifiedParts.push(`Sus Labs live server hooks (${susLabsServerHooks})`);
-                    }
-                    if (verifiedParts.length > 0 && (!wantFfpIntegrity || ffpOk) && (!wantPpuKit || ppuOk) && (!wantRootHiding || rhOk)) {
-                        spoofBanner.classList.add('verified');
-                        spoofBanner.textContent = `Verified (Direct ROM Ready): ${verifiedParts.join(' | ')}.`;
-                        spoofBanner.style.display = 'block';
-                    } else if (fwSpoofAudit.checked && (fwSpoofAudit.hasFfpHook || fwSpoofAudit.hasClass || fwSpoofAudit.hasRootHideClass || wantAnySmaliKit)) {
-                        spoofBanner.classList.add('pending');
-                        spoofBanner.textContent = `Partial framework.jar injection — FFP:${ffpOk ? 'OK' : (wantFfpIntegrity ? 'MISSING' : 'OFF')}, PPU:${ppuOk ? 'OK' : (wantPpuKit ? 'MISSING' : 'OFF')}, RootHide:${rhOk ? 'OK' : (wantRootHiding ? 'MISSING' : 'OFF')}.`;
-                        spoofBanner.style.display = 'block';
-                    } else if (wantAnySmaliKit && !frameworkJarProcessed) {
-                        spoofBanner.classList.add('pending');
-                        spoofBanner.textContent = 'Add framework.jar in Step 01 to inject Extras Smali directly.';
-                        spoofBanner.style.display = 'block';
-                    } else {
-                        spoofBanner.style.display = 'none';
-                    }
-                }
-
-                const headline = document.getElementById('success-headline');
-                if (headline) headline.textContent = `Build Ready — ${totalPatchedItems} patched`;
-                if (dlContainer) dlContainer.style.display = 'block';
-                if (step03) step03.classList.add('step-done');
-                setProgress(100, 'Complete');
-                log(`[DONE] ${totalPatchedItems} patch(es) applied across ${totalFiles} file(s).`);
-                showToast(`Build ready (${totalPatchedItems} patched)`, 'ok');
+                setProgress(95, 'Workflow running — publishing to Releases...');
+                log(`[ACTION] Workflow dispatched (${totalPatchedItems} local DEX patch(es), kit=${smaliKitId}). Tracking run...`);
+                showToast('Workflow started — will publish to Releases', 'ok');
+                startReleasePolling(prevRunId, triggeredAt, actionsUrl, releasesUrl, devInfo, `${devInfo.device_name} (${devInfo.device_codename})`);
             } catch (err) {
                 hideProgress();
                 log(`ERROR: ${err.message}`);
@@ -8783,7 +8015,7 @@ ui_print "4-byte aligned JARs staged, Bootloop Guard armed & ART/ODEX caches cle
                 if (dot) dot.classList.remove('busy');
                 if (demoBtn) demoBtn.disabled = false;
                 if (buildBtn) {
-                    buildBtn.innerHTML = `${ICONS.play} Build Module`;
+                    buildBtn.innerHTML = `${ICONS.play} Build &amp; Publish Release`;
                     buildBtn.disabled = (loadedFiles.length === 0);
                 }
             }

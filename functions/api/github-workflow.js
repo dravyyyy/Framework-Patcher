@@ -331,46 +331,28 @@ export async function onRequest(context) {
           });
         }
 
-        let artifact = null;
-        if (!isStagedRun && run.status === 'completed' && run.conclusion === 'success') {
+        const releasesUrl = `https://github.com/${cfg.owner}/${cfg.repo}/releases`;
+        let releaseUrl = '';
+        let releaseTag = '';
+        let releaseTitle = '';
+        if (run.status === 'completed' && run.conclusion === 'success') {
           try {
-            const relRes = await fetchWithTimeout(
-              `${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases/tags/run-${run.id}`,
+            const relsRes = await fetchWithTimeout(
+              `${GH_API}/repos/${cfg.owner}/${cfg.repo}/releases?per_page=15`,
               { headers: ghHeaders(cfg.token) }
             );
-            if (relRes.ok) {
-              const relData = await relRes.json();
-              const relAsset = (relData.assets || []).find(a => a && a.browser_download_url);
-              if (relAsset) {
-                artifact = {
-                  id: relAsset.id,
-                  name: relAsset.name,
-                  size_in_bytes: relAsset.size,
-                  download_url: relAsset.browser_download_url,
-                  release_url: relData.html_url || ''
-                };
+            if (relsRes.ok) {
+              const rels = await relsRes.json();
+              const match = (Array.isArray(rels) ? rels : []).find(
+                r => r && typeof r.tag_name === 'string' && (r.tag_name.endsWith(`-${run.id}`) || r.tag_name === `run-${run.id}`)
+              );
+              if (match) {
+                releaseUrl = match.html_url || '';
+                releaseTag = match.tag_name || '';
+                releaseTitle = match.name || '';
               }
             }
           } catch (_) {}
-
-          if (!artifact) {
-            const ar = await fetchWithTimeout(
-              `${GH_API}/repos/${cfg.owner}/${cfg.repo}/actions/runs/${run.id}/artifacts`,
-              { headers: ghHeaders(cfg.token) }
-            );
-            if (ar.ok) {
-              const ad = await ar.json();
-              const valid = (ad.artifacts || []).find(a => !a.expired);
-              if (valid) {
-                artifact = {
-                  id: valid.id,
-                  name: valid.name,
-                  size_in_bytes: valid.size_in_bytes,
-                  download_url: `/api/github-workflow?action=download&artifact_id=${valid.id}`
-                };
-              }
-            }
-          }
         }
 
         return jsonResponse(200, {
@@ -380,8 +362,11 @@ export async function onRequest(context) {
           status: run.status,
           conclusion: run.conclusion,
           html_url: run.html_url,
-          created_at: run.created_at,
-          artifact
+          releases_url: releasesUrl,
+          release_url: releaseUrl || releasesUrl,
+          release_tag: releaseTag,
+          release_title: releaseTitle,
+          created_at: run.created_at
         });
       }
 
@@ -563,23 +548,64 @@ export async function onRequest(context) {
 
       // C. Dispatch workflow_dispatch (recording prev_run_id first to eliminate race conditions)
       const body = await parseJsonBody(request);
-      const useStaged = !!body.staged;
-      const stagedChunked = !!body.chunked;
-      const stagedAsset = String(body.staged_asset || 'in_framework.jar').replace(/[^a-zA-Z0-9._-]/g, '') || 'in_framework.jar';
-      const frameworkUrl = useStaged
-        ? (stagedChunked ? `gh-release-parts://${stagedAsset}` : `gh-release://${stagedAsset}`)
-        : normalizeUrl(body.framework_url);
+      const cleanAsset = (s) => String(s || '').replace(/[^a-zA-Z0-9._-]/g, '');
+      const cleanMeta = (s, maxLen) => String(s || '').replace(/[\r\n]+/g, ' ').trim().slice(0, maxLen);
+
+      const stagedFiles = (body.staged_files && typeof body.staged_files === 'object') ? body.staged_files : null;
+      const useStaged = !!body.staged || !!stagedFiles;
+      const stagedChunked = body.chunked !== false;
+      const toStagedUri = (asset) => {
+        const c = cleanAsset(asset);
+        return c ? (stagedChunked ? `gh-release-parts://${c}` : `gh-release://${c}`) : '';
+      };
+
+      let frameworkUrl = '';
+      let servicesUrl = '';
+      let miuiServicesUrl = '';
+      let settingsApkUrl = '';
+
+      if (stagedFiles) {
+        frameworkUrl = toStagedUri(stagedFiles.framework);
+        servicesUrl = toStagedUri(stagedFiles.services);
+        miuiServicesUrl = toStagedUri(stagedFiles.miui_services);
+        settingsApkUrl = toStagedUri(stagedFiles.settings);
+      } else if (body.staged) {
+        frameworkUrl = toStagedUri(body.staged_asset || 'in_framework.jar');
+      } else {
+        frameworkUrl = normalizeUrl(body.framework_url);
+        servicesUrl = normalizeUrl(body.services_url);
+        miuiServicesUrl = normalizeUrl(body.miui_services_url);
+        settingsApkUrl = normalizeUrl(body.settings_apk_url);
+      }
+
+      const providedUrls = [frameworkUrl, servicesUrl, miuiServicesUrl, settingsApkUrl].filter(Boolean);
+      if (providedUrls.length === 0) {
+        return jsonResponse(400, { ok: false, error: 'At least one ROM file (staged or https:// URL) is required.' });
+      }
+      if (!useStaged && providedUrls.some(u => !/^https:\/\//i.test(u))) {
+        return jsonResponse(400, { ok: false, error: 'All direct download URLs must start with https://.' });
+      }
+
       const validKits = new Set([
-        'gphotos', 'gphotos_120fps', 'root_hide', 'gphotos+root_hide', 'gphotos_120fps+root_hide',
+        'none', 'gphotos', 'gphotos_120fps', 'root_hide', 'gphotos+root_hide', 'gphotos_120fps+root_hide',
         'suslabs_framework', 'ffp_pif', 'ffp_pif+root_hide', 'ffp_pif+gphotos_120fps',
         'ffp_pif+gphotos_120fps+root_hide', 'ffp_settings', 'suslabs_settings+ffp',
         'suslabs_settings', 'suslabs_services', 'suslabs_miui_services'
       ]);
       const kit = validKits.has(String(body.kit || '').trim()) ? String(body.kit).trim() : 'gphotos_120fps';
       const apiLevel = String(body.api_level || '37').replace(/[^0-9]/g, '') || '37';
+      const deviceName = cleanMeta(body.device_name, 80);
+      const deviceCodename = cleanMeta(body.device_codename, 40);
+      const romVersion = cleanMeta(body.rom_version, 80);
+      const releaseNotes = cleanMeta(body.release_notes, 240);
+      const patchSuslabsServers = body.patch_suslabs_servers ? 'true' : 'false';
+      const validSettingsModes = new Set(['auto', 'none', 'suslabs', 'ffp', 'both']);
+      const patchSettingsMode = validSettingsModes.has(String(body.patch_settings_mode || 'auto').trim())
+        ? String(body.patch_settings_mode || 'auto').trim()
+        : 'auto';
 
-      if (!frameworkUrl || (!useStaged && !/^https:\/\//i.test(frameworkUrl))) {
-        return jsonResponse(400, { ok: false, error: 'A valid https:// direct download URL or staged asset is required.' });
+      if (!deviceName || !deviceCodename || !romVersion) {
+        return jsonResponse(400, { ok: false, error: 'Device Name, Codename, and ROM Version are required.' });
       }
 
       let prevRunId = 0;
@@ -605,8 +631,17 @@ export async function onRequest(context) {
             ref: cfg.ref,
             inputs: {
               framework_url: frameworkUrl,
+              services_url: servicesUrl,
+              miui_services_url: miuiServicesUrl,
+              settings_apk_url: settingsApkUrl,
               kit,
-              api_level: apiLevel
+              api_level: apiLevel,
+              patch_suslabs_servers: patchSuslabsServers,
+              patch_settings_mode: patchSettingsMode,
+              device_name: deviceName,
+              device_codename: deviceCodename,
+              rom_version: romVersion,
+              release_notes: releaseNotes
             }
           })
         }
@@ -618,11 +653,10 @@ export async function onRequest(context) {
           triggered_at: Date.now(),
           prev_run_id: prevRunId,
           staged: useStaged,
-          chunked: stagedChunked,
-          staged_asset: stagedAsset,
           kit,
           api_level: apiLevel,
-          actions_url: `https://github.com/${cfg.owner}/${cfg.repo}/actions`
+          actions_url: `https://github.com/${cfg.owner}/${cfg.repo}/actions`,
+          releases_url: `https://github.com/${cfg.owner}/${cfg.repo}/releases`
         });
       }
 

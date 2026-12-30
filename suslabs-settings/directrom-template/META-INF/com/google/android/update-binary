@@ -1,5 +1,5 @@
 #!/sbin/sh
-# Framework-Patcher v2.1.0 — TWRP / OrangeFox Recovery-Flashable Direct ROM Installer
+# Framework-Patcher v1.0.1 — TWRP / OrangeFox Recovery-Flashable Direct ROM Installer
 OUTFD="$2"
 ZIPFILE="$3"
 TMPDIR="/dev/tmp/fp_directrom"
@@ -20,7 +20,7 @@ abort_flash() {
 }
 
 ui_print "*************************************************"
-ui_print "  Framework-Patcher Direct ROM Flasher (v2.1.0)"
+ui_print "  Framework-Patcher Direct ROM Flasher (v1.0.1)"
 ui_print "  TWRP / OrangeFox — Zero Module / Zero Service"
 ui_print "*************************************************"
 

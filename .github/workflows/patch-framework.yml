@@ -1,19 +1,35 @@
-name: CorePatch Studio — Unified Patcher & Sus Labs Builder
+name: CorePatch Studio — Unified Patcher & Release Publisher
 
 on:
   workflow_dispatch:
     inputs:
       framework_url:
-        description: 'framework.jar URL (or Studio gh-release*:// staged asset; optional in multi-file mode)'
+        description: 'framework.jar URL (or gh-release-parts:// staged asset)'
+        required: false
+        default: ''
+        type: string
+      services_url:
+        description: 'services.jar URL (or gh-release-parts:// staged asset)'
+        required: false
+        default: ''
+        type: string
+      miui_services_url:
+        description: 'miui-services.jar URL (or gh-release-parts:// staged asset)'
+        required: false
+        default: ''
+        type: string
+      settings_apk_url:
+        description: 'Settings.apk URL (or gh-release-parts:// staged asset)'
         required: false
         default: ''
         type: string
       kit:
-        description: 'Smali / Sus Labs Kit'
+        description: 'Smali / Extras Kit'
         required: false
-        default: 'gphotos_120fps+root_hide'
+        default: 'gphotos_120fps'
         type: choice
         options:
+          - none
           - gphotos
           - gphotos_120fps
           - root_hide
@@ -34,18 +50,33 @@ on:
         required: false
         default: '37'
         type: string
-      settings_apk_url:
-        description: '[Batch ROM Mode] Direct HTTPS URL to Settings.apk (optional)'
+      patch_suslabs_servers:
+        description: 'Inject Sus Labs live toggles into services.jar / miui-services.jar (Android 13+ only)'
+        required: false
+        default: 'false'
+        type: string
+      patch_settings_mode:
+        description: 'Settings.apk mode: auto, none, suslabs, ffp, both (Android 13+ only)'
+        required: false
+        default: 'auto'
+        type: string
+      device_name:
+        description: 'Device Name (e.g. Redmi K50i, Xiaomi 14)'
         required: false
         default: ''
         type: string
-      services_url:
-        description: '[Batch ROM Mode] Direct HTTPS URL to services.jar (optional)'
+      device_codename:
+        description: 'Device Codename (e.g. xaga, houji)'
         required: false
         default: ''
         type: string
-      miui_services_url:
-        description: '[Batch ROM Mode] Direct HTTPS URL to miui-services.jar (optional)'
+      rom_version:
+        description: 'ROM / OS Version (e.g. MIUI 13.0.14 CN, HyperOS 2.0.5)'
+        required: false
+        default: ''
+        type: string
+      release_notes:
+        description: 'Optional Region / Build Notes'
         required: false
         default: ''
         type: string
@@ -109,14 +140,12 @@ jobs:
             find vendor/FrameworkForgePatcher/spoof/stubs -name "*.java" > work/ffp_stubs.list
             javac --release 11 -cp "$ANDROID_JAR" -d work/ffp_stubs @work/ffp_stubs.list
 
-            # 1. Compile NativeSpoofHook + KeyboxAttestationForger -> classes.dex
             find vendor/FrameworkForgePatcher/spoof/src/android/security/spoof -name "*.java" > work/ffp_fw.list
             javac --release 11 -cp "$ANDROID_JAR:work/ffp_stubs" -d work/ffp_fw_cls @work/ffp_fw.list
             "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --lib work/ffp_stubs --output work/ffp_fw_dex \
               $(find work/ffp_fw_cls -name "*.class")
             cp work/ffp_fw_dex/classes.dex .ffp-dex-cache/classes.dex
 
-            # 2. Compile SpoofSettingsFragment -> spoof_ui.dex
             find vendor/FrameworkForgePatcher/spoof/src/com/android/settings/spoof -name "*.java" > work/ffp_ui.list
             javac --release 11 -cp "$ANDROID_JAR:work/ffp_stubs:work/ffp_fw_cls" -d work/ffp_ui_cls @work/ffp_ui.list
             "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --lib work/ffp_stubs --lib work/ffp_fw_cls --output work/ffp_ui_dex \
@@ -128,46 +157,68 @@ jobs:
           mkdir -p vendor/FrameworkForgePatcher/spoof/bin
           cp .ffp-dex-cache/classes.dex vendor/FrameworkForgePatcher/spoof/bin/classes.dex
           cp .ffp-dex-cache/spoof_ui.dex vendor/FrameworkForgePatcher/spoof/bin/spoof_ui.dex
-          ls -lh vendor/FrameworkForgePatcher/spoof/bin/
 
-      - name: Resolve execution mode & Android version label
+      - name: Expose preinstalled Android SDK zipalign on PATH
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BUILD_TOOLS=$(ls -dv "$SDK_ROOT"/build-tools/* | tail -n 1)
+          echo "$BUILD_TOOLS" >> "$GITHUB_PATH"
+
+      - name: Resolve build metadata & release identity
         id: ctx
         env:
-          FW_URL: ${{ inputs.framework_url }}
-          SETTINGS_URL: ${{ inputs.settings_apk_url }}
-          SVC_URL: ${{ inputs.services_url }}
-          MIUI_URL: ${{ inputs.miui_services_url }}
           KIT: ${{ inputs.kit }}
           API_LEVEL: ${{ inputs.api_level }}
+          DEVICE_NAME: ${{ inputs.device_name }}
+          DEVICE_CODENAME: ${{ inputs.device_codename }}
+          ROM_VERSION: ${{ inputs.rom_version }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           python3 - << 'PYEOF'
           import os, re
-          fw = (os.environ.get("FW_URL") or "").strip()
-          st = (os.environ.get("SETTINGS_URL") or "").strip()
-          sv = (os.environ.get("SVC_URL") or "").strip()
-          mi = (os.environ.get("MIUI_URL") or "").strip()
-          kit = (os.environ.get("KIT") or "gphotos_120fps+root_hide").strip()
-          api = (os.environ.get("API_LEVEL") or "37").strip()
 
-          run_mode = "studio" if (fw and not st and not sv and not mi) else "batch"
+          api = (os.environ.get("API_LEVEL") or "37").strip()
           ver_map = {"37": "17", "36": "16", "35": "15", "34": "14", "33": "13", "32": "12L", "31": "12"}
           android_ver = ver_map.get(api, api)
-          kit_slug = re.sub(r"[^a-zA-Z0-9._-]", "_", kit)
+
+          dev_name = re.sub(r"[\r\n]+", " ", (os.environ.get("DEVICE_NAME") or "").strip())[:80]
+          codename = re.sub(r"[\r\n]+", " ", (os.environ.get("DEVICE_CODENAME") or "").strip())[:40]
+          rom_ver = re.sub(r"[\r\n]+", " ", (os.environ.get("ROM_VERSION") or "").strip())[:80]
+          notes = re.sub(r"[\r\n]+", " ", (os.environ.get("RELEASE_NOTES") or "").strip())[:240]
+
+          slug_src = codename or dev_name or "device"
+          dev_slug = re.sub(r"[^a-zA-Z0-9._-]+", "-", slug_src.lower()).strip("-._") or "device"
+
+          label_parts = []
+          if dev_name and codename:
+              label_parts.append(f"{dev_name} ({codename})")
+          elif dev_name:
+              label_parts.append(dev_name)
+          elif codename:
+              label_parts.append(codename)
+          else:
+              label_parts.append("Custom Device")
+          if rom_ver:
+              label_parts.append(rom_ver)
+          release_title = " — ".join(label_parts) + f" | Android {android_ver}"
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fout:
-              fout.write(f"run_mode={run_mode}\n")
               fout.write(f"android_ver={android_ver}\n")
-              fout.write(f"kit_slug={kit_slug}\n")
-          print(f"Resolved mode={run_mode}, kit={kit}, api={api} (Android {android_ver})")
+              fout.write(f"dev_slug={dev_slug}\n")
+              fout.write(f"dev_name={dev_name or 'Unknown Device'}\n")
+              fout.write(f"dev_codename={codename or dev_slug}\n")
+              fout.write(f"rom_version={rom_ver or 'Stock ROM'}\n")
+              fout.write(f"release_notes={notes}\n")
+              fout.write(f"release_title={release_title}\n")
+          print(f"Release title: {release_title} (slug={dev_slug}, api={api})")
           PYEOF
 
-      # =====================================================================
-      # MODE A: CorePatch Studio Single-Target Engine (Parallel Chunk I/O)
-      # =====================================================================
-      - name: "[Studio] Download & verify input archive (8x parallel chunks)"
-        if: steps.ctx.outputs.run_mode == 'studio'
+      - name: Download & verify all provided ROM files (staged chunks or HTTPS)
         env:
           FW_URL: ${{ inputs.framework_url }}
+          SVC_URL: ${{ inputs.services_url }}
+          MIUI_URL: ${{ inputs.miui_services_url }}
+          SETTINGS_URL: ${{ inputs.settings_apk_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
         run: |
@@ -177,8 +228,6 @@ jobs:
           from concurrent.futures import ThreadPoolExecutor
           from pathlib import Path
 
-          raw = os.environ["FW_URL"].strip()
-          out_path = Path("work/input_archive.bin")
           repo = os.environ["REPO"]
           token = os.environ["GH_TOKEN"]
           api_hdr = {
@@ -198,18 +247,29 @@ jobs:
               def redirect_request(self, req, fp, code, msg, headers, newurl):
                   return None
 
-          def list_all_assets(rel_id):
+          _staging_cache = {"loaded": False, "assets": []}
+
+          def get_staging_assets():
+              if _staging_cache["loaded"]:
+                  return _staging_cache["assets"]
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/releases/tags/smali-staging-v1",
+                  headers=api_hdr,
+              )
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  rel = json.loads(resp.read().decode("utf-8"))
               assets = []
               for page in range(1, 11):
-                  url = f"https://api.github.com/repos/{repo}/releases/{rel_id}/assets?per_page=100&page={page}"
-                  req = urllib.request.Request(url, headers=api_hdr)
-                  with urllib.request.urlopen(req, timeout=30) as resp:
+                  url = f"https://api.github.com/repos/{repo}/releases/{rel['id']}/assets?per_page=100&page={page}"
+                  with urllib.request.urlopen(urllib.request.Request(url, headers=api_hdr), timeout=30) as resp:
                       batch = json.loads(resp.read().decode("utf-8"))
                   if not isinstance(batch, list) or not batch:
                       break
                   assets.extend(batch)
                   if len(batch) < 100:
                       break
+              _staging_cache["loaded"] = True
+              _staging_cache["assets"] = assets
               return assets
 
           def download_asset(asset_id):
@@ -217,9 +277,8 @@ jobs:
               url = f"https://api.github.com/repos/{repo}/releases/assets/{asset_id}"
               last_err = None
               for attempt in range(3):
-                  req = urllib.request.Request(url, headers=dl_hdr)
                   try:
-                      with opener.open(req, timeout=180) as resp:
+                      with opener.open(urllib.request.Request(url, headers=dl_hdr), timeout=180) as resp:
                           return resp.read()
                   except urllib.error.HTTPError as e:
                       if e.code in (301, 302, 303, 307, 308):
@@ -249,86 +308,108 @@ jobs:
               delete_asset(aid)
               return blob
 
-          if raw.startswith("gh-release-parts://"):
-              asset_name = re.sub(r"[^a-zA-Z0-9._-]", "", raw[len("gh-release-parts://"):])
-              req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/smali-staging-v1", headers=api_hdr)
-              with urllib.request.urlopen(req, timeout=30) as resp:
-                  rel = json.loads(resp.read().decode("utf-8"))
-              all_assets = list_all_assets(rel["id"])
-              parts = sorted(
-                  [a for a in all_assets if isinstance(a.get("name"), str) and a["name"].startswith(asset_name + ".part")],
-                  key=lambda x: x["name"],
-              )
-              if not parts:
-                  raise SystemExit(f"ERROR: No staged chunk parts found for {asset_name!r}.")
-              print(f"Fetching {len(parts)} staged chunk(s) for {asset_name} in parallel...")
-              with ThreadPoolExecutor(max_workers=min(8, len(parts))) as pool:
-                  blobs = list(pool.map(fetch_and_delete, parts))
-              with open(out_path, "wb") as fout:
-                  for chunk in blobs:
-                      fout.write(chunk)
-          elif raw.startswith("gh-release://"):
-              asset_name = re.sub(r"[^a-zA-Z0-9._-]", "", raw[len("gh-release://"):])
-              req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/smali-staging-v1", headers=api_hdr)
-              with urllib.request.urlopen(req, timeout=30) as resp:
-                  rel = json.loads(resp.read().decode("utf-8"))
-              all_assets = list_all_assets(rel["id"])
-              asset = next((a for a in all_assets if a.get("name") == asset_name), None)
-              if not asset:
-                  raise SystemExit(f"ERROR: Staged release asset {asset_name!r} not found.")
-              out_path.write_bytes(fetch_and_delete(asset))
-              print(f"Downloaded staged GitHub release asset: {asset_name}")
-          else:
-              u = raw
-              if "pixeldrain.com/u/" in u:
-                  u = u.replace("/u/", "/api/file/")
-              if "github.com/" in u and "/blob/" in u:
-                  u = u.replace("github.com/", "raw.githubusercontent.com/").replace("/blob/", "/")
-              print(f"Downloading from URL: {u}")
-              subprocess.check_call(["curl", "-fL", "--proto", "=https", "--proto-redir", "=https", "--max-filesize", "2147483648", "--max-time", "900", "--retry", "3", u, "-o", str(out_path)])
+          def fetch_one(raw_url, out_path):
+              raw = (raw_url or "").strip()
+              if not raw:
+                  return False
+              if raw.startswith("gh-release-parts://"):
+                  asset_name = re.sub(r"[^a-zA-Z0-9._-]", "", raw[len("gh-release-parts://"):])
+                  all_assets = get_staging_assets()
+                  parts = sorted(
+                      [a for a in all_assets if isinstance(a.get("name"), str) and a["name"].startswith(asset_name + ".part")],
+                      key=lambda x: x["name"],
+                  )
+                  if not parts:
+                      raise SystemExit(f"ERROR: No staged chunk parts found for {asset_name!r}.")
+                  print(f"Fetching {len(parts)} staged chunk(s) for {out_path.name} ({asset_name})...")
+                  with ThreadPoolExecutor(max_workers=min(8, len(parts))) as pool:
+                      blobs = list(pool.map(fetch_and_delete, parts))
+                  with open(out_path, "wb") as fout:
+                      for chunk in blobs:
+                          fout.write(chunk)
+              elif raw.startswith("gh-release://"):
+                  asset_name = re.sub(r"[^a-zA-Z0-9._-]", "", raw[len("gh-release://"):])
+                  all_assets = get_staging_assets()
+                  asset = next((a for a in all_assets if a.get("name") == asset_name), None)
+                  if not asset:
+                      raise SystemExit(f"ERROR: Staged release asset {asset_name!r} not found.")
+                  out_path.write_bytes(fetch_and_delete(asset))
+              else:
+                  u = raw
+                  if "pixeldrain.com/u/" in u:
+                      u = u.replace("/u/", "/api/file/")
+                  if "github.com/" in u and "/blob/" in u:
+                      u = u.replace("github.com/", "raw.githubusercontent.com/").replace("/blob/", "/")
+                  print(f"Downloading {out_path.name} from URL: {u}")
+                  subprocess.check_call([
+                      "curl", "-fL", "--proto", "=https", "--proto-redir", "=https",
+                      "--max-filesize", "2147483648", "--max-time", "900", "--retry", "3",
+                      u, "-o", str(out_path),
+                  ])
 
-          b = out_path.read_bytes()
-          if len(b) < 100 or b[:4] != bytes([0x50, 0x4B, 0x03, 0x04]):
-              raise SystemExit(f"ERROR: Downloaded file is not a valid ZIP/JAR/APK archive (size={len(b)} bytes).")
-          print(f"Verified valid ZIP/JAR/APK archive ({len(b)/(1024*1024):.2f} MB).")
+              b = out_path.read_bytes()
+              if len(b) < 100 or b[:4] != bytes([0x50, 0x4B, 0x03, 0x04]):
+                  raise SystemExit(f"ERROR: {out_path.name} is not a valid ZIP/JAR/APK archive (size={len(b)} bytes).")
+              print(f"[OK] Verified {out_path.name} ({len(b)/(1024*1024):.2f} MB)")
+              return True
+
+          targets = [
+              (os.environ.get("FW_URL", ""), Path("work/framework.jar")),
+              (os.environ.get("SVC_URL", ""), Path("work/services.jar")),
+              (os.environ.get("MIUI_URL", ""), Path("work/miui-services.jar")),
+              (os.environ.get("SETTINGS_URL", ""), Path("work/Settings.apk")),
+          ]
+          count = 0
+          for u, dst in targets:
+              if fetch_one(u, dst):
+                  count += 1
+          if count == 0:
+              raise SystemExit("ERROR: At least one input file URL is required.")
           PYEOF
-          ls -lh work/input_archive.bin
+          ls -lh work/
 
-      - name: Expose preinstalled Android SDK zipalign on PATH
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          BUILD_TOOLS=$(ls -dv "$SDK_ROOT"/build-tools/* | tail -n 1)
-          echo "$BUILD_TOOLS" >> "$GITHUB_PATH"
-
-      - name: "[Studio] Patch single target (Pure-Python AXML / APKEditor DEX)"
-        id: studio_patch
-        if: steps.ctx.outputs.run_mode == 'studio'
+      - name: Patch ROM files & package Flashable Module + Direct ROM Pack
         env:
           KIT: ${{ inputs.kit }}
-          API_LEVEL: ${{ inputs.api_level }}
+          API_LVL: ${{ inputs.api_level }}
+          PATCH_SL_SERVERS: ${{ inputs.patch_suslabs_servers }}
+          PATCH_SETTINGS_MODE: ${{ inputs.patch_settings_mode }}
+          ANDROID_VER: ${{ steps.ctx.outputs.android_ver }}
+          DEV_SLUG: ${{ steps.ctx.outputs.dev_slug }}
+          DEV_NAME: ${{ steps.ctx.outputs.dev_name }}
+          DEV_CODENAME: ${{ steps.ctx.outputs.dev_codename }}
+          ROM_VERSION: ${{ steps.ctx.outputs.rom_version }}
+          RELEASE_NOTES: ${{ steps.ctx.outputs.release_notes }}
+          RUN_NUM: ${{ github.run_number }}
+          RUN_ID: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
           APKEDITOR_XMX: 2560m
           DEX_MAX_WORKERS: 4
         run: |
           set -e
-          mkdir -p work/out .suslabs-cache
-          if [ "$API_LEVEL" -le 32 ] 2>/dev/null && { [ "$KIT" = "ffp_settings" ] || [ "$KIT" = "suslabs_settings" ] || [ "$KIT" = "suslabs_settings+ffp" ]; }; then
-            echo "Android 12 (API $API_LEVEL): skipping Settings.apk patching (requires Android 13+)"
-            cp work/input_archive.bin work/out/Settings.apk
-            echo "out_file=work/out/Settings.apk" >> "$GITHUB_OUTPUT"
-          elif [ "$KIT" = "ffp_settings" ]; then
-            FFP_EMBED_IN_SUSLABS=$([ "${KIT}" = "ffp_settings" ] && echo 0 || echo 1) python3 ffp_bridge.py --patch-settings work/input_archive.bin work/out/Settings.apk --api "$API_LEVEL"
-            echo "out_file=work/out/Settings.apk" >> "$GITHUB_OUTPUT"
-          elif [ "$KIT" = "suslabs_settings" ] || [ "$KIT" = "suslabs_settings+ffp" ]; then
-            SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-            ANDROID_JAR=$(ls -v "$SDK_ROOT"/platforms/android-*/android.jar | tail -n 1)
-            BUILD_TOOLS=$(ls -dv "$SDK_ROOT"/build-tools/* | tail -n 1)
-            SETTINGS_IN="work/input_archive.bin"
-            if [ "$KIT" = "suslabs_settings+ffp" ]; then
-              FFP_EMBED_IN_SUSLABS=$([ "${KIT}" = "ffp_settings" ] && echo 0 || echo 1) python3 ffp_bridge.py --patch-settings "$SETTINGS_IN" work/Settings_ffp.apk --api "$API_LEVEL"
-              SETTINGS_IN="work/Settings_ffp.apk"
-            fi
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          ANDROID_JAR=$(ls -v "$SDK_ROOT"/platforms/android-*/android.jar | tail -n 1)
+          BUILD_TOOLS=$(ls -dv "$SDK_ROOT"/build-tools/* | tail -n 1)
+
+          mkdir -p .suslabs-cache work/classes work/dex work/mod/system/framework work/mod/system/system_ext/priv-app/Settings work/release_out/rom_files
+
+          ST_MODE="${PATCH_SETTINGS_MODE:-auto}"
+          if [ "$API_LVL" -le 32 ] 2>/dev/null; then
+            ST_MODE="none"
+          elif [ "$ST_MODE" = "auto" ]; then
+            case "$KIT" in
+              ffp_settings) ST_MODE="ffp" ;;
+              suslabs_settings) ST_MODE="suslabs" ;;
+              suslabs_settings+ffp) ST_MODE="both" ;;
+              ffp_pif*) ST_MODE="both" ;;
+              none) ST_MODE="none" ;;
+              *) ST_MODE="suslabs" ;;
+            esac
+          fi
+
+          if [ -f work/Settings.apk ] && { [ "$ST_MODE" = "suslabs" ] || [ "$ST_MODE" = "both" ]; }; then
             if [ ! -s .suslabs-cache/suslabs_classes.dex ]; then
-              mkdir -p work/stub_classes work/classes work/dex
+              mkdir -p work/stub_classes
               find suslabs-settings/stubs -name "*.java" > work/stubs.list
               find suslabs-settings/src/com/android/settings/suslabs -name "*.java" > work/srcs.list
               javac --release 11 -cp "$ANDROID_JAR" -d work/stub_classes @work/stubs.list
@@ -339,259 +420,84 @@ jobs:
             else
               echo "Reusing cached suslabs_classes.dex"
             fi
-
-            python3 server.py --patch-settings "$SETTINGS_IN" work/Settings_unsigned.apk --dex .suslabs-cache/suslabs_classes.dex | tee work/settings_meta.log
-            "$BUILD_TOOLS/zipalign" -p -f 4 work/Settings_unsigned.apk work/Settings_aligned.apk
-            cp work/Settings_aligned.apk work/out/Settings.apk
-            echo "out_file=work/out/Settings.apk" >> "$GITHUB_OUTPUT"
-          elif [ "$KIT" = "suslabs_services" ]; then
-            python3 server.py --patch-services work/input_archive.bin work/out/services.jar --api "$API_LEVEL"
-            echo "out_file=work/out/services.jar" >> "$GITHUB_OUTPUT"
-          elif [ "$KIT" = "suslabs_miui_services" ]; then
-            python3 server.py --patch-miui-services work/input_archive.bin work/out/miui-services.jar --api "$API_LEVEL"
-            echo "out_file=work/out/miui-services.jar" >> "$GITHUB_OUTPUT"
-          else
-            python3 server.py --inject work/input_archive.bin work/out/framework.jar --kit "$KIT" --api "$API_LEVEL"
-            echo "out_file=work/out/framework.jar" >> "$GITHUB_OUTPUT"
           fi
-          ls -lh work/out/
 
-      - name: "[Studio] Upload staged output parts (8x parallel chunks)"
-        if: steps.ctx.outputs.run_mode == 'studio' && startsWith(inputs.framework_url, 'gh-release')
-        env:
-          FW_URL: ${{ inputs.framework_url }}
-          OUT_FILE: ${{ steps.studio_patch.outputs.out_file }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-        run: |
-          python3 - << 'PYEOF'
-          import json, os, re, time, urllib.request
-          from concurrent.futures import ThreadPoolExecutor
-          from pathlib import Path
-
-          raw = os.environ["FW_URL"].strip()
-          prefix = "gh-release-parts://" if raw.startswith("gh-release-parts://") else "gh-release://"
-          in_asset = re.sub(r"[^a-zA-Z0-9._-]", "", raw[len(prefix):])
-          out_asset = "out_" + (in_asset[3:] if in_asset.startswith("in_") else in_asset)
-          out_file = Path(os.environ["OUT_FILE"])
-          repo = os.environ["REPO"]
-          token = os.environ["GH_TOKEN"]
-          api_hdr = {
-              "Authorization": f"Bearer {token}",
-              "Accept": "application/vnd.github+json",
-              "X-GitHub-Api-Version": "2022-11-28",
-              "User-Agent": "Framework-Patcher-Action",
-          }
-          req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/smali-staging-v1", headers=api_hdr)
-          with urllib.request.urlopen(req, timeout=30) as resp:
-              rel = json.loads(resp.read().decode("utf-8"))
-          rel_id = rel["id"]
-
-          all_assets = []
-          for page in range(1, 11):
-              lurl = f"https://api.github.com/repos/{repo}/releases/{rel_id}/assets?per_page=100&page={page}"
-              with urllib.request.urlopen(urllib.request.Request(lurl, headers=api_hdr), timeout=30) as lresp:
-                  batch = json.loads(lresp.read().decode("utf-8"))
-              if not isinstance(batch, list) or not batch:
-                  break
-              all_assets.extend(batch)
-              if len(batch) < 100:
-                  break
-
-          stale_ids = [
-              a["id"] for a in all_assets
-              if (a.get("name") or "") == out_asset or (a.get("name") or "").startswith(out_asset + ".part")
-          ]
-          def del_id(aid):
-              durl = f"https://api.github.com/repos/{repo}/releases/assets/{aid}"
-              try:
-                  urllib.request.urlopen(urllib.request.Request(durl, headers=api_hdr, method="DELETE"), timeout=20)
-              except Exception:
-                  pass
-          if stale_ids:
-              with ThreadPoolExecutor(max_workers=min(8, len(stale_ids))) as pool:
-                  list(pool.map(del_id, stale_ids))
-
-          data = out_file.read_bytes()
-          chunk_sz = 3670016  # 3.5 MiB
-          total_parts = (len(data) + chunk_sz - 1) // chunk_sz
-
-          def upload_part(idx):
-              part_bytes = data[idx * chunk_sz : (idx + 1) * chunk_sz]
-              part_name = f"{out_asset}.part{idx:04d}"
-              up_url = f"https://uploads.github.com/repos/{repo}/releases/{rel_id}/assets?name={part_name}"
-              last_err = None
-              for attempt in range(3):
-                  try:
-                      up_req = urllib.request.Request(
-                          up_url,
-                          data=part_bytes,
-                          method="POST",
-                          headers={
-                              "Authorization": f"Bearer {token}",
-                              "Accept": "application/vnd.github+json",
-                              "X-GitHub-Api-Version": "2022-11-28",
-                              "User-Agent": "Framework-Patcher-Action",
-                              "Content-Type": "application/octet-stream",
-                              "Content-Length": str(len(part_bytes)),
-                          },
-                      )
-                      with urllib.request.urlopen(up_req, timeout=180) as uresp:
-                          uresp.read()
-                      return idx
-                  except Exception as e:
-                      last_err = e
-                      if attempt < 2:
-                          time.sleep(1.5 * (attempt + 1))
-              raise last_err
-
-          with ThreadPoolExecutor(max_workers=min(8, total_parts)) as pool:
-              list(pool.map(upload_part, range(total_parts)))
-          print(f"Uploaded {total_parts} staged output part(s) for {out_asset} ({len(data)/(1024*1024):.2f} MB total).")
-          PYEOF
-
-      - name: "[Studio] Upload patched output artifact (direct URL runs only)"
-        if: steps.ctx.outputs.run_mode == 'studio' && !startsWith(inputs.framework_url, 'gh-release')
-        uses: actions/upload-artifact@v4
-        with:
-          name: patched-${{ steps.ctx.outputs.kit_slug }}-Android${{ steps.ctx.outputs.android_ver }}
-          path: ${{ steps.studio_patch.outputs.out_file }}
-          retention-days: 7
-
-      # =====================================================================
-      # MODE B: Manual Batch ROM & Sus Labs Module Builder
-      # =====================================================================
-      - name: "[Batch] Compile Sus Labs DEX & patch all provided ROM files"
-        if: steps.ctx.outputs.run_mode == 'batch'
-        env:
-          SETTINGS_URL: ${{ inputs.settings_apk_url }}
-          FW_URL: ${{ inputs.framework_url }}
-          SVC_URL: ${{ inputs.services_url }}
-          MIUI_URL: ${{ inputs.miui_services_url }}
-          FW_KIT: ${{ inputs.kit }}
-          API_LVL: ${{ inputs.api_level }}
-          APKEDITOR_XMX: 2560m
-          DEX_MAX_WORKERS: 4
-        run: |
-          set -e
-          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          ANDROID_JAR=$(ls -v "$SDK_ROOT"/platforms/android-*/android.jar | tail -n 1)
-          BUILD_TOOLS=$(ls -dv "$SDK_ROOT"/build-tools/* | tail -n 1)
-
-          mkdir -p .suslabs-cache work/classes work/dex work/mod/system/framework work/mod/system/system_ext/priv-app/Settings work/batch_out/rom_files work/batch_out/manual_mt_manager
-
-          if [ ! -s .suslabs-cache/suslabs_classes.dex ]; then
-            mkdir -p work/stub_classes
-            find suslabs-settings/stubs -name "*.java" > work/stubs.list
-            find suslabs-settings/src/com/android/settings/suslabs -name "*.java" > work/srcs.list
-            javac --release 11 -cp "$ANDROID_JAR" -d work/stub_classes @work/stubs.list
-            javac --release 11 -cp "$ANDROID_JAR:work/stub_classes" -d work/classes @work/srcs.list
-            "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --lib work/stub_classes --output work/dex \
-              work/classes/com/android/settings/suslabs/*.class
-            cp work/dex/classes.dex .suslabs-cache/suslabs_classes.dex
-          else
-            echo "Reusing cached suslabs_classes.dex"
-          fi
-          cp .suslabs-cache/suslabs_classes.dex work/batch_out/manual_mt_manager/suslabs_classes.dex
-
-          normalize_url() {
-            U="$1"
-            U="${U/pixeldrain.com\/u\//pixeldrain.com\/api\/file\/}"
-            if [[ "$U" == *"github.com/"*"/blob/"* ]]; then
-              U="${U/github.com\//raw.githubusercontent.com\/}"
-              U="${U/\/blob\//\/}"
-            fi
-            echo "$U"
-          }
-
-          case "$FW_KIT" in
-            gphotos|gphotos_120fps|root_hide|gphotos+root_hide|gphotos_120fps+root_hide|suslabs_framework|ffp_pif|ffp_pif+root_hide|ffp_pif+gphotos_120fps|ffp_pif+gphotos_120fps+root_hide)
-              EFFECTIVE_FW_KIT="$FW_KIT" ;;
-            *)
-              if [ "$API_LVL" -le 32 ] 2>/dev/null; then
-                EFFECTIVE_FW_KIT="gphotos_120fps"
-              else
-                EFFECTIVE_FW_KIT="ffp_pif+gphotos_120fps+root_hide"
-              fi ;;
-          esac
-
-          # Phase 1: Download all provided ROM archives in parallel
-          DL_PIDS=()
-          if [ -n "$FW_URL" ]; then
-            curl -fL --proto "=https" --proto-redir "=https" --max-filesize 2147483648 --max-time 900 --retry 3 "$(normalize_url "$FW_URL")" -o work/framework.jar &
-            DL_PIDS+=($!)
-          fi
-          if [ -n "$SVC_URL" ]; then
-            curl -fL --proto "=https" --proto-redir "=https" --max-filesize 2147483648 --max-time 900 --retry 3 "$(normalize_url "$SVC_URL")" -o work/services.jar &
-            DL_PIDS+=($!)
-          fi
-          if [ -n "$MIUI_URL" ]; then
-            curl -fL --proto "=https" --proto-redir "=https" --max-filesize 2147483648 --max-time 900 --retry 3 "$(normalize_url "$MIUI_URL")" -o work/miui-services.jar &
-            DL_PIDS+=($!)
-          fi
-          if [ -n "$SETTINGS_URL" ]; then
-            curl -fL --proto "=https" --proto-redir "=https" --max-filesize 2147483648 --max-time 900 --retry 3 "$(normalize_url "$SETTINGS_URL")" -o work/Settings.apk &
-            DL_PIDS+=($!)
-          fi
-          for pid in "${DL_PIDS[@]}"; do
-            wait "$pid"
-          done
-
-          # Phase 2: Patch framework.jar, services.jar, miui-services.jar, and Settings.apk in parallel
           PATCH_PIDS=()
-          if [ -n "$FW_URL" ]; then
+
+          if [ -f work/framework.jar ]; then
             (
               set -e
-              DEX_MAX_WORKERS=2 python3 server.py --inject work/framework.jar work/batch_out/rom_files/framework.jar --kit "$EFFECTIVE_FW_KIT" --api "$API_LVL"
-              cp work/batch_out/rom_files/framework.jar work/mod/system/framework/framework.jar
-              if unzip -l work/batch_out/rom_files/framework.jar 2>/dev/null | grep -q "ffp/lib64/libnativespoof.so"; then
-                mkdir -p work/mod/system/lib64 work/batch_out/rom_files/system/lib64
-                unzip -p work/batch_out/rom_files/framework.jar "ffp/lib64/libnativespoof.so" > work/mod/system/lib64/libnativespoof.so
-                cp work/mod/system/lib64/libnativespoof.so work/batch_out/rom_files/system/lib64/libnativespoof.so
+              case "$KIT" in
+                gphotos|gphotos_120fps|root_hide|gphotos+root_hide|gphotos_120fps+root_hide|suslabs_framework|ffp_pif|ffp_pif+root_hide|ffp_pif+gphotos_120fps|ffp_pif+gphotos_120fps+root_hide)
+                  DEX_MAX_WORKERS=2 python3 server.py --inject work/framework.jar work/release_out/rom_files/framework.jar --kit "$KIT" --api "$API_LVL"
+                  ;;
+                *)
+                  echo "[i] framework.jar: kit=$KIT — preserving pre-patched archive without Smali injection"
+                  cp work/framework.jar work/release_out/rom_files/framework.jar
+                  ;;
+              esac
+              cp work/release_out/rom_files/framework.jar work/mod/system/framework/framework.jar
+              if unzip -l work/release_out/rom_files/framework.jar 2>/dev/null | grep -q "ffp/lib64/libnativespoof.so"; then
+                mkdir -p work/mod/system/lib64
+                unzip -p work/release_out/rom_files/framework.jar "ffp/lib64/libnativespoof.so" > work/mod/system/lib64/libnativespoof.so
               fi
-              if unzip -l work/batch_out/rom_files/framework.jar 2>/dev/null | grep -q "ffp/lib/libnativespoof.so"; then
+              if unzip -l work/release_out/rom_files/framework.jar 2>/dev/null | grep -q "ffp/lib/libnativespoof.so"; then
                 mkdir -p work/mod/system/lib
-                unzip -p work/batch_out/rom_files/framework.jar "ffp/lib/libnativespoof.so" > work/mod/system/lib/libnativespoof.so
+                unzip -p work/release_out/rom_files/framework.jar "ffp/lib/libnativespoof.so" > work/mod/system/lib/libnativespoof.so
               fi
             ) &
             PATCH_PIDS+=($!)
           fi
 
-          if [ -n "$SVC_URL" ]; then
+          if [ -f work/services.jar ]; then
             (
               set -e
-              DEX_MAX_WORKERS=2 python3 server.py --patch-services work/services.jar work/batch_out/rom_files/services.jar --api "$API_LVL"
-              cp work/batch_out/rom_files/services.jar work/mod/system/framework/services.jar
+              if [ "$API_LVL" -gt 32 ] 2>/dev/null && { [ "$PATCH_SL_SERVERS" = "true" ] || [ "$KIT" = "suslabs_services" ]; }; then
+                DEX_MAX_WORKERS=2 python3 server.py --patch-services work/services.jar work/release_out/rom_files/services.jar --api "$API_LVL"
+              else
+                echo "[i] services.jar: keeping browser-patched / stock archive"
+                cp work/services.jar work/release_out/rom_files/services.jar
+              fi
+              cp work/release_out/rom_files/services.jar work/mod/system/framework/services.jar
             ) &
             PATCH_PIDS+=($!)
           fi
 
-          if [ -n "$MIUI_URL" ]; then
+          if [ -f work/miui-services.jar ]; then
             (
               set -e
-              DEX_MAX_WORKERS=2 python3 server.py --patch-miui-services work/miui-services.jar work/batch_out/rom_files/miui-services.jar --api "$API_LVL"
+              if [ "$API_LVL" -gt 32 ] 2>/dev/null && { [ "$PATCH_SL_SERVERS" = "true" ] || [ "$KIT" = "suslabs_miui_services" ]; }; then
+                DEX_MAX_WORKERS=2 python3 server.py --patch-miui-services work/miui-services.jar work/release_out/rom_files/miui-services.jar --api "$API_LVL"
+              else
+                echo "[i] miui-services.jar: keeping browser-patched / stock archive"
+                cp work/miui-services.jar work/release_out/rom_files/miui-services.jar
+              fi
               if [ "$API_LVL" -ge 33 ] 2>/dev/null; then
                 mkdir -p work/mod/system/system_ext/framework
-                cp work/batch_out/rom_files/miui-services.jar work/mod/system/system_ext/framework/miui-services.jar
+                cp work/release_out/rom_files/miui-services.jar work/mod/system/system_ext/framework/miui-services.jar
               else
-                cp work/batch_out/rom_files/miui-services.jar work/mod/system/framework/miui-services.jar
+                cp work/release_out/rom_files/miui-services.jar work/mod/system/framework/miui-services.jar
               fi
             ) &
             PATCH_PIDS+=($!)
           fi
 
-          if [ -n "$SETTINGS_URL" ]; then
+          if [ -f work/Settings.apk ] && [ "$ST_MODE" != "none" ]; then
             (
               set -e
-              BATCH_SETTINGS_IN="work/Settings.apk"
-              if [ "$API_LVL" -gt 32 ] 2>/dev/null && [[ "$EFFECTIVE_FW_KIT" == ffp_pif* ]]; then
-                FFP_EMBED_IN_SUSLABS=1 python3 ffp_bridge.py --patch-settings "$BATCH_SETTINGS_IN" work/Settings_ffp.apk --api "$API_LVL"
-                BATCH_SETTINGS_IN="work/Settings_ffp.apk"
+              SETTINGS_IN="work/Settings.apk"
+              if [ "$ST_MODE" = "ffp" ] || [ "$ST_MODE" = "both" ]; then
+                FFP_EMBED_IN_SUSLABS=$([ "$ST_MODE" = "ffp" ] && echo 0 || echo 1) python3 ffp_bridge.py --patch-settings "$SETTINGS_IN" work/Settings_ffp.apk --api "$API_LVL"
+                SETTINGS_IN="work/Settings_ffp.apk"
               fi
-              python3 server.py --patch-settings "$BATCH_SETTINGS_IN" work/Settings_unsigned.apk --dex .suslabs-cache/suslabs_classes.dex | tee work/batch_settings_meta.log
-              "$BUILD_TOOLS/zipalign" -p -f 4 work/Settings_unsigned.apk work/Settings_aligned.apk
-              cp work/Settings_aligned.apk work/batch_out/rom_files/Settings.apk
-              cp work/batch_out/rom_files/Settings.apk work/mod/system/system_ext/priv-app/Settings/Settings.apk
+              if [ "$ST_MODE" = "suslabs" ] || [ "$ST_MODE" = "both" ]; then
+                python3 server.py --patch-settings "$SETTINGS_IN" work/Settings_unsigned.apk --dex .suslabs-cache/suslabs_classes.dex
+                "$BUILD_TOOLS/zipalign" -p -f 4 work/Settings_unsigned.apk work/Settings_aligned.apk
+                cp work/Settings_aligned.apk work/release_out/rom_files/Settings.apk
+              else
+                cp "$SETTINGS_IN" work/release_out/rom_files/Settings.apk
+              fi
+              cp work/release_out/rom_files/Settings.apk work/mod/system/system_ext/priv-app/Settings/Settings.apk
               touch work/mod/system/system_ext/priv-app/Settings/.replace
             ) &
             PATCH_PIDS+=($!)
@@ -603,57 +509,84 @@ jobs:
             wait "$pid"
           done
 
-          if [ -n "$(ls -A work/batch_out/rom_files 2>/dev/null)" ]; then
-            # 1. Clean Direct ROM Pack (partition tree only — no module scripts or .replace markers)
-            mkdir -p work/direct_rom
-            cp -a work/mod/system work/direct_rom/system
-            cp -a suslabs-settings/directrom-template/META-INF work/direct_rom/META-INF
-            find work/direct_rom/system -name ".replace" -delete 2>/dev/null || true
-            (cd work/direct_rom && zip -r0 ../../work/batch_out/SusLabs_DirectROM_API${API_LVL}_susdraven.zip .)
+          cat > work/BUILD_INFO.txt <<EOF
+          Framework-Patcher v1.0.1 — Build Summary
+          Device: ${DEV_NAME} (${DEV_CODENAME})
+          ROM / OS Version: ${ROM_VERSION}
+          Android Version: Android ${ANDROID_VER} (API ${API_LVL})
+          Kit: ${KIT}
+          Notes: ${RELEASE_NOTES:-None}
+          Workflow Run: https://github.com/${REPO}/actions/runs/${RUN_ID}
+          EOF
 
-            # 2. Flashable KernelSU / Magisk / APatch Module ZIP
-            cat > work/mod/module.prop <<EOF
+          mkdir -p work/direct_rom
+          cp -a work/mod/system work/direct_rom/system
+          cp -a suslabs-settings/directrom-template/META-INF work/direct_rom/META-INF
+          cp work/BUILD_INFO.txt work/direct_rom/BUILD_INFO.txt
+          find work/direct_rom/system -name ".replace" -delete 2>/dev/null || true
+          DIRECT_ZIP="work/release_out/Framework-Patcher_DirectROM_${DEV_SLUG}_Android${ANDROID_VER}_r${RUN_NUM}.zip"
+          (cd work/direct_rom && zip -r0 "../../${DIRECT_ZIP}" .)
+
+          cat > work/mod/module.prop <<EOF
           id=dsv_corepatch_module
-          name=Sus Labs Integrated (Settings + Framework)
+          name=Framework-Patcher (${DEV_CODENAME})
           version=v1.0.1
           versionCode=101
-          author=susdraven (Integrity: FrameworksForge)
-          description=Sus Labs + FrameworksForge/FrameworkForgePatcher (Strong Integrity, Root Hiding, Spoof, FLAG_SECURE, CorePatch & CN Fix, API ${API_LVL}).
+          author=susdraven
+          description=${DEV_NAME} (${DEV_CODENAME}) | ${ROM_VERSION} | Android ${ANDROID_VER} (API ${API_LVL}, kit: ${KIT})
           EOF
-            cp suslabs-settings/module-template/customize.sh work/mod/customize.sh
-            cp suslabs-settings/module-template/post-fs-data.sh work/mod/post-fs-data.sh
-            cp suslabs-settings/module-template/service.sh work/mod/service.sh
-            cp -a suslabs-settings/module-template/META-INF work/mod/META-INF
-            (cd work/mod && zip -r0 ../../work/batch_out/SusLabs_Module_API${API_LVL}_susdraven.zip .)
-          fi
+          cp suslabs-settings/module-template/customize.sh work/mod/customize.sh
+          cp suslabs-settings/module-template/post-fs-data.sh work/mod/post-fs-data.sh
+          cp suslabs-settings/module-template/service.sh work/mod/service.sh
+          cp -a suslabs-settings/module-template/META-INF work/mod/META-INF
+          cp work/BUILD_INFO.txt work/mod/BUILD_INFO.txt
+          MOD_ZIP="work/release_out/Framework-Patcher_Module_${DEV_SLUG}_Android${ANDROID_VER}_r${RUN_NUM}.zip"
+          (cd work/mod && zip -r0 "../../${MOD_ZIP}" .)
 
-          ls -lh work/batch_out/ work/batch_out/rom_files/ work/batch_out/manual_mt_manager/
+          ls -lh work/release_out/*.zip
 
-      - name: "[Batch] Upload Sus Labs Integrated ROM artifact"
-        if: steps.ctx.outputs.run_mode == 'batch'
-        uses: actions/upload-artifact@v4
-        with:
-          name: SusLabs-Integrated-Android${{ steps.ctx.outputs.android_ver }}
-          path: work/batch_out/
-          retention-days: 30
-
-      - name: "[Batch] Publish direct download to GitHub Release"
-        if: steps.ctx.outputs.run_mode == 'batch'
+      - name: Publish patched release to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
+          KIT: ${{ inputs.kit }}
+          API_LVL: ${{ inputs.api_level }}
+          ANDROID_VER: ${{ steps.ctx.outputs.android_ver }}
+          DEV_SLUG: ${{ steps.ctx.outputs.dev_slug }}
+          DEV_NAME: ${{ steps.ctx.outputs.dev_name }}
+          DEV_CODENAME: ${{ steps.ctx.outputs.dev_codename }}
+          ROM_VERSION: ${{ steps.ctx.outputs.rom_version }}
+          RELEASE_NOTES: ${{ steps.ctx.outputs.release_notes }}
+          RELEASE_TITLE: ${{ steps.ctx.outputs.release_title }}
+          RUN_NUM: ${{ github.run_number }}
+          RUN_ID: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
         run: |
           set -e
-          TAG="run-${{ github.run_id }}"
-          RELEASE_ZIPS=()
-          for Z in work/batch_out/SusLabs_Module_*.zip work/batch_out/SusLabs_DirectROM_*.zip; do
-            [ -f "$Z" ] && RELEASE_ZIPS+=("$Z")
-          done
-          if [ "${#RELEASE_ZIPS[@]}" -eq 0 ]; then
-            FALLBACK_ZIP="work/batch_out/SusLabs_Patched_Android${{ steps.ctx.outputs.android_ver }}_run${{ github.run_id }}.zip"
-            (cd work/batch_out && zip -r0 "../../$FALLBACK_ZIP" .)
-            RELEASE_ZIPS+=("$FALLBACK_ZIP")
-          fi
-          gh release create "$TAG" "${RELEASE_ZIPS[@]}" \
-            --title "Sus Labs Build #${{ github.run_number }} (Android ${{ steps.ctx.outputs.android_ver }})" \
-            --notes "Contains both the Flashable KSU/Magisk Module ZIP and the clean Direct ROM Pack (no module/service required) from run ${{ github.run_id }}." \
-            --prerelease || gh release upload "$TAG" "${RELEASE_ZIPS[@]}" --clobber
+          TAG="${DEV_SLUG}-a${ANDROID_VER}-${RUN_ID}"
+          FILES_LIST=$(ls -1 work/release_out/rom_files/ | paste -sd ', ' -)
+
+          cat > work/release_notes.md <<EOF
+          ### Device & Build Details
+
+          | Field | Value |
+          | :--- | :--- |
+          | **Device** | ${DEV_NAME} |
+          | **Codename** | \`${DEV_CODENAME}\` |
+          | **ROM / OS Version** | ${ROM_VERSION} |
+          | **Android Version** | Android ${ANDROID_VER} (API ${API_LVL}) |
+          | **Patched Files** | \`${FILES_LIST}\` |
+          | **Extras / Kit** | \`${KIT}\` |
+          | **Notes** | ${RELEASE_NOTES:-None} |
+          | **Workflow Run** | [Build #${RUN_NUM}](https://github.com/${REPO}/actions/runs/${RUN_ID}) |
+
+          ---
+          **Assets included:**
+          - \`Framework-Patcher_Module_*.zip\` — Flash in **KernelSU / Magisk / APatch**
+          - \`Framework-Patcher_DirectROM_*.zip\` — Flash in **TWRP / OrangeFox** or extract into a ROM kitchen
+          EOF
+
+          gh release create "$TAG" work/release_out/Framework-Patcher_*.zip \
+            --title "$RELEASE_TITLE" \
+            --notes-file work/release_notes.md \
+            || gh release upload "$TAG" work/release_out/Framework-Patcher_*.zip --clobber
+          echo "Published release: https://github.com/${REPO}/releases/tag/${TAG}"
