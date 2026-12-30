@@ -3676,7 +3676,7 @@
                 title: 'Bypass APK Signature Verifier',
                 sub: 'Disables full verification in ApkSignatureVerifier.verify() (A12–A17)',
                 targets: ['framework.jar'],
-                group: 'corepatch',
+                group: 'dsv',
                 default: true,
                 classNames: ['Landroid/util/apk/ApkSignatureVerifier;'],
                 methodName: 'verify',
@@ -3696,7 +3696,7 @@
                 title: 'Allow V1 Signature Schemes',
                 sub: 'Lowers minimum signature scheme version to V1',
                 targets: ['framework.jar'],
-                group: 'corepatch',
+                group: 'dsv',
                 default: true,
                 classNames: ['Landroid/util/apk/ApkSignatureVerifier;'],
                 methodName: 'getMinimumSignatureSchemeVersionForTargetSdk',
@@ -4017,7 +4017,7 @@
                 title: 'SigningDetails Capability',
                 sub: 'UNKNOWN-safe bypass for SigningDetails.checkCapability() (A12–A17)',
                 targets: ['framework.jar'],
-                group: 'corepatch',
+                group: 'dsv',
                 default: false,
                 legacy: true,
                 classNames: ['Landroid/content/pm/SigningDetails;', 'Landroid/content/pm/PackageParser$SigningDetails;'],
@@ -4034,7 +4034,7 @@
                 title: 'V1 Manifest Digest',
                 sub: 'Try/catch-safe bypass for StrictJarVerifier.verifyMessageDigest()',
                 targets: ['framework.jar'],
-                group: 'corepatch',
+                group: 'dsv',
                 default: true,
                 classNames: ['Landroid/util/jar/StrictJarVerifier;'],
                 methodName: 'verifyMessageDigest',
@@ -4079,13 +4079,22 @@
                 patchType: 'ffp_integrity_kit'
             },
             {
-                id: 'gphotos_120fps_smali',
-                title: 'Pixel Props + 120FPS',
-                sub: 'Pixel XL Photos backup & 120FPS game unlock',
+                id: 'gphotos_smali',
+                title: 'Google Photos Spoof',
+                sub: 'Unlimited original-quality backup (Pixel XL)',
                 targets: ['framework.jar'],
                 group: 'extras',
                 default: false,
-                patchType: 'gphotos_120fps_kit'
+                patchType: 'gphotos_kit'
+            },
+            {
+                id: 'fps120_smali',
+                title: '120FPS Games',
+                sub: 'Unlock 120FPS in BGMI, PUBG, CODM, Genshin & more',
+                targets: ['framework.jar'],
+                group: 'extras',
+                default: false,
+                patchType: 'fps120_kit'
             },
             {
                 id: 'root_hiding',
@@ -4120,9 +4129,10 @@
         };
 
         const CORE_PATCH_GROUPS = [
-            { id: 'corepatch', icon: ICONS.shield, title: 'CorePatch & DSV',     sub: 'Signature bypass, downgrades & system updates', defaultChecked: false },
-            { id: 'secure',    icon: ICONS.eyeOff, title: 'Secure Flag',         sub: 'Allow screenshots & display capture',           defaultChecked: false },
-            { id: 'cn',        icon: ICONS.bell,   title: 'CN Notification Fix', sub: 'Push wake, cold-start & freezer bypass',        defaultChecked: false }
+            { id: 'dsv',       icon: ICONS.lock,   title: 'Framework DSV',       sub: 'APK signature verifier & V1 digest (framework.jar)', defaultChecked: false },
+            { id: 'corepatch', icon: ICONS.shield, title: 'CorePatch',           sub: 'Signature bypass, downgrades & installs (services.jar)', defaultChecked: false },
+            { id: 'secure',    icon: ICONS.eyeOff, title: 'Secure Flag',         sub: 'Allow screenshots & display capture (services.jar)', defaultChecked: false },
+            { id: 'cn',        icon: ICONS.bell,   title: 'CN Notification Fix', sub: 'Push wake, cold-start & freezer bypass (miui-services.jar)', defaultChecked: false }
         ];
 
         const PATCH_CATEGORIES = [
@@ -4588,7 +4598,8 @@
             const names = [];
 
             const groupTargets = {
-                corepatch: ['framework', 'services', 'miui_services'],
+                dsv: ['framework'],
+                corepatch: ['services', 'miui_services'],
                 secure: ['services', 'miui_services'],
                 cn: ['miui_services']
             };
@@ -4598,18 +4609,11 @@
                 if (req.some(has)) names.push(g.title);
             }
 
-            if (isExtraPatchEnabled('gphotos_120fps_smali') && has('framework')) {
-                names.push('Google Photos + 120FPS Games');
-            }
-            if (isExtraPatchEnabled('root_hiding') && has('framework')) {
-                names.push('Root Hiding');
-            }
-            if (apiNum > 32 && isExtraPatchEnabled('ffp_integrity') && (has('framework') || has('settings'))) {
-                names.push('Play Integrity (FrameworkForge)');
-            }
-            if (apiNum > 32 && isExtraPatchEnabled('suslabs_settings') && (has('settings') || has('services') || has('miui_services') || has('framework'))) {
-                names.push('Sus Labs');
-            }
+            if (isExtraPatchEnabled('gphotos_smali') && has('framework')) names.push('Google Photos Spoof');
+            if (isExtraPatchEnabled('fps120_smali') && has('framework')) names.push('120FPS Games');
+            if (isExtraPatchEnabled('root_hiding') && has('framework')) names.push('Root Hiding');
+            if (apiNum > 32 && isExtraPatchEnabled('ffp_integrity') && (has('framework') || has('settings'))) names.push('Play Integrity (FrameworkForge)');
+            if (apiNum > 32 && isExtraPatchEnabled('suslabs_settings') && (has('settings') || has('services') || has('miui_services') || has('framework'))) names.push('Sus Labs');
             return names.length > 0 ? names.join(', ') : 'None';
         }
 
@@ -5122,39 +5126,33 @@
 
         function resolveSelectedSmaliKit(fallbackDefault = '') {
             const wantFfp = isExtraPatchEnabled('ffp_integrity');
-            const want120 = isExtraPatchEnabled('gphotos_120fps_smali');
+            const wantGp  = isExtraPatchEnabled('gphotos_smali');
+            const want120 = isExtraPatchEnabled('fps120_smali');
             const wantRh  = isExtraPatchEnabled('root_hiding');
             const wantSl  = isExtraPatchEnabled('suslabs_settings');
-            if (wantFfp) {
-                if (want120 && (wantRh || wantSl)) return 'ffp_pif+gphotos_120fps+root_hide';
-                if (want120) return 'ffp_pif+gphotos_120fps';
-                if (wantRh || wantSl) return 'ffp_pif+root_hide';
-                return 'ffp_pif';
-            }
-            if (want120 && (wantRh || wantSl)) return 'gphotos_120fps+root_hide';
-            if (want120) return 'gphotos_120fps';
-            if (wantRh) return 'root_hide';
-            if (wantSl) return 'suslabs_framework';
-            return fallbackDefault;
+            const ppuPart = (wantGp && want120) ? 'gphotos_120fps' : (wantGp ? 'gphotos' : (want120 ? '120fps' : ''));
+            const rhPart = (wantRh || wantSl) ? 'root_hide' : '';
+
+            const parts = [];
+            if (wantFfp) parts.push('ffp_pif');
+            if (ppuPart) parts.push(ppuPart);
+            if (rhPart) parts.push(rhPart);
+            if (parts.length === 0) return fallbackDefault;
+            if (parts.length === 1 && parts[0] === 'root_hide' && wantSl && !wantRh) return 'suslabs_framework';
+            return parts.join('+');
         }
 
         function formatSmaliKitLabel(kit) {
-            const labels = {
-                'ffp_pif': 'Play Integrity (FrameworkForgePatcher)',
-                'ffp_pif+root_hide': 'FrameworkForgePatcher PIF + Root Hiding',
-                'ffp_pif+gphotos_120fps': 'FrameworkForgePatcher PIF + 120FPS',
-                'ffp_pif+gphotos_120fps+root_hide': 'FrameworkForgePatcher PIF + 120FPS + Root Hiding',
-                'ffp_settings': 'Integrity UI (Settings.apk)',
-                'suslabs_settings+ffp': 'Sus Labs + Integrity Hub (Settings.apk)',
-                'gphotos_120fps': 'Pixel Props + 120FPS',
-                'root_hide': 'Root Hiding',
-                'gphotos_120fps+root_hide': 'Pixel Props + 120FPS + Root Hiding',
-                'suslabs_framework': 'Sus Labs Root Hiding',
-                'suslabs_settings': 'Sus Labs (Settings.apk)',
-                'suslabs_services': 'Sus Labs (services.jar)',
-                'suslabs_miui_services': 'Sus Labs (miui-services.jar)'
-            };
-            return labels[kit] || 'FrameworkForgePatcher PIF';
+            if (!kit || kit === 'none') return 'Core Patches Only';
+            const names = [];
+            if (kit.includes('ffp_pif') || kit.includes('ffp_settings') || kit.includes('+ffp')) names.push('Play Integrity (FrameworkForge)');
+            if (kit.includes('gphotos')) names.push('Google Photos Spoof');
+            if (kit.includes('120fps')) names.push('120FPS Games');
+            if (kit.includes('root_hide') || kit === 'suslabs_framework') names.push('Root Hiding');
+            if (kit.includes('suslabs_settings')) names.push('Sus Labs (Settings.apk)');
+            if (kit === 'suslabs_services') names.push('Sus Labs (services.jar)');
+            if (kit === 'suslabs_miui_services') names.push('Sus Labs (miui-services.jar)');
+            return names.length ? names.join(' + ') : kit;
         }
 
         function updateGithubKitHint() {
@@ -5272,7 +5270,8 @@
             if (list) {
                 const extrasIconMap = {
                     ffp_integrity: ICONS.shield,
-                    gphotos_120fps_smali: ICONS.zap,
+                    gphotos_smali: ICONS.image,
+                    fps120_smali: ICONS.zap,
                     root_hiding: ICONS.lock,
                     suslabs_settings: ICONS.sliders
                 };
@@ -8213,11 +8212,25 @@
                     }
 
                     if (slotKey === 'settings') {
+                        if (patchStMode === 'none') {
+                            log(`[SKIP] ${fileObj.name} -> no Settings.apk toggles enabled (stock kept untouched)`);
+                            continue;
+                        }
                         preparedFiles.push({
                             slotKey, prefix, ext,
                             name: fileObj.name,
                             bytes: new Uint8Array(fileObj.data)
                         });
+                        continue;
+                    }
+
+                    const dexPatchList = (slotKey === 'services' || slotKey === 'miui_services') ? staticBrowserPatches : activePatches;
+                    const needsServerPatch = (slotKey === 'framework' && smaliKitId !== 'none')
+                        || ((slotKey === 'services' || slotKey === 'miui_services') && patchSlServers);
+                    const hasLocalPatchCandidates = dexPatchList.some(p => Array.isArray(p.targets) && p.targets.includes(fileObj.name));
+
+                    if (!needsServerPatch && !hasLocalPatchCandidates) {
+                        log(`[SKIP] ${fileObj.name} -> no enabled toggles target this file (stock kept untouched)`);
                         continue;
                     }
 
@@ -8232,20 +8245,26 @@
 
                     const alignedEntries = [];
                     const entryKeys = Object.keys(jarContent.files).filter(k => !jarContent.files[k].dir);
-                    const dexPatchList = (slotKey === 'services' || slotKey === 'miui_services') ? staticBrowserPatches : activePatches;
+                    let fileDexPatches = 0;
 
                     for (let eIdx = 0; eIdx < entryKeys.length; eIdx++) {
                         const filename = entryKeys[eIdx];
                         const rawBytes = await jarContent.files[filename].async('uint8array');
-                        if (filename.startsWith('classes') && filename.endsWith('.dex')) {
+                        if (filename.startsWith('classes') && filename.endsWith('.dex') && hasLocalPatchCandidates) {
                             setProgress(basePct + slicePct * (0.1 + 0.75 * (eIdx / Math.max(1, entryKeys.length))), `Patching ${fileObj.name} (${filename})...`);
                             await new Promise(r => setTimeout(r, 0));
                             const { bytes: patchedDex, patchedNames } = await patchDexBuffer(rawBytes, dexPatchList, fileObj.name, filename, null);
                             alignedEntries.push({ name: filename, data: patchedDex });
+                            fileDexPatches += patchedNames.length;
                             totalPatchedItems += patchedNames.length;
                         } else {
                             alignedEntries.push({ name: filename, data: rawBytes });
                         }
+                    }
+
+                    if (fileDexPatches === 0 && !needsServerPatch) {
+                        log(`[SKIP] ${fileObj.name} -> 0 matching patches applied (stock kept untouched)`);
+                        continue;
                     }
 
                     const alignedJarBytes = buildZipAlignedJar(alignedEntries);
@@ -8257,7 +8276,7 @@
                 }
 
                 if (preparedFiles.length === 0) {
-                    throw new Error('No supported ROM files queued (add framework.jar, services.jar, miui-services.jar, or Settings.apk).');
+                    throw new Error('Enable at least one toggle that matches your uploaded file(s) before building.');
                 }
 
                 const jobId = `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
@@ -8285,6 +8304,7 @@
                         kit: smaliKitId,
                         api_level: selectedApi,
                         patch_suslabs_servers: patchSlServers,
+                        enable_cn_notif: isCoreGroupEnabled('cn') && !!stagedFiles.miui_services,
                         patch_settings_mode: patchStMode,
                         device_name: devInfo.device_name,
                         device_codename: devInfo.device_codename,

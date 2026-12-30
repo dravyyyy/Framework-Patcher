@@ -587,10 +587,13 @@ export async function onRequest(context) {
       }
 
       const validKits = new Set([
-        'none', 'gphotos', 'gphotos_120fps', 'root_hide', 'gphotos+root_hide', 'gphotos_120fps+root_hide',
-        'suslabs_framework', 'ffp_pif', 'ffp_pif+root_hide', 'ffp_pif+gphotos_120fps',
-        'ffp_pif+gphotos_120fps+root_hide', 'ffp_settings', 'suslabs_settings+ffp',
-        'suslabs_settings', 'suslabs_services', 'suslabs_miui_services'
+        'none', 'gphotos', '120fps', 'gphotos_120fps', 'root_hide',
+        'gphotos+root_hide', '120fps+root_hide', 'gphotos_120fps+root_hide',
+        'suslabs_framework', 'ffp_pif', 'ffp_pif+root_hide', 'ffp_pif+gphotos',
+        'ffp_pif+120fps', 'ffp_pif+gphotos_120fps', 'ffp_pif+gphotos+root_hide',
+        'ffp_pif+120fps+root_hide', 'ffp_pif+gphotos_120fps+root_hide',
+        'ffp_settings', 'suslabs_settings+ffp', 'suslabs_settings',
+        'suslabs_services', 'suslabs_miui_services'
       ]);
       const kit = validKits.has(String(body.kit || '').trim()) ? String(body.kit).trim() : 'gphotos_120fps';
       const apiLevel = String(body.api_level || '37').replace(/[^0-9]/g, '') || '37';
@@ -600,6 +603,7 @@ export async function onRequest(context) {
       const releaseNotes = cleanMeta(body.release_notes, 240);
       const appliedPatches = cleanMeta(body.applied_patches, 300);
       const patchSuslabsServers = body.patch_suslabs_servers ? 'true' : 'false';
+      const enableCnNotif = body.enable_cn_notif ? 'true' : 'false';
       const validSettingsModes = new Set(['auto', 'none', 'suslabs', 'ffp', 'both']);
       const patchSettingsMode = validSettingsModes.has(String(body.patch_settings_mode || 'auto').trim())
         ? String(body.patch_settings_mode || 'auto').trim()
@@ -638,6 +642,7 @@ export async function onRequest(context) {
               kit,
               api_level: apiLevel,
               patch_suslabs_servers: patchSuslabsServers,
+              enable_cn_notif: enableCnNotif,
               patch_settings_mode: patchSettingsMode,
               device_name: deviceName,
               device_codename: deviceCodename,

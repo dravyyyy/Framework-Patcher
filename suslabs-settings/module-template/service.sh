@@ -98,7 +98,7 @@ LOG="$MODDIR/bootloop_guard.log"
       break
     fi
   done
-  if [ -n "$RP_BIN" ] && [ "$(settings get global suslabs_roothide 2>/dev/null | tr -d '\r\n')" != "0" ]; then
+  if [ -f "$MODDIR/.enable_roothide" ] && [ -n "$RP_BIN" ] && [ "$(settings get global suslabs_roothide 2>/dev/null | tr -d '\r\n')" != "0" ]; then
     spoof_if_unsafe() {
       CUR_VAL=$(getprop "$1" 2>/dev/null)
       [ -n "$CUR_VAL" ] && [ "$CUR_VAL" != "$2" ] && "$RP_BIN" -n "$1" "$2" >/dev/null 2>&1
@@ -142,7 +142,7 @@ LOG="$MODDIR/bootloop_guard.log"
   # Note: Play Integrity / PIF properties are managed natively by FrameworksForge/FrameworkForgePatcher
 
   # Automatic CN Notification Keep-Alive (Doze + AppOps + MILLET) when suslabs_cn_notif != 0
-  if [ "$(settings get global suslabs_cn_notif 2>/dev/null)" != "0" ]; then
+  if [ -f "$MODDIR/.enable_cn_notif" ] && [ "$(settings get global suslabs_cn_notif 2>/dev/null)" != "0" ]; then
     for G_PKG in com.google.android.gms com.google.android.gsf com.android.vending; do
       dumpsys deviceidle whitelist "+$G_PKG" >/dev/null 2>&1
       cmd appops set "$G_PKG" RUN_IN_BACKGROUND allow >/dev/null 2>&1

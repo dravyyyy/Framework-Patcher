@@ -24,27 +24,10 @@ on:
         default: ''
         type: string
       kit:
-        description: 'Smali / Extras Kit'
+        description: 'Smali / Extras Kit (e.g. none, gphotos, 120fps, gphotos_120fps, root_hide, ffp_pif)'
         required: false
-        default: 'gphotos_120fps'
-        type: choice
-        options:
-          - none
-          - gphotos
-          - gphotos_120fps
-          - root_hide
-          - gphotos+root_hide
-          - gphotos_120fps+root_hide
-          - suslabs_framework
-          - ffp_pif
-          - ffp_pif+root_hide
-          - ffp_pif+gphotos_120fps
-          - ffp_pif+gphotos_120fps+root_hide
-          - ffp_settings
-          - suslabs_settings+ffp
-          - suslabs_settings
-          - suslabs_services
-          - suslabs_miui_services
+        default: 'none'
+        type: string
       api_level:
         description: 'Target Android API (31=A12/MIUI13, 33=A13, 34=A14, 35=A15, 36=A16, 37=A17/HyperOS4)'
         required: false
@@ -79,6 +62,11 @@ on:
         description: 'Optional Region / Build Notes'
         required: false
         default: ''
+        type: string
+      enable_cn_notif:
+        description: 'Enable CN Notification Keep-Alive in service.sh'
+        required: false
+        default: 'false'
         type: string
       applied_patches:
         description: 'Human-readable list of patches applied in this build'
@@ -395,6 +383,7 @@ jobs:
           KIT: ${{ inputs.kit }}
           API_LVL: ${{ inputs.api_level }}
           PATCH_SL_SERVERS: ${{ inputs.patch_suslabs_servers }}
+          ENABLE_CN_NOTIF: ${{ inputs.enable_cn_notif }}
           PATCH_SETTINGS_MODE: ${{ inputs.patch_settings_mode }}
           ANDROID_VER: ${{ steps.ctx.outputs.android_ver }}
           DEV_SLUG: ${{ steps.ctx.outputs.dev_slug }}
@@ -451,12 +440,12 @@ jobs:
             (
               set -e
               case "$KIT" in
-                gphotos|gphotos_120fps|root_hide|gphotos+root_hide|gphotos_120fps+root_hide|suslabs_framework|ffp_pif|ffp_pif+root_hide|ffp_pif+gphotos_120fps|ffp_pif+gphotos_120fps+root_hide)
-                  DEX_MAX_WORKERS=2 python3 server.py --inject work/framework.jar work/release_out/rom_files/framework.jar --kit "$KIT" --api "$API_LVL"
-                  ;;
-                *)
+                ""|none|ffp_settings|suslabs_settings|suslabs_settings+ffp|suslabs_services|suslabs_miui_services)
                   echo "[i] framework.jar: kit=$KIT — preserving pre-patched archive without Smali injection"
                   cp work/framework.jar work/release_out/rom_files/framework.jar
+                  ;;
+                *)
+                  DEX_MAX_WORKERS=2 python3 server.py --inject work/framework.jar work/release_out/rom_files/framework.jar --kit "$KIT" --api "$API_LVL"
                   ;;
               esac
               cp work/release_out/rom_files/framework.jar work/mod/system/framework/framework.jar
@@ -561,6 +550,12 @@ jobs:
           EOF
           cp suslabs-settings/module-template/customize.sh work/mod/customize.sh
           cp suslabs-settings/module-template/post-fs-data.sh work/mod/post-fs-data.sh
+          case "$KIT" in
+            *root_hide*|suslabs_framework) touch work/mod/.enable_roothide ;;
+          esac
+          if [ "$ENABLE_CN_NOTIF" = "true" ]; then
+            touch work/mod/.enable_cn_notif
+          fi
           cp suslabs-settings/module-template/service.sh work/mod/service.sh
           cp -a suslabs-settings/module-template/META-INF work/mod/META-INF
           cp work/BUILD_INFO.txt work/mod/BUILD_INFO.txt

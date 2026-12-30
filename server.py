@@ -70,14 +70,20 @@ RHU_DESC = "Lcom/internal/RootHideUtils;"
 
 VALID_KITS = (
     "gphotos",
+    "120fps",
     "gphotos_120fps",
     "root_hide",
     "gphotos+root_hide",
+    "120fps+root_hide",
     "gphotos_120fps+root_hide",
     "suslabs_framework",
     "ffp_pif",
     "ffp_pif+root_hide",
+    "ffp_pif+gphotos",
+    "ffp_pif+120fps",
     "ffp_pif+gphotos_120fps",
+    "ffp_pif+gphotos+root_hide",
+    "ffp_pif+120fps+root_hide",
     "ffp_pif+gphotos_120fps+root_hide",
 )
 
@@ -127,7 +133,7 @@ DEX_VERSION_TO_API = {
 # Smali Templates (Android 17 / HyperOS 4 Safe — Zero A14 GMS Spoofing)
 # ---------------------------------------------------------------------------
 
-def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True) -> str:
+def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True, include_gphotos: bool = True) -> str:
     header = """.class public Lcom/internal/PixelPropsUtils;
 .super Ljava/lang/Object;
 
@@ -555,20 +561,9 @@ def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True) 
     const/4 v0, 0x1
     sput v0, Lcom/internal/PixelPropsUtils;->sPhotosState:I"""
 
-    locals_count = 4 if include_120fps else 2
-    body = f"""
-.method public static setProps(Landroid/content/Context;)V
-    .locals {locals_count}
-
-    if-nez p0, :cond_ctx_ok
-    return-void
-
-    :cond_ctx_ok
-    invoke-virtual {{p0}}, Landroid/content/Context;->getPackageName()Ljava/lang/String;
-    move-result-object v0
-    if-eqz v0, :cond_done
-
-    const-string v1, "com.google.android.apps.photos"
+    photos_section = ""
+    if include_gphotos:
+        photos_section = f"""    const-string v1, "com.google.android.apps.photos"
     invoke-virtual {{v0, v1}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
     if-eqz v1, :cond_not_photos
@@ -622,7 +617,22 @@ def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True) 
     sput v0, Lcom/internal/PixelPropsUtils;->sPhotosState:I
     return-void
 
-    :cond_not_photos
+    :cond_not_photos"""
+
+    locals_count = 4 if include_120fps else 2
+    body = f"""
+.method public static setProps(Landroid/content/Context;)V
+    .locals {locals_count}
+
+    if-nez p0, :cond_ctx_ok
+    return-void
+
+    :cond_ctx_ok
+    invoke-virtual {{p0}}, Landroid/content/Context;->getPackageName()Ljava/lang/String;
+    move-result-object v0
+    if-eqz v0, :cond_done
+
+{photos_section}
 {game_branches}
     :cond_done
     return-void
@@ -2874,18 +2884,10 @@ def inject_framework_jar(
         import ffp_bridge
         jar_bytes, ffp_meta = ffp_bridge.patch_framework_with_ffp(jar_bytes, api_level=requested_api)
 
-    include_ppu = kit in (
-        "gphotos", "gphotos_120fps", "gphotos+root_hide", "gphotos_120fps+root_hide",
-        "ffp_pif+gphotos_120fps", "ffp_pif+gphotos_120fps+root_hide",
-    )
-    include_120fps = kit in (
-        "gphotos_120fps", "gphotos_120fps+root_hide",
-        "ffp_pif+gphotos_120fps", "ffp_pif+gphotos_120fps+root_hide",
-    )
-    include_root_hide = kit in (
-        "root_hide", "gphotos+root_hide", "gphotos_120fps+root_hide", "suslabs_framework",
-        "ffp_pif+root_hide", "ffp_pif+gphotos_120fps+root_hide",
-    )
+    include_gphotos = ("gphotos" in kit)
+    include_120fps = ("120fps" in kit)
+    include_ppu = include_gphotos or include_120fps
+    include_root_hide = ("root_hide" in kit) or (kit == "suslabs_framework")
 
     if not use_ffp_pif and not include_ppu and not include_root_hide:
         ok_align, aligned_cnt = verify_zipalign_4(jar_bytes)
@@ -2971,7 +2973,9 @@ def inject_framework_jar(
         target_dex_api = int(profile_cfg.get("dex_api", max(requested_api, 29)))
         compile_api = max(DEX_VERSION_TO_API.get(primary_ver, target_dex_api), target_dex_api)
 
-        dexes_to_patch = {inst_dex, apm_dex}
+        dexes_to_patch = {inst_dex}
+        if include_gphotos or include_root_hide:
+            dexes_to_patch.add(apm_dex)
         if include_root_hide:
             if sysprop_dex and fw_cfg.get("hook_sysprops", True):
                 dexes_to_patch.add(sysprop_dex)
@@ -3051,10 +3055,10 @@ def inject_framework_jar(
                     raise RuntimeError("APKEditor did not produce android/app/ApplicationPackageManager.smali")
                 patched_text, ok_feat, rh_pkg_cnt = hook_apm_smali(
                     apm_smali.read_text(encoding="utf-8"),
-                    include_ppu=include_ppu,
+                    include_ppu=include_gphotos,
                     include_root_hide=include_root_hide,
                 )
-                if include_ppu and not ok_feat:
+                if include_gphotos and not ok_feat:
                     raise RuntimeError("Could not match ApplicationPackageManager.hasSystemFeature(String, int)Z.")
                 if include_root_hide and rh_pkg_cnt == 0:
                     raise RuntimeError("Could not match ApplicationPackageManager package methods for RootHideUtils.")
@@ -3091,7 +3095,7 @@ def inject_framework_jar(
             if include_ppu and dex_name == existing_ppu_dex:
                 ppu_path = smali_out / "com" / "internal" / "PixelPropsUtils.smali"
                 ppu_path.parent.mkdir(parents=True, exist_ok=True)
-                ppu_path.write_text(build_pixel_props_smali(include_120fps), encoding="utf-8")
+                ppu_path.write_text(build_pixel_props_smali(include_120fps, include_gphotos=include_gphotos), encoding="utf-8")
                 l_ppu_ip = True
 
             if include_root_hide and dex_name == existing_rhu_dex:
@@ -3150,7 +3154,7 @@ def inject_framework_jar(
         if need_ppu_compile and need_rhu_compile and not can_reuse_ppu and not can_reuse_rhu:
             shared_dir = tmp_dir / "smali_helpers"
             (shared_dir / "com" / "internal").mkdir(parents=True, exist_ok=True)
-            (shared_dir / "com" / "internal" / "PixelPropsUtils.smali").write_text(build_pixel_props_smali(include_120fps), encoding="utf-8")
+            (shared_dir / "com" / "internal" / "PixelPropsUtils.smali").write_text(build_pixel_props_smali(include_120fps, include_gphotos=include_gphotos), encoding="utf-8")
             (shared_dir / "com" / "internal" / "RootHideUtils.smali").write_text(build_root_hide_smali(requested_api), encoding="utf-8")
             shared_dex = f"classes{next_idx}.dex"
             next_idx += 1
@@ -3164,7 +3168,7 @@ def inject_framework_jar(
             if need_ppu_compile:
                 ppu_dir = tmp_dir / "smali_ppu"
                 (ppu_dir / "com" / "internal").mkdir(parents=True, exist_ok=True)
-                (ppu_dir / "com" / "internal" / "PixelPropsUtils.smali").write_text(build_pixel_props_smali(include_120fps), encoding="utf-8")
+                (ppu_dir / "com" / "internal" / "PixelPropsUtils.smali").write_text(build_pixel_props_smali(include_120fps, include_gphotos=include_gphotos), encoding="utf-8")
                 if can_reuse_ppu:
                     ppu_target_dex = existing_ppu_dex
                 else:
