@@ -598,6 +598,7 @@ export async function onRequest(context) {
       const deviceCodename = cleanMeta(body.device_codename, 40);
       const romVersion = cleanMeta(body.rom_version, 80);
       const releaseNotes = cleanMeta(body.release_notes, 240);
+      const appliedPatches = cleanMeta(body.applied_patches, 300);
       const patchSuslabsServers = body.patch_suslabs_servers ? 'true' : 'false';
       const validSettingsModes = new Set(['auto', 'none', 'suslabs', 'ffp', 'both']);
       const patchSettingsMode = validSettingsModes.has(String(body.patch_settings_mode || 'auto').trim())
@@ -641,7 +642,8 @@ export async function onRequest(context) {
               device_name: deviceName,
               device_codename: deviceCodename,
               rom_version: romVersion,
-              release_notes: releaseNotes
+              release_notes: releaseNotes,
+              applied_patches: appliedPatches
             }
           })
         }

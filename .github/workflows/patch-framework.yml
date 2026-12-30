@@ -80,6 +80,11 @@ on:
         required: false
         default: ''
         type: string
+      applied_patches:
+        description: 'Human-readable list of patches applied in this build'
+        required: false
+        default: ''
+        type: string
 
 jobs:
   patch:
@@ -173,6 +178,7 @@ jobs:
           DEVICE_CODENAME: ${{ inputs.device_codename }}
           ROM_VERSION: ${{ inputs.rom_version }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
+          APPLIED_PATCHES: ${{ inputs.applied_patches }}
         run: |
           python3 - << 'PYEOF'
           import os, re
@@ -185,6 +191,21 @@ jobs:
           codename = re.sub(r"[\r\n]+", " ", (os.environ.get("DEVICE_CODENAME") or "").strip())[:40]
           rom_ver = re.sub(r"[\r\n]+", " ", (os.environ.get("ROM_VERSION") or "").strip())[:80]
           notes = re.sub(r"[\r\n]+", " ", (os.environ.get("RELEASE_NOTES") or "").strip())[:240]
+          raw_patches = re.sub(r"[\r\n|]+", " ", (os.environ.get("APPLIED_PATCHES") or "").strip())[:300]
+          if not raw_patches:
+              kit_val = (os.environ.get("KIT") or "").strip()
+              derived = []
+              if "ffp_pif" in kit_val or "ffp_settings" in kit_val or "+ffp" in kit_val:
+                  derived.append("Play Integrity (FrameworkForge)")
+              if "gphotos_120fps" in kit_val:
+                  derived.append("Google Photos + 120FPS Games")
+              elif "gphotos" in kit_val:
+                  derived.append("Google Photos")
+              if "root_hide" in kit_val or kit_val == "suslabs_framework":
+                  derived.append("Root Hiding")
+              if "suslabs" in kit_val:
+                  derived.append("Sus Labs")
+              raw_patches = ", ".join(derived) if derived else "Core Patches" 
 
           slug_src = codename or dev_name or "device"
           dev_slug = re.sub(r"[^a-zA-Z0-9._-]+", "-", slug_src.lower()).strip("-._") or "device"
@@ -210,6 +231,7 @@ jobs:
               fout.write(f"rom_version={rom_ver or 'Stock ROM'}\n")
               fout.write(f"release_notes={notes}\n")
               fout.write(f"release_title={release_title}\n")
+              fout.write(f"patches_summary={raw_patches}\n")
           print(f"Release title: {release_title} (slug={dev_slug}, api={api})")
           PYEOF
 
@@ -380,6 +402,7 @@ jobs:
           DEV_CODENAME: ${{ steps.ctx.outputs.dev_codename }}
           ROM_VERSION: ${{ steps.ctx.outputs.rom_version }}
           RELEASE_NOTES: ${{ steps.ctx.outputs.release_notes }}
+          PATCHES_SUMMARY: ${{ steps.ctx.outputs.patches_summary }}
           RUN_NUM: ${{ github.run_number }}
           RUN_ID: ${{ github.run_id }}
           REPO: ${{ github.repository }}
@@ -514,6 +537,7 @@ jobs:
           Device: ${DEV_NAME} (${DEV_CODENAME})
           ROM / OS Version: ${ROM_VERSION}
           Android Version: Android ${ANDROID_VER} (API ${API_LVL})
+          Patches Applied: ${PATCHES_SUMMARY}
           Kit: ${KIT}
           Notes: ${RELEASE_NOTES:-None}
           Workflow Run: https://github.com/${REPO}/actions/runs/${RUN_ID}
@@ -556,6 +580,7 @@ jobs:
           DEV_CODENAME: ${{ steps.ctx.outputs.dev_codename }}
           ROM_VERSION: ${{ steps.ctx.outputs.rom_version }}
           RELEASE_NOTES: ${{ steps.ctx.outputs.release_notes }}
+          PATCHES_SUMMARY: ${{ steps.ctx.outputs.patches_summary }}
           RELEASE_TITLE: ${{ steps.ctx.outputs.release_title }}
           RUN_NUM: ${{ github.run_number }}
           RUN_ID: ${{ github.run_id }}
@@ -563,7 +588,7 @@ jobs:
         run: |
           set -e
           TAG="${DEV_SLUG}-a${ANDROID_VER}-${RUN_ID}"
-          FILES_LIST=$(ls -1 work/release_out/rom_files/ | paste -sd ', ' -)
+          FILES_LIST=$(ls -1 work/release_out/rom_files/ | awk 'NR>1{printf ", "} {printf "%s", $0}')
 
           cat > work/release_notes.md <<EOF
           ### Device & Build Details
@@ -575,6 +600,7 @@ jobs:
           | **ROM / OS Version** | ${ROM_VERSION} |
           | **Android Version** | Android ${ANDROID_VER} (API ${API_LVL}) |
           | **Patched Files** | \`${FILES_LIST}\` |
+          | **Patches Applied** | ${PATCHES_SUMMARY} |
           | **Extras / Kit** | \`${KIT}\` |
           | **Notes** | ${RELEASE_NOTES:-None} |
           | **Workflow Run** | [Build #${RUN_NUM}](https://github.com/${REPO}/actions/runs/${RUN_ID}) |

@@ -4472,6 +4472,37 @@
             }
         }
 
+        function buildAppliedPatchesSummary(apiNum, slotKeys) {
+            const slots = slotKeys instanceof Set ? slotKeys : new Set(slotKeys || []);
+            const has = (k) => slots.has(k);
+            const names = [];
+
+            const groupTargets = {
+                corepatch: ['framework', 'services', 'miui_services'],
+                secure: ['services', 'miui_services'],
+                cn: ['miui_services']
+            };
+            for (const g of getApplicableCoreGroups(apiNum)) {
+                if (!isCoreGroupEnabled(g.id)) continue;
+                const req = groupTargets[g.id] || [];
+                if (req.some(has)) names.push(g.title);
+            }
+
+            if (isExtraPatchEnabled('gphotos_120fps_smali') && has('framework')) {
+                names.push('Google Photos + 120FPS Games');
+            }
+            if (isExtraPatchEnabled('root_hiding') && has('framework')) {
+                names.push('Root Hiding');
+            }
+            if (apiNum > 32 && isExtraPatchEnabled('ffp_integrity') && (has('framework') || has('settings'))) {
+                names.push('Play Integrity (FrameworkForge)');
+            }
+            if (apiNum > 32 && isExtraPatchEnabled('suslabs_settings') && (has('settings') || has('services') || has('miui_services') || has('framework'))) {
+                names.push('Sus Labs');
+            }
+            return names.length > 0 ? names.join(', ') : 'None';
+        }
+
         function startReleasePolling(prevRunId, triggeredAt, actionsUrl, releasesUrl, devInfo, labelText) {
             stopGithubPolling(true);
             ghPollActive = true;
@@ -4651,6 +4682,8 @@
                 payload.framework_url = rawUrl;
                 payload.kit = resolveSelectedSmaliKit(apiNum <= 32 ? 'gphotos_120fps' : 'ffp_pif+gphotos_120fps+root_hide');
             }
+
+            payload.applied_patches = formatSmaliKitLabel(payload.kit);
 
             stopGithubPolling(true);
             if (runBtn) {
@@ -8146,7 +8179,8 @@
                         device_name: devInfo.device_name,
                         device_codename: devInfo.device_codename,
                         rom_version: devInfo.rom_version,
-                        release_notes: devInfo.release_notes
+                        release_notes: devInfo.release_notes,
+                        applied_patches: buildAppliedPatchesSummary(selectedApiNum, new Set(Object.keys(stagedFiles)))
                     })
                 });
                 const dispData = await safeParseJson(dispRes);
