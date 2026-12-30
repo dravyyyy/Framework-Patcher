@@ -3319,19 +3319,19 @@
                 <div class="device-info-grid">
                     <label class="field-label">
                         <span>Device Name<span class="req-star">*</span></span>
-                        <input type="text" class="soft-input" id="dev-name" placeholder="e.g. Redmi K50i" maxlength="80" oninput="saveDeviceInfo()">
+                        <input type="text" class="soft-input" id="dev-name" autocomplete="off" placeholder="e.g. Redmi K50i" maxlength="80" oninput="saveDeviceInfo()">
                     </label>
                     <label class="field-label">
                         <span>Codename<span class="req-star">*</span></span>
-                        <input type="text" class="soft-input mono" id="dev-codename" placeholder="e.g. xaga" maxlength="40" oninput="saveDeviceInfo()">
+                        <input type="text" class="soft-input mono" id="dev-codename" autocomplete="off" placeholder="e.g. xaga" maxlength="40" oninput="saveDeviceInfo()">
                     </label>
                     <label class="field-label">
                         <span>ROM / OS Version<span class="req-star">*</span></span>
-                        <input type="text" class="soft-input" id="dev-rom-version" placeholder="e.g. MIUI 13.0.14 CN" maxlength="80" oninput="saveDeviceInfo()">
+                        <input type="text" class="soft-input" id="dev-rom-version" autocomplete="off" placeholder="e.g. MIUI 13.0.14 CN" maxlength="80" oninput="saveDeviceInfo()">
                     </label>
                     <label class="field-label">
                         <span>Region / Notes</span>
-                        <input type="text" class="soft-input" id="dev-notes" placeholder="Optional (e.g. CN / Global)" maxlength="200" oninput="saveDeviceInfo()">
+                        <input type="text" class="soft-input" id="dev-notes" autocomplete="off" placeholder="Optional (e.g. CN / Global)" maxlength="200" oninput="saveDeviceInfo()">
                     </label>
                 </div>
             </div>
@@ -3349,7 +3349,7 @@
                 </div>
                 <div class="gh-action-box" id="gh-action-box">
                     <div class="backend-input-row">
-                        <input type="url" class="soft-input" id="gh-framework-url" placeholder="Direct HTTPS URL (or upload files in 01)" oninput="saveGhUrl()" onkeydown="if(event.key==='Enter') triggerGithubWorkflow()">
+                        <input type="url" class="soft-input" id="gh-framework-url" autocomplete="off" placeholder="Direct HTTPS URL (or upload files in 01)" oninput="saveGhUrl()" onkeydown="if(event.key==='Enter') triggerGithubWorkflow()">
                         <button type="button" class="btn btn-extras btn-sm" id="gh-run-btn" onclick="triggerGithubWorkflow()">Run &amp; Release</button>
                     </div>
                     <span class="backend-hint" id="gh-kit-hint">Builds publish automatically to GitHub Releases</span>
@@ -4015,9 +4015,9 @@
         };
 
         const CORE_PATCH_GROUPS = [
-            { id: 'corepatch', icon: ICONS.shield, title: 'CorePatch & DSV',     sub: 'Signature bypass, downgrades & system updates', defaultChecked: true },
-            { id: 'secure',    icon: ICONS.eyeOff, title: 'Secure Flag',         sub: 'Allow screenshots & display capture',           defaultChecked: true },
-            { id: 'cn',        icon: ICONS.bell,   title: 'CN Notification Fix', sub: 'Push wake, cold-start & freezer bypass',        defaultChecked: true }
+            { id: 'corepatch', icon: ICONS.shield, title: 'CorePatch & DSV',     sub: 'Signature bypass, downgrades & system updates', defaultChecked: false },
+            { id: 'secure',    icon: ICONS.eyeOff, title: 'Secure Flag',         sub: 'Allow screenshots & display capture',           defaultChecked: false },
+            { id: 'cn',        icon: ICONS.bell,   title: 'CN Notification Fix', sub: 'Push wake, cold-start & freezer bypass',        defaultChecked: false }
         ];
 
         const PATCH_CATEGORIES = [
@@ -4170,26 +4170,34 @@
             };
         }
 
-        function saveDeviceInfo() {
-            const d = getDeviceInfo();
-            safeStorageSet('corepatch_dev_name', d.device_name);
-            safeStorageSet('corepatch_dev_codename', d.device_codename);
-            safeStorageSet('corepatch_dev_rom', d.rom_version);
-            safeStorageSet('corepatch_dev_notes', d.release_notes);
+        function saveDeviceInfo() {}
+
+        function resetUiOnRefresh() {
+            CORE_PATCH_GROUPS.forEach(g => { coreGroupState[g.id] = false; });
+            PATCH_CATALOG.filter(p => p.group === 'extras').forEach(p => { extraPatchState[p.id] = false; });
+            susLabsAutoEnabledIds.clear();
+
+            const clearIds = [
+                'dev-name', 'dev-codename', 'dev-rom-version', 'dev-notes',
+                'gh-framework-url', 'cloud-url-framework', 'cloud-url-services',
+                'cloud-url-miui-services', 'cloud-url-settings'
+            ];
+            for (const id of clearIds) {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            }
+            for (const key of [
+                'corepatch_dev_name', 'corepatch_dev_codename',
+                'corepatch_dev_rom', 'corepatch_dev_notes', 'corepatch_gh_fw_url'
+            ]) {
+                try { localStorage.removeItem(key); } catch (_) {}
+            }
+            document.querySelectorAll('details').forEach(d => { d.open = false; });
+            updatePatchCountBadge();
         }
 
         function loadDeviceInfo() {
-            const map = [
-                ['dev-name', 'corepatch_dev_name'],
-                ['dev-codename', 'corepatch_dev_codename'],
-                ['dev-rom-version', 'corepatch_dev_rom'],
-                ['dev-notes', 'corepatch_dev_notes']
-            ];
-            for (const [id, key] of map) {
-                const el = document.getElementById(id);
-                const val = safeStorageGet(key);
-                if (el && val) el.value = val;
-            }
+            resetUiOnRefresh();
         }
 
         function requireDeviceInfo() {
@@ -4324,10 +4332,7 @@
             if (smaliEngineMode === 'server') checkBackendHealth(false);
         }
 
-        function saveGhUrl() {
-            const el = document.getElementById('gh-framework-url');
-            if (el) safeStorageSet('corepatch_gh_fw_url', el.value.trim());
-        }
+        function saveGhUrl() {}
 
         async function safeParseJson(res) {
             const raw = await res.text();
@@ -5248,7 +5253,6 @@
             if (newApiNum <= 32) {
                 extraPatchState['ffp_integrity'] = false;
                 extraPatchState['suslabs_settings'] = false;
-                extraPatchState['gphotos_120fps_smali'] = true;
             }
         }
 
@@ -6435,13 +6439,14 @@
                 onVersionChange();
             }
             enforceLockedModuleInfo();
-            window.addEventListener('pageshow', () => { updatePatchCountBadge(); });
+            window.addEventListener('pageshow', () => { resetUiOnRefresh(); setTimeout(resetUiOnRefresh, 0); });
 
             const bUrlEl = document.getElementById('backend-url');
             if (bUrlEl) bUrlEl.value = getDefaultBackendUrl();
             loadDeviceInfo();
+            setTimeout(resetUiOnRefresh, 0);
             const ghUrlEl = document.getElementById('gh-framework-url');
-            if (ghUrlEl) ghUrlEl.value = safeStorageGet('corepatch_gh_fw_url') || '';
+            if (ghUrlEl) ghUrlEl.value = '';
             setSmaliMode(smaliEngineMode);
             setupInteractiveEffects();
 
