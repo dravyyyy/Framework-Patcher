@@ -3911,7 +3911,7 @@
                 group: 'cn',
                 default: true,
                 classNames: ['Lcom/android/server/am/BroadcastQueueModernStubImpl;', 'Lcom/android/server/am/BroadcastQueueImpl;', 'Lcom/android/server/am/MiuiBroadcastQueueImpl;'],
-                methodNames: ['checkApplicationAutoStart', 'checkReceiverAppDealBroadcast'],
+                methodNames: ['checkApplicationAutoStart'],
                 returnType: 'Z',
                 patchType: 'const/4_1'
             },
@@ -3931,41 +3931,46 @@
             {
                 id: 'cn_coldstart_service',
                 title: 'Cold-Start Services',
-                sub: 'Allows background services and process restarts on wake (A12–A17)',
+                sub: 'Allows background services, AutoStart & process restarts (A12–A17)',
                 targets: ['miui-services.jar'],
                 group: 'cn',
                 default: true,
                 classNames: [
+                    'Lcom/android/server/am/AutoStartManagerService;',
                     'Lcom/android/server/am/AutoStartManagerServiceStubImpl;',
                     'Lcom/miui/server/am/AutoStartManagerServiceStubImpl;',
-                    'Lcom/android/server/am/ProcessStarter;'
+                    'Lcom/android/server/am/ProcessStarter;',
+                    'Lcom/android/server/am/ProcessManagerService;'
                 ],
-                methodNames: ['isAllowStartService', 'canRestartServiceLocked', 'isAllowStartApp', 'isAllowStartProcess', 'isAllowRestartProcessLock'],
+                methodNames: ['isAllowStartService', 'canRestartServiceLocked', 'isAllowStartApp', 'isAllowStartProcess', 'isAllowRestartProcessLock', 'isAllowAutoStart'],
                 returnType: 'Z',
                 patchType: 'const/4_1'
             },
             {
                 id: 'cn_no_forcestop',
-                title: 'Prevent Background Force-Stop',
-                sub: 'Stops MIUI/HyperOS from forcing idle apps into FLAG_STOPPED (A12–A17)',
+                title: 'Prevent Background Force-Stop & WakePath Block',
+                sub: 'Stops force-stop, restart intercepts, broadcast stops & WakePath blocks (A12–A17)',
                 targets: ['miui-services.jar'],
                 group: 'cn',
                 default: true,
-                classNames: ['Lcom/android/server/am/ProcessManagerService;'],
-                methodName: 'isForceStopEnable',
+                classNames: [
+                    'Lcom/android/server/am/ProcessManagerService;',
+                    'Lcom/android/server/am/BroadcastQueueImpl;',
+                    'Lmiui/security/WakePathChecker;'
+                ],
+                methodNames: ['isForceStopEnable', 'interceptAppRestartIfNeeded', 'shouldStopBroadcastDispatch', 'matchWakePathRule'],
                 returnType: 'Z',
                 patchType: 'const/4_0'
             },
             {
                 id: 'cn_smartpower_intercept',
                 title: 'Disable SmartPower Intercept',
-                sub: 'Stops SmartPower from dropping idle pushes, services, and alarms (A13–A17)',
+                sub: 'Stops SmartPower from blacklisting or dropping pushes, services & alarms (A12–A17)',
                 targets: ['miui-services.jar'],
                 group: 'cn',
-                minApi: 33,
                 default: true,
                 classNames: ['Lcom/miui/server/smartpower/SmartPowerPolicyManager;'],
-                methodNames: ['shouldInterceptBroadcast', 'shouldInterceptService', 'shouldInterceptAlarm', 'shouldInterceptProvider'],
+                methodNames: ['isBroadcastBlackList', 'shouldInterceptBroadcast', 'shouldInterceptService', 'shouldInterceptAlarm', 'shouldInterceptProvider'],
                 returnType: 'Z',
                 patchType: 'const/4_0'
             },
@@ -4184,6 +4189,11 @@
             'Lcom/miui/server/smartpower/SmartPowerService;',
             'Lcom/miui/server/smartpower/SmartPowerSettings;',
             'Lcom/miui/whetstone/PowerKeeperPolicy;',
+            'Lcom/android/server/am/AutoStartManagerService;',
+            'Lcom/miui/server/greeze/DomesticPolicyManager;',
+            'Lcom/miui/server/greeze/InternationalPolicyManager;',
+            'Lcom/miui/server/WakePathChecker;',
+            'Lmiui/security/WakePathChecker;',
             'Lmiui/app/ActivitySecurityHelper;'
         ]);
 

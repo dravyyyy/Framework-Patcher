@@ -135,19 +135,7 @@
     {
       "class": "Lcom/android/server/am/BroadcastQueueImpl;",
       "methods": [
-        "checkApplicationAutoStart",
-        "checkReceiverAppDealBroadcast"
-      ],
-      "ret": "Z",
-      "flag": "isCnNotifEnabled",
-      "result": "true",
-      "bucket": "cn_notif"
-    },
-    {
-      "class": "Lcom/android/server/am/MiuiBroadcastQueueImpl;",
-      "methods": [
-        "checkApplicationAutoStart",
-        "checkReceiverAppDealBroadcast"
+        "checkApplicationAutoStart"
       ],
       "ret": "Z",
       "flag": "isCnNotifEnabled",
@@ -157,46 +145,18 @@
     {
       "class": "Lcom/android/server/am/BroadcastQueueImpl;",
       "methods": [
-        "updateBlockBroadcast"
-      ],
-      "ret": "V",
-      "flag": "isCnNotifEnabled",
-      "result": "void",
-      "bucket": "cn_notif"
-    },
-    {
-      "class": "Lcom/android/server/am/AutoStartManagerServiceStubImpl;",
-      "methods": [
-        "isAllowStartService",
-        "canRestartServiceLocked",
-        "isAllowStartApp",
-        "isAllowStartProcess"
+        "shouldStopBroadcastDispatch"
       ],
       "ret": "Z",
       "flag": "isCnNotifEnabled",
-      "result": "true",
+      "result": "false",
       "bucket": "cn_notif"
     },
     {
-      "class": "Lcom/miui/server/am/AutoStartManagerServiceStubImpl;",
+      "class": "Lcom/android/server/am/AutoStartManagerService;",
       "methods": [
         "isAllowStartService",
-        "canRestartServiceLocked",
-        "isAllowStartApp",
-        "isAllowStartProcess"
-      ],
-      "ret": "Z",
-      "flag": "isCnNotifEnabled",
-      "result": "true",
-      "bucket": "cn_notif"
-    },
-    {
-      "class": "Lcom/android/server/am/ProcessStarter;",
-      "methods": [
-        "isAllowStartService",
-        "canRestartServiceLocked",
-        "isAllowStartApp",
-        "isAllowStartProcess"
+        "canRestartServiceLocked"
       ],
       "ret": "Z",
       "flag": "isCnNotifEnabled",
@@ -206,7 +166,38 @@
     {
       "class": "Lcom/android/server/am/ProcessManagerService;",
       "methods": [
-        "isForceStopEnable"
+        "isAllowAutoStart"
+      ],
+      "ret": "Z",
+      "flag": "isCnNotifEnabled",
+      "result": "true",
+      "bucket": "cn_notif"
+    },
+    {
+      "class": "Lcom/android/server/am/ProcessManagerService;",
+      "methods": [
+        "isForceStopEnable",
+        "interceptAppRestartIfNeeded"
+      ],
+      "ret": "Z",
+      "flag": "isCnNotifEnabled",
+      "result": "false",
+      "bucket": "cn_notif"
+    },
+    {
+      "class": "Lcom/miui/server/smartpower/SmartPowerPolicyManager;",
+      "methods": [
+        "isBroadcastBlackList"
+      ],
+      "ret": "Z",
+      "flag": "isCnNotifEnabled",
+      "result": "false",
+      "bucket": "cn_notif"
+    },
+    {
+      "class": "Lmiui/security/WakePathChecker;",
+      "methods": [
+        "matchWakePathRule"
       ],
       "ret": "Z",
       "flag": "isCnNotifEnabled",
@@ -216,17 +207,7 @@
     {
       "class": "Lcom/miui/server/greeze/GreezeManagerService;",
       "methods": [
-        "isGmsApp"
-      ],
-      "ret": "Z",
-      "flag": "isCnNotifEnabled",
-      "result": "false",
-      "bucket": "cn_notif"
-    },
-    {
-      "class": "Lcom/miui/server/greeze/AurogonImmobulusMode;",
-      "methods": [
-        "isGmsApp"
+        "isEnable"
       ],
       "ret": "Z",
       "flag": "isCnNotifEnabled",
