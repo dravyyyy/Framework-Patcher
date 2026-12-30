@@ -1,8 +1,22 @@
-ui_print "*************************************************"
-ui_print "   Sus Labs v1.0.1 + FrameworkForgePatcher (Credits: FrameworksForge)"
-ui_print "   Zero Extra APK (Native inside Settings.apk)"
-ui_print "   Bootloop Auto-Disable Guard: ENABLED"
-ui_print "*************************************************"
+P_DSV="OFF"; P_COREPATCH="OFF"; P_SECURE="OFF"; P_CN_NOTIF="OFF"
+P_GPHOTOS="OFF"; P_120FPS="OFF"; P_ROOTHIDE="OFF"; P_INTEGRITY="OFF"; P_SUSLABS="OFF"
+[ -f "$MODPATH/patches.env" ] && . "$MODPATH/patches.env"
+
+ui_print "**************************************"
+ui_print "  Framework-Patcher v1.0.1"
+ui_print "  Bootloop Guard: ENABLED"
+ui_print "**************************************"
+ui_print "  Patches in this build:"
+ui_print "  - Framework DSV   : $P_DSV"
+ui_print "  - CorePatch       : $P_COREPATCH"
+ui_print "  - Secure Flag     : $P_SECURE"
+ui_print "  - CN Notification : $P_CN_NOTIF"
+ui_print "  - Google Photos   : $P_GPHOTOS"
+ui_print "  - 120FPS Games    : $P_120FPS"
+ui_print "  - Root Hiding     : $P_ROOTHIDE"
+ui_print "  - Play Integrity  : $P_INTEGRITY"
+ui_print "  - Sus Labs        : $P_SUSLABS"
+ui_print "**************************************"
 
 # 1. Auto-align miui-services.jar path (MIUI 13 /system/framework vs HyperOS /system/system_ext/framework)
 if [ -f "$MODPATH/system/system_ext/framework/miui-services.jar" ] && [ ! -f "/system/system_ext/framework/miui-services.jar" ] && [ ! -f "/system_ext/framework/miui-services.jar" ] && [ -f "/system/framework/miui-services.jar" ]; then
@@ -57,13 +71,13 @@ if [ -f "$MODPATH/system/framework/framework.jar" ]; then
     mkdir -p "$MODPATH/system/lib64"
     unzip -p "$MODPATH/system/framework/framework.jar" "ffp/lib64/libnativespoof.so" > "$MODPATH/system/lib64/libnativespoof.so" 2>/dev/null
     chmod 0644 "$MODPATH/system/lib64/libnativespoof.so" 2>/dev/null
-    ui_print "Staged FrameworkForgePatcher -> /system/lib64/libnativespoof.so"
+    ui_print "Staged native spoof lib -> /system/lib64/libnativespoof.so"
   fi
   if unzip -l "$MODPATH/system/framework/framework.jar" 2>/dev/null | grep -q "ffp/lib/libnativespoof.so"; then
     mkdir -p "$MODPATH/system/lib"
     unzip -p "$MODPATH/system/framework/framework.jar" "ffp/lib/libnativespoof.so" > "$MODPATH/system/lib/libnativespoof.so" 2>/dev/null
     chmod 0644 "$MODPATH/system/lib/libnativespoof.so" 2>/dev/null
-    ui_print "Staged FrameworkForgePatcher -> /system/lib/libnativespoof.so"
+    ui_print "Staged native spoof lib -> /system/lib/libnativespoof.so"
   fi
 fi
 
@@ -180,4 +194,8 @@ else
 fi
 rm -rf /data/misc/apexdata/com.android.art/dalvik-cache/*
 rm -rf /data/system/package_cache/*
-ui_print "Done! Reboot and open Settings -> Sus Labs."
+if [ "$P_SUSLABS" = "ON" ]; then
+  ui_print "Done! Reboot and open Settings -> Sus Labs."
+else
+  ui_print "Done! Reboot to apply patches."
+fi

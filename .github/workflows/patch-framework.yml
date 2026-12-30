@@ -548,6 +548,31 @@ jobs:
           author=susdraven
           description=${DEV_NAME} (${DEV_CODENAME}) | ${ROM_VERSION} | Android ${ANDROID_VER} (API ${API_LVL}, kit: ${KIT})
           EOF
+          has_tok() { case ",$1," in *"$2"*) return 0 ;; *) return 1 ;; esac; }
+          P_DSV="OFF";       has_tok "$PATCHES_SUMMARY" "DSV" && P_DSV="ON" || true
+          P_COREPATCH="OFF"; has_tok "$PATCHES_SUMMARY" "CorePatch" && P_COREPATCH="ON" || true
+          P_SECURE="OFF";    has_tok "$PATCHES_SUMMARY" "Secure Flag" && P_SECURE="ON" || true
+          P_CN_NOTIF="OFF";  { [ "$ENABLE_CN_NOTIF" = "true" ] || has_tok "$PATCHES_SUMMARY" "CN Notification"; } && P_CN_NOTIF="ON" || true
+          P_GPHOTOS="OFF";   { has_tok "$KIT" "gphotos" || has_tok "$PATCHES_SUMMARY" "Google Photos"; } && P_GPHOTOS="ON" || true
+          P_120FPS="OFF";    { has_tok "$KIT" "120fps" || has_tok "$PATCHES_SUMMARY" "120FPS"; } && P_120FPS="ON" || true
+          P_ROOTHIDE="OFF";  { has_tok "$KIT" "root_hide" || [ "$KIT" = "suslabs_framework" ] || has_tok "$PATCHES_SUMMARY" "Root Hiding"; } && P_ROOTHIDE="ON" || true
+          P_INTEGRITY="OFF"
+          P_SUSLABS="OFF"
+          if [ "$API_LVL" -gt 32 ] 2>/dev/null; then
+            { has_tok "$KIT" "ffp" || [ "$ST_MODE" = "ffp" ] || [ "$ST_MODE" = "both" ] || has_tok "$PATCHES_SUMMARY" "Play Integrity"; } && P_INTEGRITY="ON" || true
+            { [ "$ST_MODE" = "suslabs" ] || [ "$ST_MODE" = "both" ] || [ "$PATCH_SL_SERVERS" = "true" ] || has_tok "$PATCHES_SUMMARY" "Sus Labs"; } && P_SUSLABS="ON" || true
+          fi
+          cat > work/mod/patches.env <<EOF
+          P_DSV=${P_DSV}
+          P_COREPATCH=${P_COREPATCH}
+          P_SECURE=${P_SECURE}
+          P_CN_NOTIF=${P_CN_NOTIF}
+          P_GPHOTOS=${P_GPHOTOS}
+          P_120FPS=${P_120FPS}
+          P_ROOTHIDE=${P_ROOTHIDE}
+          P_INTEGRITY=${P_INTEGRITY}
+          P_SUSLABS=${P_SUSLABS}
+          EOF
           cp suslabs-settings/module-template/customize.sh work/mod/customize.sh
           cp suslabs-settings/module-template/post-fs-data.sh work/mod/post-fs-data.sh
           case "$KIT" in
