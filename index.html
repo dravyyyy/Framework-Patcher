@@ -3235,6 +3235,41 @@ html, body {
     opacity: 0.78;
 }
 /* VER-PLACEHOLDER-CSS-END */
+
+/* VER-MOBILE-ICON-CSS-START */
+#topSetupCard .top-setup-ver {
+    position: relative !important;
+    z-index: 100 !important;
+}
+#topSetupCard .top-setup-dev {
+    position: relative !important;
+    z-index: 1 !important;
+}
+#topSetupCard .top-setup-ver [role="listbox"],
+#topSetupCard .top-setup-ver [class*="menu"],
+#topSetupCard .top-setup-ver [class*="options"],
+#topSetupCard .top-setup-ver [class*="list"] {
+    z-index: 300 !important;
+    background-color: var(--bg-elevated, var(--card-bg, #141418)) !important;
+    backdrop-filter: none !important;
+}
+html[data-theme="light"] #topSetupCard .top-setup-ver [role="listbox"],
+html[data-theme="light"] #topSetupCard .top-setup-ver [class*="menu"],
+html[data-theme="light"] #topSetupCard .top-setup-ver [class*="options"],
+html[data-theme="light"] #topSetupCard .top-setup-ver [class*="list"],
+body.light #topSetupCard .top-setup-ver [role="listbox"],
+body.light #topSetupCard .top-setup-ver [class*="menu"],
+body.light #topSetupCard .top-setup-ver [class*="options"],
+body.light #topSetupCard .top-setup-ver [class*="list"] {
+    background-color: #ffffff !important;
+}
+.ver-mobile-svg {
+    width: 16px;
+    height: 16px;
+    display: block;
+    flex-shrink: 0;
+}
+/* VER-MOBILE-ICON-CSS-END */
 </style>
 </head>
 <body>
@@ -8819,6 +8854,116 @@ html, body {
     }
 })();
 /* VER-PLACEHOLDER-END */
+</script>
+
+<script>
+/* VER-MOBILE-ICON-JS-START */
+(function () {
+    var MOBILE_SVG =
+        '<svg class="ver-mobile-svg" viewBox="0 0 24 24" width="16" height="16" ' +
+        'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
+        'stroke-linejoin="round" aria-hidden="true">' +
+        '<rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>' +
+        '<circle cx="12" cy="18" r="1" fill="currentColor" stroke="none"></circle>' +
+        '</svg>';
+
+    function getVerRoot() {
+        return document.querySelector('#topSetupCard .top-setup-ver');
+    }
+
+    function replaceTriggerIcon(verRoot, menu) {
+        var trigger = verRoot.querySelector('button, [role="button"], [class*="trigger"], [class*="select-btn"], [class*="selected"]') || verRoot;
+        if (menu && trigger.contains(menu)) {
+            var btn = verRoot.querySelector('button, [role="button"]');
+            if (btn && !btn.contains(menu)) trigger = btn;
+        }
+        var svgs = trigger.querySelectorAll('svg');
+        for (var i = 0; i < svgs.length; i++) {
+            var svg = svgs[i];
+            if (menu && menu.contains(svg)) continue;
+            if (svg.classList.contains('ver-mobile-svg')) return;
+            var cls = (svg.getAttribute('class') || '') + ' ' + (svg.parentElement ? (svg.parentElement.getAttribute('class') || '') : '');
+            if (/chevron|arrow|caret/i.test(cls)) continue;
+            svg.outerHTML = MOBILE_SVG;
+            return;
+        }
+        var leaves = trigger.querySelectorAll('span, div');
+        for (var j = 0; j < leaves.length; j++) {
+            var el = leaves[j];
+            if (menu && menu.contains(el)) continue;
+            if (el.children.length === 0 && /^\d{1,2}$/.test((el.textContent || '').trim())) {
+                el.innerHTML = MOBILE_SVG;
+                el.setAttribute('data-mobile-icon', 'true');
+                return;
+            }
+        }
+    }
+
+    function replaceDropdownListIcons(menu) {
+        if (!menu) return;
+        var items = menu.querySelectorAll('button, li, [role="option"], [data-api], [data-version], [class*="item"], [class*="option"]');
+        if (!items.length) items = menu.children;
+
+        for (var i = 0; i < items.length; i++) {
+            var item = items[i];
+            if (!item || !menu.contains(item)) continue;
+            if (item.querySelector('.ver-mobile-svg')) continue;
+
+            var replaced = false;
+            var leaves = item.querySelectorAll('span, div, i');
+            for (var k = 0; k < leaves.length; k++) {
+                var leaf = leaves[k];
+                if (leaf.children.length === 0 && /^\d{1,2}$/.test((leaf.textContent || '').trim())) {
+                    leaf.innerHTML = MOBILE_SVG;
+                    leaf.setAttribute('data-mobile-icon', 'true');
+                    replaced = true;
+                    break;
+                }
+            }
+            if (!replaced) {
+                var itemSvg = item.querySelector('svg');
+                if (itemSvg && !itemSvg.classList.contains('ver-mobile-svg')) {
+                    itemSvg.outerHTML = MOBILE_SVG;
+                }
+            }
+        }
+    }
+
+    function applyMobileIcons() {
+        var verRoot = getVerRoot();
+        if (!verRoot) return;
+        var menuCandidates = verRoot.querySelectorAll('[role="listbox"], ul, [class*="menu"], [class*="options"], [class*="list"]');
+        var menu = null;
+        for (var i = 0; i < menuCandidates.length; i++) {
+            if (menuCandidates[i].tagName !== 'BUTTON') {
+                menu = menuCandidates[i];
+                break;
+            }
+        }
+        replaceTriggerIcon(verRoot, menu);
+        replaceDropdownListIcons(menu);
+    }
+
+    function init() {
+        applyMobileIcons();
+        var verRoot = getVerRoot();
+        if (verRoot && window.MutationObserver) {
+            var busy = false;
+            new MutationObserver(function () {
+                if (busy) return;
+                busy = true;
+                try { applyMobileIcons(); } finally { busy = false; }
+            }).observe(verRoot, { childList: true, characterData: true, subtree: true });
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () { setTimeout(init, 20); });
+    } else {
+        setTimeout(init, 20);
+    }
+})();
+/* VER-MOBILE-ICON-JS-END */
 </script>
 </body>
 </html>
