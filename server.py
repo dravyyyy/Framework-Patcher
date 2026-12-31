@@ -642,6 +642,23 @@ def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True, 
     sget v0, Lcom/internal/PixelPropsUtils;->sPhotosState:I
     if-ltz v0, :cond_pass
     if-gtz v0, :cond_is_photos
+
+    invoke-static {{}}, Landroid/app/ActivityThread;->currentPackageName()Ljava/lang/String;
+    move-result-object v0
+    if-eqz v0, :cond_pass
+    const-string v1, "com.google.android.apps.photos"
+    invoke-virtual {{v0, v1}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :cond_pass
+{override_toggle_check}
+    goto :cond_is_photos
+
+    :cond_feat_photos_off
+    const/4 v0, -0x1
+    sput v0, Lcom/internal/PixelPropsUtils;->sPhotosState:I
+    return v0
+
+    :cond_is_photos
     const-string v0, "com.google.android.apps.photos.NEXUS_PRELOAD"
     invoke-virtual {{p0, v0}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v0
