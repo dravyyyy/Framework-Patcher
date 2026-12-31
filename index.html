@@ -3105,16 +3105,16 @@ html, body {
 #workspaceStack {
     display: flex !important;
     flex-direction: column !important;
-    align-items: stretch !important;
+    align-items: center !important;
     width: 100% !important;
     flex: 1 0 auto !important;
     min-height: 0 !important;
     box-sizing: border-box !important;
 }
 #topSetupWrap {
-    width: 100%;
-    margin-left: auto;
-    margin-right: auto;
+    width: 100% !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
     box-sizing: border-box !important;
     position: relative !important;
     z-index: 50 !important;
@@ -3158,6 +3158,8 @@ html, body {
 }
 #workspaceStack > :nth-child(2) {
     width: 100% !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
     box-sizing: border-box !important;
     height: auto !important;
     min-height: 0 !important;
@@ -8587,26 +8589,21 @@ html, body {
         if (!wrap) return;
         var grid = wrap.nextElementSibling;
         if (!grid) return;
+        grid.style.marginLeft = 'auto';
+        grid.style.marginRight = 'auto';
+        grid.style.marginTop = '0px';
         var cs = window.getComputedStyle(grid);
-        if (cs.maxWidth && cs.maxWidth !== 'none') {
-            wrap.style.width = '100%';
-            wrap.style.maxWidth = cs.maxWidth;
-            wrap.style.marginLeft = 'auto';
-            wrap.style.marginRight = 'auto';
-        } else {
-            wrap.style.width = 'auto';
-            wrap.style.maxWidth = 'none';
-            wrap.style.marginLeft = cs.marginLeft;
-            wrap.style.marginRight = cs.marginRight;
-        }
+        wrap.style.width = '100%';
+        wrap.style.maxWidth = (cs.maxWidth && cs.maxWidth !== 'none') ? cs.maxWidth : 'none';
+        wrap.style.marginLeft = 'auto';
+        wrap.style.marginRight = 'auto';
         wrap.style.paddingLeft = cs.paddingLeft;
         wrap.style.paddingRight = cs.paddingRight;
-        wrap.style.paddingTop = cs.paddingTop;
+        wrap.style.paddingTop = '14px';
         wrap.style.paddingBottom = '0px';
         var gap = parseFloat(cs.rowGap || cs.gap || '16');
         if (!isFinite(gap) || gap <= 0) gap = 16;
         grid.style.paddingTop = gap + 'px';
-        grid.style.marginTop = '0px';
     }
     function init() {
         syncTopSetup();
