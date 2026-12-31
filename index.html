@@ -3090,6 +3090,52 @@
             }
         }
 
+
+/* TOP-SETUP-CARD-START */
+#topSetupCard {
+    grid-column: 1 / -1 !important;
+    grid-row: auto !important;
+    order: -99 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    position: relative !important;
+    z-index: 40 !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: 0 !important;
+    align-self: start !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+}
+#topSetupCard > div,
+#topSetupCard > section {
+    overflow: visible !important;
+}
+#topSetupCard [class*="menu"],
+#topSetupCard [class*="dropdown"],
+#topSetupCard [class*="list"],
+#topSetupCard [class*="popover"] {
+    z-index: 120 !important;
+}
+#topSetupCard.top-setup-outside {
+    margin-top: 0 !important;
+    margin-bottom: 16px !important;
+}
+@media (max-width: 768px) {
+    #topSetupCard {
+        padding: 12px !important;
+        gap: 10px !important;
+    }
+    #topSetupCard input {
+        min-width: 0 !important;
+        width: 100% !important;
+        box-sizing: border-box !important;
+    }
+}
+/* TOP-SETUP-CARD-END */
+
 </style>
 </head>
 <body>
@@ -3154,7 +3200,9 @@
     <main class="workspace-wrapper">
         <!-- 01: Files -->
         
-<section class="card" data-moved-top="true" style="grid-column: 1 / -1; position: relative; z-index: 30; overflow: visible;">
+
+
+<section id="topSetupCard" class="card" data-moved-top="true">
 <div class="custom-dropdown" id="api-dropdown">
                     <button type="button" class="dropdown-trigger" id="api-dropdown-btn" onclick="toggleDropdown('api-dropdown', event)" aria-haspopup="listbox" aria-expanded="false">
                         <span class="dropdown-trigger-left">
