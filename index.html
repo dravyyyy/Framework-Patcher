@@ -3093,11 +3093,23 @@
 
 
 
+
 /* TOP-SETUP-CARD-START */
+#workspaceStack {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+}
+#topSetupWrap {
+    width: 100%;
+    box-sizing: border-box !important;
+    position: relative !important;
+    z-index: 40 !important;
+    overflow: visible !important;
+}
 #topSetupCard {
-    grid-column: 1 / -1 !important;
-    grid-row: auto !important;
-    order: -99 !important;
     width: 100% !important;
     max-width: 100% !important;
     box-sizing: border-box !important;
@@ -3106,7 +3118,6 @@
     overflow: visible !important;
     height: auto !important;
     min-height: 0 !important;
-    align-self: start !important;
     display: flex !important;
     flex-direction: column !important;
     gap: 12px !important;
@@ -3119,11 +3130,7 @@
 #topSetupCard [class*="dropdown"],
 #topSetupCard [class*="list"],
 #topSetupCard [class*="popover"] {
-    z-index: 120 !important;
-}
-#topSetupCard.top-setup-outside {
-    margin-top: 0 !important;
-    margin-bottom: 16px !important;
+    z-index: 200 !important;
 }
 @media (max-width: 768px) {
     #topSetupCard {
@@ -3199,16 +3206,9 @@
         </div>
     </header>
 
-    <main class="workspace-wrapper">
-        <!-- 01: Files -->
-        
-
-
-
-
-
-
-<section id="topSetupCard" class="card" data-moved-top="true">
+    <div id="workspaceStack">
+  <div id="topSetupWrap">
+    <section id="topSetupCard" class="card">
 <div class="custom-dropdown" id="api-dropdown">
                     <button type="button" class="dropdown-trigger" id="api-dropdown-btn" onclick="toggleDropdown('api-dropdown', event)" aria-haspopup="listbox" aria-expanded="false">
                         <span class="dropdown-trigger-left">
@@ -3341,6 +3341,17 @@
                 </div>
             </div>
 </section>
+  </div>
+  <main class="workspace-wrapper">
+        <!-- 01: Files -->
+        
+
+
+
+
+
+
+
 <section class="card" id="card-files">
             <div class="card-header">
                 <div class="card-title-group">
@@ -3587,6 +3598,7 @@
             </details>
         </section>
     </main>
+</div>
 
     <footer class="footer-note">
         Local DEX patcher &bull; Tap a queued path to toggle <code>system/</code> and <code>system_ext/</code>
@@ -8490,5 +8502,50 @@
             box.scrollTop = box.scrollHeight;
         }
     </script>
+
+<script>
+/* TOP-SETUP-SYNC-START */
+(function () {
+    function syncTopSetup() {
+        var wrap = document.getElementById('topSetupWrap');
+        var stack = document.getElementById('workspaceStack');
+        if (!wrap || !stack) return;
+        var grid = wrap.nextElementSibling;
+        if (!grid) return;
+        var cs = window.getComputedStyle(grid);
+        var rect = grid.getBoundingClientRect();
+        var stackRect = stack.getBoundingClientRect();
+        if (rect.width > 0) {
+            wrap.style.width = rect.width + 'px';
+            wrap.style.marginLeft = Math.max(0, rect.left - stackRect.left) + 'px';
+            wrap.style.marginRight = '0px';
+        }
+        wrap.style.paddingLeft = cs.paddingLeft;
+        wrap.style.paddingRight = cs.paddingRight;
+        wrap.style.paddingTop = cs.paddingTop;
+        wrap.style.paddingBottom = '0px';
+        var gap = parseFloat(cs.rowGap || cs.gap || '16');
+        if (!isFinite(gap) || gap <= 0) gap = 16;
+        grid.style.paddingTop = gap + 'px';
+        grid.style.marginTop = '0px';
+    }
+    function init() {
+        syncTopSetup();
+        var wrap = document.getElementById('topSetupWrap');
+        var grid = wrap && wrap.nextElementSibling;
+        if (grid && window.ResizeObserver) {
+            new ResizeObserver(syncTopSetup).observe(grid);
+        }
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
+    window.addEventListener('resize', syncTopSetup);
+})();
+/* TOP-SETUP-SYNC-END */
+</script>
+
 </body>
 </html>
