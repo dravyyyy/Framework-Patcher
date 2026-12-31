@@ -670,16 +670,17 @@ def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True, 
     const-string v0, "com.google.android.feature.PIXEL_20"
     invoke-virtual {{p0, v0}}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
     move-result v0
-    if-nez v0, :cond_false
+    if-nez v0, :cond_pixel20_false
 
     const-string v0, "com.google.android.apps.photos.PIXEL_20"
     invoke-virtual {{p0, v0}}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
     move-result v0
-    if-nez v0, :cond_false
+    if-nez v0, :cond_pixel20_false
 
-    goto :cond_pass
+    const/4 v0, -0x1
+    return v0
 
-    :cond_false
+    :cond_pixel20_false
     const/4 v0, 0x0
     return v0
     :cond_true
