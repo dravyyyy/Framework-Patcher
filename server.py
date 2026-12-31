@@ -587,10 +587,6 @@ def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True, 
     const-string v1, "marlin"
     invoke-static {{v0, v1}}, Lcom/internal/PixelPropsUtils;->setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
 
-    const-string v0, "HARDWARE"
-    const-string v1, "marlin"
-    invoke-static {{v0, v1}}, Lcom/internal/PixelPropsUtils;->setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
-
     const-string v0, "MODEL"
     const-string v1, "Pixel XL"
     invoke-static {{v0, v1}}, Lcom/internal/PixelPropsUtils;->setPropValue(Ljava/lang/String;Ljava/lang/Object;)V
@@ -646,23 +642,6 @@ def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True, 
     sget v0, Lcom/internal/PixelPropsUtils;->sPhotosState:I
     if-ltz v0, :cond_pass
     if-gtz v0, :cond_is_photos
-
-    invoke-static {{}}, Landroid/app/ActivityThread;->currentPackageName()Ljava/lang/String;
-    move-result-object v0
-    if-eqz v0, :cond_pass
-    const-string v1, "com.google.android.apps.photos"
-    invoke-virtual {{v0, v1}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v0
-    if-eqz v0, :cond_pass
-{override_toggle_check}
-    goto :cond_is_photos
-
-    :cond_feat_photos_off
-    const/4 v0, -0x1
-    sput v0, Lcom/internal/PixelPropsUtils;->sPhotosState:I
-    return v0
-
-    :cond_is_photos
     const-string v0, "com.google.android.apps.photos.NEXUS_PRELOAD"
     invoke-virtual {{p0, v0}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v0
@@ -688,19 +667,21 @@ def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True, 
     move-result v0
     if-nez v0, :cond_true
 
-    const-string v0, "PIXEL_20"
-    invoke-virtual {{p0, v0}}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z
+    const-string v0, "com.google.android.feature.PIXEL_20"
+    invoke-virtual {{p0, v0}}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
     move-result v0
-    if-eqz v0, :cond_pass
+    if-nez v0, :cond_false
 
-    const-string v0, "PIXEL_2016"
-    invoke-virtual {{p0, v0}}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z
+    const-string v0, "com.google.android.apps.photos.PIXEL_20"
+    invoke-virtual {{p0, v0}}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
     move-result v0
-    if-nez v0, :cond_true
+    if-nez v0, :cond_false
 
+    goto :cond_pass
+
+    :cond_false
     const/4 v0, 0x0
     return v0
-
     :cond_true
     const/4 v0, 0x1
     return v0
