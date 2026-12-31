@@ -3153,7 +3153,141 @@
 
     <main class="workspace-wrapper">
         <!-- 01: Files -->
-        <section class="card" id="card-files">
+        
+<section class="card" data-moved-top="true" style="grid-column: 1 / -1; position: relative; z-index: 30; overflow: visible;">
+<div class="custom-dropdown" id="api-dropdown">
+                    <button type="button" class="dropdown-trigger" id="api-dropdown-btn" onclick="toggleDropdown('api-dropdown', event)" aria-haspopup="listbox" aria-expanded="false">
+                        <span class="dropdown-trigger-left">
+                            <span class="dropdown-icon-box" aria-hidden="true">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
+                            </span>
+                            <span class="dropdown-trigger-text">
+                                <span class="dropdown-trigger-label" id="api-dd-label">Android 17</span>
+                                <span class="dropdown-trigger-sub" id="api-dd-sub">HyperOS 4</span>
+                            </span>
+                        </span>
+                        <span class="dropdown-trigger-right">
+                            <span class="dropdown-pill-badge" id="api-dd-badge">API 37</span>
+                            <span class="dropdown-arrow" aria-hidden="true">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                            </span>
+                        </span>
+                    </button>
+                    <div class="dropdown-menu" id="api-dropdown-menu" role="listbox">
+                        <button type="button" class="dropdown-option selected" data-api="37" style="--opt-idx:0;" onclick="selectAndroidApi('37')">
+                            <span class="dropdown-option-left">
+                                <span class="dropdown-option-icon">17</span>
+                                <span class="dropdown-option-info">
+                                    <span class="dropdown-option-title">Android 17</span>
+                                    <span class="dropdown-option-sub">HyperOS 4</span>
+                                </span>
+                            </span>
+                            <span class="dropdown-option-right">
+                                <span class="dropdown-pill-badge">API 37</span>
+                                <span class="dropdown-check" id="api-chk-37"></span>
+                            </span>
+                        </button>
+                        <button type="button" class="dropdown-option" data-api="36" style="--opt-idx:1;" onclick="selectAndroidApi('36')">
+                            <span class="dropdown-option-left">
+                                <span class="dropdown-option-icon">16</span>
+                                <span class="dropdown-option-info">
+                                    <span class="dropdown-option-title">Android 16</span>
+                                    <span class="dropdown-option-sub">HyperOS 3</span>
+                                </span>
+                            </span>
+                            <span class="dropdown-option-right">
+                                <span class="dropdown-pill-badge">API 36</span>
+                                <span class="dropdown-check" id="api-chk-36"></span>
+                            </span>
+                        </button>
+                        <button type="button" class="dropdown-option" data-api="35" style="--opt-idx:2;" onclick="selectAndroidApi('35')">
+                            <span class="dropdown-option-left">
+                                <span class="dropdown-option-icon">15</span>
+                                <span class="dropdown-option-info">
+                                    <span class="dropdown-option-title">Android 15</span>
+                                    <span class="dropdown-option-sub">HyperOS 2</span>
+                                </span>
+                            </span>
+                            <span class="dropdown-option-right">
+                                <span class="dropdown-pill-badge">API 35</span>
+                                <span class="dropdown-check" id="api-chk-35"></span>
+                            </span>
+                        </button>
+                        <button type="button" class="dropdown-option" data-api="34" style="--opt-idx:3;" onclick="selectAndroidApi('34')">
+                            <span class="dropdown-option-left">
+                                <span class="dropdown-option-icon">14</span>
+                                <span class="dropdown-option-info">
+                                    <span class="dropdown-option-title">Android 14</span>
+                                    <span class="dropdown-option-sub">HyperOS 1</span>
+                                </span>
+                            </span>
+                            <span class="dropdown-option-right">
+                                <span class="dropdown-pill-badge">API 34</span>
+                                <span class="dropdown-check" id="api-chk-34"></span>
+                            </span>
+                        </button>
+                        <button type="button" class="dropdown-option" data-api="33" style="--opt-idx:4;" onclick="selectAndroidApi('33')">
+                            <span class="dropdown-option-left">
+                                <span class="dropdown-option-icon">13</span>
+                                <span class="dropdown-option-info">
+                                    <span class="dropdown-option-title">Android 13</span>
+                                    <span class="dropdown-option-sub">MIUI 14</span>
+                                </span>
+                            </span>
+                            <span class="dropdown-option-right">
+                                <span class="dropdown-pill-badge">API 33</span>
+                                <span class="dropdown-check" id="api-chk-33"></span>
+                            </span>
+                        </button>
+                        <button type="button" class="dropdown-option" data-api="31" style="--opt-idx:5;" onclick="selectAndroidApi('31')">
+                            <span class="dropdown-option-left">
+                                <span class="dropdown-option-icon">12</span>
+                                <span class="dropdown-option-info">
+                                    <span class="dropdown-option-title">Android 12</span>
+                                    <span class="dropdown-option-sub">MIUI 13</span>
+                                </span>
+                            </span>
+                            <span class="dropdown-option-right">
+                                <span class="dropdown-pill-badge">API 31</span>
+                                <span class="dropdown-check" id="api-chk-31"></span>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+<div class="device-info-box" id="device-info-box">
+                <div class="device-info-head">
+                    <div class="device-info-head-left">
+                        <span class="dropdown-icon-box" aria-hidden="true">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                        </span>
+                        <div class="device-info-head-text">
+                            <span class="device-info-title">Device Info</span>
+                            <span class="device-info-sub">Published with your GitHub Release</span>
+                        </div>
+                    </div>
+                    <span class="device-info-pill">Required</span>
+                </div>
+                <div class="device-info-grid">
+                    <label class="field-label">
+                        <span>Device Name<span class="req-dot" aria-hidden="true"></span></span>
+                        <input type="text" class="soft-input" id="dev-name" autocomplete="off" placeholder="e.g. Redmi K50i" maxlength="80" oninput="saveDeviceInfo()">
+                    </label>
+                    <label class="field-label">
+                        <span>Codename<span class="req-dot" aria-hidden="true"></span></span>
+                        <input type="text" class="soft-input mono" id="dev-codename" autocomplete="off" placeholder="e.g. xaga" maxlength="40" oninput="saveDeviceInfo()">
+                    </label>
+                    <label class="field-label">
+                        <span>ROM Version<span class="req-dot" aria-hidden="true"></span></span>
+                        <input type="text" class="soft-input" id="dev-rom-version" autocomplete="off" placeholder="e.g. MIUI 13.0.14" maxlength="80" oninput="saveDeviceInfo()">
+                    </label>
+                    <label class="field-label">
+                        <span>Region / Notes</span>
+                        <input type="text" class="soft-input" id="dev-notes" autocomplete="off" placeholder="e.g. CN / Global" maxlength="200" oninput="saveDeviceInfo()">
+                    </label>
+                </div>
+            </div>
+</section>
+<section class="card" id="card-files">
             <div class="card-header">
                 <div class="card-title-group">
                     <span class="step-num" id="step-badge-01">01</span>
@@ -3309,138 +3443,9 @@
                     <option value="33">Android 13</option>
                     <option value="31">Android 12</option>
                 </select>
-                <div class="custom-dropdown" id="api-dropdown">
-                    <button type="button" class="dropdown-trigger" id="api-dropdown-btn" onclick="toggleDropdown('api-dropdown', event)" aria-haspopup="listbox" aria-expanded="false">
-                        <span class="dropdown-trigger-left">
-                            <span class="dropdown-icon-box" aria-hidden="true">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
-                            </span>
-                            <span class="dropdown-trigger-text">
-                                <span class="dropdown-trigger-label" id="api-dd-label">Android 17</span>
-                                <span class="dropdown-trigger-sub" id="api-dd-sub">HyperOS 4</span>
-                            </span>
-                        </span>
-                        <span class="dropdown-trigger-right">
-                            <span class="dropdown-pill-badge" id="api-dd-badge">API 37</span>
-                            <span class="dropdown-arrow" aria-hidden="true">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-                            </span>
-                        </span>
-                    </button>
-                    <div class="dropdown-menu" id="api-dropdown-menu" role="listbox">
-                        <button type="button" class="dropdown-option selected" data-api="37" style="--opt-idx:0;" onclick="selectAndroidApi('37')">
-                            <span class="dropdown-option-left">
-                                <span class="dropdown-option-icon">17</span>
-                                <span class="dropdown-option-info">
-                                    <span class="dropdown-option-title">Android 17</span>
-                                    <span class="dropdown-option-sub">HyperOS 4</span>
-                                </span>
-                            </span>
-                            <span class="dropdown-option-right">
-                                <span class="dropdown-pill-badge">API 37</span>
-                                <span class="dropdown-check" id="api-chk-37"></span>
-                            </span>
-                        </button>
-                        <button type="button" class="dropdown-option" data-api="36" style="--opt-idx:1;" onclick="selectAndroidApi('36')">
-                            <span class="dropdown-option-left">
-                                <span class="dropdown-option-icon">16</span>
-                                <span class="dropdown-option-info">
-                                    <span class="dropdown-option-title">Android 16</span>
-                                    <span class="dropdown-option-sub">HyperOS 3</span>
-                                </span>
-                            </span>
-                            <span class="dropdown-option-right">
-                                <span class="dropdown-pill-badge">API 36</span>
-                                <span class="dropdown-check" id="api-chk-36"></span>
-                            </span>
-                        </button>
-                        <button type="button" class="dropdown-option" data-api="35" style="--opt-idx:2;" onclick="selectAndroidApi('35')">
-                            <span class="dropdown-option-left">
-                                <span class="dropdown-option-icon">15</span>
-                                <span class="dropdown-option-info">
-                                    <span class="dropdown-option-title">Android 15</span>
-                                    <span class="dropdown-option-sub">HyperOS 2</span>
-                                </span>
-                            </span>
-                            <span class="dropdown-option-right">
-                                <span class="dropdown-pill-badge">API 35</span>
-                                <span class="dropdown-check" id="api-chk-35"></span>
-                            </span>
-                        </button>
-                        <button type="button" class="dropdown-option" data-api="34" style="--opt-idx:3;" onclick="selectAndroidApi('34')">
-                            <span class="dropdown-option-left">
-                                <span class="dropdown-option-icon">14</span>
-                                <span class="dropdown-option-info">
-                                    <span class="dropdown-option-title">Android 14</span>
-                                    <span class="dropdown-option-sub">HyperOS 1</span>
-                                </span>
-                            </span>
-                            <span class="dropdown-option-right">
-                                <span class="dropdown-pill-badge">API 34</span>
-                                <span class="dropdown-check" id="api-chk-34"></span>
-                            </span>
-                        </button>
-                        <button type="button" class="dropdown-option" data-api="33" style="--opt-idx:4;" onclick="selectAndroidApi('33')">
-                            <span class="dropdown-option-left">
-                                <span class="dropdown-option-icon">13</span>
-                                <span class="dropdown-option-info">
-                                    <span class="dropdown-option-title">Android 13</span>
-                                    <span class="dropdown-option-sub">MIUI 14</span>
-                                </span>
-                            </span>
-                            <span class="dropdown-option-right">
-                                <span class="dropdown-pill-badge">API 33</span>
-                                <span class="dropdown-check" id="api-chk-33"></span>
-                            </span>
-                        </button>
-                        <button type="button" class="dropdown-option" data-api="31" style="--opt-idx:5;" onclick="selectAndroidApi('31')">
-                            <span class="dropdown-option-left">
-                                <span class="dropdown-option-icon">12</span>
-                                <span class="dropdown-option-info">
-                                    <span class="dropdown-option-title">Android 12</span>
-                                    <span class="dropdown-option-sub">MIUI 13</span>
-                                </span>
-                            </span>
-                            <span class="dropdown-option-right">
-                                <span class="dropdown-pill-badge">API 31</span>
-                                <span class="dropdown-check" id="api-chk-31"></span>
-                            </span>
-                        </button>
-                    </div>
-                </div>
+                
 
-            <div class="device-info-box" id="device-info-box">
-                <div class="device-info-head">
-                    <div class="device-info-head-left">
-                        <span class="dropdown-icon-box" aria-hidden="true">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-                        </span>
-                        <div class="device-info-head-text">
-                            <span class="device-info-title">Device Info</span>
-                            <span class="device-info-sub">Published with your GitHub Release</span>
-                        </div>
-                    </div>
-                    <span class="device-info-pill">Required</span>
-                </div>
-                <div class="device-info-grid">
-                    <label class="field-label">
-                        <span>Device Name<span class="req-dot" aria-hidden="true"></span></span>
-                        <input type="text" class="soft-input" id="dev-name" autocomplete="off" placeholder="e.g. Redmi K50i" maxlength="80" oninput="saveDeviceInfo()">
-                    </label>
-                    <label class="field-label">
-                        <span>Codename<span class="req-dot" aria-hidden="true"></span></span>
-                        <input type="text" class="soft-input mono" id="dev-codename" autocomplete="off" placeholder="e.g. xaga" maxlength="40" oninput="saveDeviceInfo()">
-                    </label>
-                    <label class="field-label">
-                        <span>ROM Version<span class="req-dot" aria-hidden="true"></span></span>
-                        <input type="text" class="soft-input" id="dev-rom-version" autocomplete="off" placeholder="e.g. MIUI 13.0.14" maxlength="80" oninput="saveDeviceInfo()">
-                    </label>
-                    <label class="field-label">
-                        <span>Region / Notes</span>
-                        <input type="text" class="soft-input" id="dev-notes" autocomplete="off" placeholder="e.g. CN / Global" maxlength="200" oninput="saveDeviceInfo()">
-                    </label>
-                </div>
-            </div>
+            
             <div class="backend-bar" id="backend-bar">
                 <div class="backend-bar-top">
                     <span class="backend-title">
