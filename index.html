@@ -3222,6 +3222,19 @@ html, body {
 }
 /* TOP-SETUP-CARD-END */
 
+
+/* VER-PLACEHOLDER-CSS-START */
+#topSetupCard .top-setup-ver.ver-unselected {
+    border-color: rgba(255, 255, 255, 0.22);
+}
+#topSetupCard .top-setup-ver.ver-error-shake {
+    outline: 2px solid #ef4444 !important;
+    outline-offset: 2px !important;
+}
+#topSetupCard .top-setup-ver .ver-placeholder-muted {
+    opacity: 0.78;
+}
+/* VER-PLACEHOLDER-CSS-END */
 </style>
 </head>
 <body>
@@ -8623,5 +8636,189 @@ html, body {
 /* TOP-SETUP-SYNC-END */
 </script>
 
+
+<script>
+/* VER-PLACEHOLDER-START */
+(function () {
+    var PLACEHOLDER_TEXT = 'Select version';
+
+    function getVerContainer() {
+        return document.querySelector('#topSetupCard .top-setup-ver') || document.getElementById('topSetupCard');
+    }
+
+    function findTextNode(root, regex, excludeEl) {
+        var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+        var node;
+        while ((node = walker.nextNode())) {
+            if (excludeEl && excludeEl.contains(node)) continue;
+            if (node.parentElement && node.parentElement.closest('option, script, style')) continue;
+            if (regex.test(node.nodeValue || '')) return node;
+        }
+        return null;
+    }
+
+    function initVersionPlaceholder() {
+        var verRoot = getVerContainer();
+        if (!verRoot) return;
+
+        // 1. Native <select>: disabled + hidden default option so it never shows in the list
+        var sel = verRoot.querySelector('select');
+        if (sel) {
+            var existingPh = sel.querySelector('option[data-ver-placeholder="true"]');
+            if (!existingPh) {
+                var phOpt = document.createElement('option');
+                phOpt.value = '';
+                phOpt.textContent = PLACEHOLDER_TEXT;
+                phOpt.disabled = true;
+                phOpt.hidden = true;
+                phOpt.selected = true;
+                phOpt.setAttribute('data-ver-placeholder', 'true');
+                sel.insertBefore(phOpt, sel.firstChild);
+            }
+            sel.value = '';
+            sel.selectedIndex = 0;
+        }
+
+        // 2. Locate custom dropdown menu (excluding buttons) and trigger
+        var menuCandidates = verRoot.querySelectorAll('[role="listbox"], ul, [class*="menu"], [class*="options"], [class*="list"]');
+        var menu = null;
+        for (var i = 0; i < menuCandidates.length; i++) {
+            if (menuCandidates[i].tagName !== 'BUTTON') {
+                menu = menuCandidates[i];
+                break;
+            }
+        }
+
+        var trigger = verRoot.querySelector('button, [role="button"], [class*="trigger"], [class*="select-btn"], [class*="selected"]') || verRoot;
+        if (menu && trigger.contains(menu)) {
+            var btn = verRoot.querySelector('button, [role="button"]');
+            if (btn && !btn.contains(menu)) trigger = btn;
+        }
+
+        // Keep "Select version" out of the main dropdown list
+        function stripPlaceholderFromMenu() {
+            if (!menu) return;
+            Array.prototype.slice.call(menu.children).forEach(function (item) {
+                if ((item.textContent || '').trim().toLowerCase() === PLACEHOLDER_TEXT.toLowerCase()) {
+                    item.remove();
+                }
+            });
+        }
+        stripPlaceholderFromMenu();
+
+        var titleNode = findTextNode(trigger, /Android\s*\d+/i, menu);
+        var apiNode = findTextNode(trigger, /API\s*\d+/i, menu);
+        var subNode = findTextNode(trigger, /(MIUI|HyperOS)/i, menu);
+
+        var origTitle = titleNode ? titleNode.nodeValue : '';
+        var origApi = apiNode ? apiNode.nodeValue : '';
+        var origSub = subNode ? subNode.nodeValue : '';
+
+        var versionSelected = false;
+        var applyingPlaceholder = false;
+
+        function applyPlaceholderState() {
+            applyingPlaceholder = true;
+            if (titleNode) {
+                titleNode.nodeValue = PLACEHOLDER_TEXT;
+                if (titleNode.parentElement) titleNode.parentElement.classList.add('ver-placeholder-muted');
+            }
+            if (subNode && subNode.parentElement) subNode.parentElement.style.display = 'none';
+            if (apiNode && apiNode.parentElement) apiNode.parentElement.style.display = 'none';
+            if (menu) {
+                menu.querySelectorAll('.active, .selected, [aria-selected="true"]').forEach(function (el) {
+                    el.classList.remove('active', 'selected');
+                    el.setAttribute('aria-selected', 'false');
+                });
+            }
+            verRoot.classList.add('ver-unselected');
+            verRoot.dataset.versionSelected = 'false';
+            applyingPlaceholder = false;
+        }
+
+        function markSelected(clickedEl) {
+            if (versionSelected && !clickedEl) return;
+            versionSelected = true;
+            verRoot.classList.remove('ver-unselected', 'ver-error-shake');
+            verRoot.dataset.versionSelected = 'true';
+            if (titleNode && titleNode.parentElement) {
+                titleNode.parentElement.classList.remove('ver-placeholder-muted');
+            }
+            if (subNode && subNode.parentElement) subNode.parentElement.style.display = '';
+            if (apiNode && apiNode.parentElement) apiNode.parentElement.style.display = '';
+
+            // Fallback if user re-clicked the old default version and existing JS skipped updating the DOM
+            setTimeout(function () {
+                if (titleNode && titleNode.isConnected && (titleNode.nodeValue || '').trim() === PLACEHOLDER_TEXT) {
+                    var txt = clickedEl ? (clickedEl.textContent || '') : '';
+                    var mVer = txt.match(/Android\s*\d+/i);
+                    var mApi = txt.match(/API\s*\d+/i);
+                    var mSub = txt.match(/(?:MIUI|HyperOS)\s*[\w.-]*/i);
+                    titleNode.nodeValue = mVer ? mVer[0] : (origTitle || PLACEHOLDER_TEXT);
+                    if (apiNode && apiNode.isConnected) apiNode.nodeValue = mApi ? mApi[0] : origApi;
+                    if (subNode && subNode.isConnected) subNode.nodeValue = mSub ? mSub[0] : origSub;
+                }
+            }, 0);
+        }
+
+        applyPlaceholderState();
+
+        // Automatically mark selected when existing page JS updates the trigger label
+        if (window.MutationObserver) {
+            new MutationObserver(function () {
+                if (applyingPlaceholder || versionSelected) return;
+                stripPlaceholderFromMenu();
+                var cur = findTextNode(trigger, /Android\s*\d+/i, menu);
+                if (cur) markSelected(null);
+            }).observe(trigger, { childList: true, characterData: true, subtree: true });
+        }
+
+        if (sel) {
+            sel.addEventListener('change', function () {
+                if (sel.value) markSelected(sel.options[sel.selectedIndex]);
+            });
+        }
+
+        if (menu) {
+            menu.addEventListener('click', function (e) {
+                var item = e.target.closest('button, li, [role="option"], [data-api], [data-version], [class*="item"], [class*="option"]');
+                if (!item || !menu.contains(item)) return;
+                markSelected(item);
+            }, true);
+        }
+
+        // Require picking a version before Build & Publish / Run & Release
+        document.addEventListener('click', function (e) {
+            if (versionSelected) return;
+            var btn = e.target.closest('button');
+            if (!btn) return;
+            var label = (btn.textContent || '').trim();
+            if (/Build\s*&\s*Publish|Run\s*&\s*Release/i.test(label)) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                verRoot.classList.add('ver-error-shake');
+                verRoot.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                if (trigger && trigger !== verRoot && typeof trigger.click === 'function') {
+                    trigger.click();
+                }
+                var con = document.querySelector('[class*="console"] pre, [class*="console"] textarea, #console, #consoleLog, #logOutput');
+                if (con) {
+                    var msg = 'Please select an Android version first.';
+                    if ('value' in con) con.value = msg;
+                    else con.textContent = msg;
+                }
+                setTimeout(function () { verRoot.classList.remove('ver-error-shake'); }, 1800);
+            }
+        }, true);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () { setTimeout(initVersionPlaceholder, 0); });
+    } else {
+        setTimeout(initVersionPlaceholder, 0);
+    }
+})();
+/* VER-PLACEHOLDER-END */
+</script>
 </body>
 </html>
