@@ -3223,7 +3223,16 @@ html, body {
 /* TOP-SETUP-CARD-END */
 
 
+
 /* VER-PLACEHOLDER-CSS-START */
+#topSetupCard .top-setup-ver {
+    position: relative !important;
+    z-index: 100 !important;
+}
+#topSetupCard .top-setup-dev {
+    position: relative !important;
+    z-index: 1 !important;
+}
 #topSetupCard .top-setup-ver.ver-unselected {
     border-color: rgba(255, 255, 255, 0.22);
 }
@@ -3234,16 +3243,12 @@ html, body {
 #topSetupCard .top-setup-ver .ver-placeholder-muted {
     opacity: 0.78;
 }
-/* VER-PLACEHOLDER-CSS-END */
-
-/* VER-MOBILE-ICON-CSS-START */
-#topSetupCard .top-setup-ver {
-    position: relative !important;
-    z-index: 100 !important;
-}
-#topSetupCard .top-setup-dev {
-    position: relative !important;
-    z-index: 1 !important;
+#topSetupCard .top-setup-ver.ver-unselected [class*="check"],
+#topSetupCard .top-setup-ver.ver-unselected [class*="tick"],
+#topSetupCard .top-setup-ver.ver-unselected [data-ver-check="true"] {
+    display: none !important;
+    opacity: 0 !important;
+    visibility: hidden !important;
 }
 #topSetupCard .top-setup-ver [role="listbox"],
 #topSetupCard .top-setup-ver [class*="menu"],
@@ -3269,7 +3274,7 @@ body.light #topSetupCard .top-setup-ver [class*="list"] {
     display: block;
     flex-shrink: 0;
 }
-/* VER-MOBILE-ICON-CSS-END */
+/* VER-PLACEHOLDER-CSS-END */
 </style>
 </head>
 <body>
@@ -8672,13 +8677,51 @@ body.light #topSetupCard .top-setup-ver [class*="list"] {
 </script>
 
 
+
 <script>
 /* VER-PLACEHOLDER-START */
 (function () {
     var PLACEHOLDER_TEXT = 'Select version';
+    var MOBILE_SVG =
+        '<svg class="ver-mobile-svg" viewBox="0 0 24 24" width="16" height="16" ' +
+        'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
+        'stroke-linejoin="round" aria-hidden="true">' +
+        '<rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>' +
+        '<circle cx="12" cy="18" r="1" fill="currentColor" stroke="none"></circle>' +
+        '</svg>';
 
-    function getVerContainer() {
-        return document.querySelector('#topSetupCard .top-setup-ver') || document.getElementById('topSetupCard');
+    function getVerRoot() {
+        return document.querySelector('#topSetupCard .top-setup-ver');
+    }
+
+    function findMenu(verRoot) {
+        var cands = verRoot.querySelectorAll('[role="listbox"], ul, [class*="menu"], [class*="options"], [class*="list"]');
+        for (var i = 0; i < cands.length; i++) {
+            if (cands[i].tagName !== 'BUTTON') return cands[i];
+        }
+        return null;
+    }
+
+    function getDirectOptionRows(menu) {
+        if (!menu) return [];
+        var container = menu;
+        while (container.children.length === 1 && container.firstElementChild.children.length >= 2) {
+            container = container.firstElementChild;
+        }
+        var rows = [];
+        var children = Array.prototype.slice.call(container.children);
+        for (var i = 0; i < children.length; i++) {
+            var ch = children[i];
+            if (/Android\s*\d+|API\s*\d+/i.test(ch.textContent || '')) {
+                rows.push(ch);
+            }
+        }
+        if (rows.length >= 2) return rows;
+        var all = Array.prototype.slice.call(menu.querySelectorAll('[role="option"], [data-api], [data-version], li, button'));
+        return all.filter(function (el) {
+            if (!/Android\s*\d+|API\s*\d+/i.test(el.textContent || '')) return false;
+            return !all.some(function (other) { return other !== el && other.contains(el); });
+        });
     }
 
     function findTextNode(root, regex, excludeEl) {
@@ -8692,11 +8735,92 @@ body.light #topSetupCard .top-setup-ver [class*="list"] {
         return null;
     }
 
-    function initVersionPlaceholder() {
-        var verRoot = getVerContainer();
+    function tagTrailingCheckmarks(rows) {
+        rows.forEach(function (row) {
+            var firstChild = row.firstElementChild;
+            var svgs = row.querySelectorAll('svg');
+            for (var i = 0; i < svgs.length; i++) {
+                var svg = svgs[i];
+                if (svg.classList.contains('ver-mobile-svg')) continue;
+                if (firstChild && firstChild.contains(svg)) continue;
+                svg.setAttribute('data-ver-check', 'true');
+                if (svg.parentElement && svg.parentElement !== row && svg.parentElement.children.length === 1 && !(svg.parentElement.textContent || '').trim()) {
+                    svg.parentElement.setAttribute('data-ver-check', 'true');
+                }
+            }
+            var leaves = row.querySelectorAll('span, div, i');
+            for (var j = 0; j < leaves.length; j++) {
+                var lf = leaves[j];
+                if (lf.children.length === 0 && /^[✓✔•]$/.test((lf.textContent || '').trim())) {
+                    lf.setAttribute('data-ver-check', 'true');
+                }
+            }
+        });
+    }
+
+    function replaceLeftBadgeOnly(row) {
+        if (!row) return;
+        var firstChild = row.firstElementChild;
+        if (firstChild) {
+            if (firstChild.querySelector('.ver-mobile-svg')) return;
+            if (firstChild.children.length === 0 && /^\d{1,2}$/.test((firstChild.textContent || '').trim())) {
+                firstChild.innerHTML = MOBILE_SVG;
+                return;
+            }
+            var innerDigit = firstChild.querySelector('span, div');
+            if (innerDigit && innerDigit.children.length === 0 && /^\d{1,2}$/.test((innerDigit.textContent || '').trim())) {
+                innerDigit.innerHTML = MOBILE_SVG;
+                return;
+            }
+            var leftSvg = firstChild.querySelector('svg');
+            if (leftSvg && !leftSvg.classList.contains('ver-mobile-svg') && !leftSvg.hasAttribute('data-ver-check')) {
+                leftSvg.outerHTML = MOBILE_SVG;
+                return;
+            }
+        }
+        var leaves = row.querySelectorAll('span, div, i');
+        for (var k = 0; k < leaves.length; k++) {
+            var leaf = leaves[k];
+            if (leaf.children.length === 0 && /^\d{1,2}$/.test((leaf.textContent || '').trim())) {
+                leaf.innerHTML = MOBILE_SVG;
+                return;
+            }
+        }
+    }
+
+    function replaceTriggerIcon(trigger, menu) {
+        var svgs = trigger.querySelectorAll('svg');
+        for (var i = 0; i < svgs.length; i++) {
+            var svg = svgs[i];
+            if (menu && menu.contains(svg)) continue;
+            if (svg.classList.contains('ver-mobile-svg')) return;
+            var cls = (svg.getAttribute('class') || '') + ' ' + (svg.parentElement ? (svg.parentElement.getAttribute('class') || '') : '');
+            if (/chevron|arrow|caret/i.test(cls)) continue;
+            svg.outerHTML = MOBILE_SVG;
+            return;
+        }
+        var leaves = trigger.querySelectorAll('span, div');
+        for (var j = 0; j < leaves.length; j++) {
+            var el = leaves[j];
+            if (menu && menu.contains(el)) continue;
+            if (el.children.length === 0 && /^\d{1,2}$/.test((el.textContent || '').trim())) {
+                el.innerHTML = MOBILE_SVG;
+                return;
+            }
+        }
+    }
+
+    function clearRowSelectionClasses(rows) {
+        rows.forEach(function (row) {
+            row.classList.remove('active', 'selected', 'is-selected', 'is-active', 'checked', 'current');
+            row.setAttribute('aria-selected', 'false');
+        });
+    }
+
+    function initVersionSelector() {
+        var verRoot = getVerRoot();
         if (!verRoot) return;
 
-        // 1. Native <select>: disabled + hidden default option so it never shows in the list
         var sel = verRoot.querySelector('select');
         if (sel) {
             var existingPh = sel.querySelector('option[data-ver-placeholder="true"]');
@@ -8714,23 +8838,13 @@ body.light #topSetupCard .top-setup-ver [class*="list"] {
             sel.selectedIndex = 0;
         }
 
-        // 2. Locate custom dropdown menu (excluding buttons) and trigger
-        var menuCandidates = verRoot.querySelectorAll('[role="listbox"], ul, [class*="menu"], [class*="options"], [class*="list"]');
-        var menu = null;
-        for (var i = 0; i < menuCandidates.length; i++) {
-            if (menuCandidates[i].tagName !== 'BUTTON') {
-                menu = menuCandidates[i];
-                break;
-            }
-        }
-
+        var menu = findMenu(verRoot);
         var trigger = verRoot.querySelector('button, [role="button"], [class*="trigger"], [class*="select-btn"], [class*="selected"]') || verRoot;
         if (menu && trigger.contains(menu)) {
             var btn = verRoot.querySelector('button, [role="button"]');
             if (btn && !btn.contains(menu)) trigger = btn;
         }
 
-        // Keep "Select version" out of the main dropdown list
         function stripPlaceholderFromMenu() {
             if (!menu) return;
             Array.prototype.slice.call(menu.children).forEach(function (item) {
@@ -8739,7 +8853,6 @@ body.light #topSetupCard .top-setup-ver [class*="list"] {
                 }
             });
         }
-        stripPlaceholderFromMenu();
 
         var titleNode = findTextNode(trigger, /Android\s*\d+/i, menu);
         var apiNode = findTextNode(trigger, /API\s*\d+/i, menu);
@@ -8750,29 +8863,48 @@ body.light #topSetupCard .top-setup-ver [class*="list"] {
         var origSub = subNode ? subNode.nodeValue : '';
 
         var versionSelected = false;
-        var applyingPlaceholder = false;
+        var busy = false;
 
-        function applyPlaceholderState() {
-            applyingPlaceholder = true;
-            if (titleNode) {
-                titleNode.nodeValue = PLACEHOLDER_TEXT;
-                if (titleNode.parentElement) titleNode.parentElement.classList.add('ver-placeholder-muted');
+        function refreshIconsAndState() {
+            if (busy) return;
+            busy = true;
+            try {
+                stripPlaceholderFromMenu();
+                replaceTriggerIcon(trigger, menu);
+                var rows = getDirectOptionRows(menu);
+                rows.forEach(replaceLeftBadgeOnly);
+                tagTrailingCheckmarks(rows);
+                if (!versionSelected) {
+                    clearRowSelectionClasses(rows);
+                }
+            } finally {
+                busy = false;
             }
-            if (subNode && subNode.parentElement) subNode.parentElement.style.display = 'none';
-            if (apiNode && apiNode.parentElement) apiNode.parentElement.style.display = 'none';
-            if (menu) {
-                menu.querySelectorAll('.active, .selected, [aria-selected="true"]').forEach(function (el) {
-                    el.classList.remove('active', 'selected');
-                    el.setAttribute('aria-selected', 'false');
-                });
-            }
-            verRoot.classList.add('ver-unselected');
-            verRoot.dataset.versionSelected = 'false';
-            applyingPlaceholder = false;
         }
 
-        function markSelected(clickedEl) {
-            if (versionSelected && !clickedEl) return;
+        function applyPlaceholderState() {
+            busy = true;
+            try {
+                if (titleNode) {
+                    titleNode.nodeValue = PLACEHOLDER_TEXT;
+                    if (titleNode.parentElement) titleNode.parentElement.classList.add('ver-placeholder-muted');
+                }
+                if (subNode && subNode.parentElement) subNode.parentElement.style.display = 'none';
+                if (apiNode && apiNode.parentElement) apiNode.parentElement.style.display = 'none';
+                verRoot.classList.add('ver-unselected');
+                verRoot.dataset.versionSelected = 'false';
+                stripPlaceholderFromMenu();
+                replaceTriggerIcon(trigger, menu);
+                var rows = getDirectOptionRows(menu);
+                rows.forEach(replaceLeftBadgeOnly);
+                tagTrailingCheckmarks(rows);
+                clearRowSelectionClasses(rows);
+            } finally {
+                busy = false;
+            }
+        }
+
+        function markSelected(clickedRow) {
             versionSelected = true;
             verRoot.classList.remove('ver-unselected', 'ver-error-shake');
             verRoot.dataset.versionSelected = 'true';
@@ -8782,10 +8914,9 @@ body.light #topSetupCard .top-setup-ver [class*="list"] {
             if (subNode && subNode.parentElement) subNode.parentElement.style.display = '';
             if (apiNode && apiNode.parentElement) apiNode.parentElement.style.display = '';
 
-            // Fallback if user re-clicked the old default version and existing JS skipped updating the DOM
             setTimeout(function () {
                 if (titleNode && titleNode.isConnected && (titleNode.nodeValue || '').trim() === PLACEHOLDER_TEXT) {
-                    var txt = clickedEl ? (clickedEl.textContent || '') : '';
+                    var txt = clickedRow ? (clickedRow.textContent || '') : '';
                     var mVer = txt.match(/Android\s*\d+/i);
                     var mApi = txt.match(/API\s*\d+/i);
                     var mSub = txt.match(/(?:MIUI|HyperOS)\s*[\w.-]*/i);
@@ -8793,19 +8924,34 @@ body.light #topSetupCard .top-setup-ver [class*="list"] {
                     if (apiNode && apiNode.isConnected) apiNode.nodeValue = mApi ? mApi[0] : origApi;
                     if (subNode && subNode.isConnected) subNode.nodeValue = mSub ? mSub[0] : origSub;
                 }
+                if (clickedRow && menu) {
+                    var rows = getDirectOptionRows(menu);
+                    var anyActive = rows.some(function (r) {
+                        return r.classList.contains('active') || r.classList.contains('selected') || r.getAttribute('aria-selected') === 'true';
+                    });
+                    if (!anyActive) {
+                        clickedRow.classList.add('active', 'selected');
+                        clickedRow.setAttribute('aria-selected', 'true');
+                    }
+                }
+                refreshIconsAndState();
             }, 0);
         }
 
         applyPlaceholderState();
 
-        // Automatically mark selected when existing page JS updates the trigger label
         if (window.MutationObserver) {
             new MutationObserver(function () {
-                if (applyingPlaceholder || versionSelected) return;
-                stripPlaceholderFromMenu();
-                var cur = findTextNode(trigger, /Android\s*\d+/i, menu);
-                if (cur) markSelected(null);
-            }).observe(trigger, { childList: true, characterData: true, subtree: true });
+                if (busy) return;
+                if (!versionSelected) {
+                    var cur = findTextNode(trigger, /Android\s*\d+/i, menu);
+                    if (cur) {
+                        markSelected(null);
+                        return;
+                    }
+                }
+                refreshIconsAndState();
+            }).observe(verRoot, { childList: true, characterData: true, subtree: true });
         }
 
         if (sel) {
@@ -8816,13 +8962,19 @@ body.light #topSetupCard .top-setup-ver [class*="list"] {
 
         if (menu) {
             menu.addEventListener('click', function (e) {
-                var item = e.target.closest('button, li, [role="option"], [data-api], [data-version], [class*="item"], [class*="option"]');
-                if (!item || !menu.contains(item)) return;
-                markSelected(item);
+                var rows = getDirectOptionRows(menu);
+                var clickedRow = null;
+                for (var i = 0; i < rows.length; i++) {
+                    if (rows[i].contains(e.target)) {
+                        clickedRow = rows[i];
+                        break;
+                    }
+                }
+                if (!clickedRow) return;
+                markSelected(clickedRow);
             }, true);
         }
 
-        // Require picking a version before Build & Publish / Run & Release
         document.addEventListener('click', function (e) {
             if (versionSelected) return;
             var btn = e.target.closest('button');
@@ -8848,122 +9000,12 @@ body.light #topSetupCard .top-setup-ver [class*="list"] {
     }
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', function () { setTimeout(initVersionPlaceholder, 0); });
+        document.addEventListener('DOMContentLoaded', function () { setTimeout(initVersionSelector, 10); });
     } else {
-        setTimeout(initVersionPlaceholder, 0);
+        setTimeout(initVersionSelector, 10);
     }
 })();
 /* VER-PLACEHOLDER-END */
-</script>
-
-<script>
-/* VER-MOBILE-ICON-JS-START */
-(function () {
-    var MOBILE_SVG =
-        '<svg class="ver-mobile-svg" viewBox="0 0 24 24" width="16" height="16" ' +
-        'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
-        'stroke-linejoin="round" aria-hidden="true">' +
-        '<rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>' +
-        '<circle cx="12" cy="18" r="1" fill="currentColor" stroke="none"></circle>' +
-        '</svg>';
-
-    function getVerRoot() {
-        return document.querySelector('#topSetupCard .top-setup-ver');
-    }
-
-    function replaceTriggerIcon(verRoot, menu) {
-        var trigger = verRoot.querySelector('button, [role="button"], [class*="trigger"], [class*="select-btn"], [class*="selected"]') || verRoot;
-        if (menu && trigger.contains(menu)) {
-            var btn = verRoot.querySelector('button, [role="button"]');
-            if (btn && !btn.contains(menu)) trigger = btn;
-        }
-        var svgs = trigger.querySelectorAll('svg');
-        for (var i = 0; i < svgs.length; i++) {
-            var svg = svgs[i];
-            if (menu && menu.contains(svg)) continue;
-            if (svg.classList.contains('ver-mobile-svg')) return;
-            var cls = (svg.getAttribute('class') || '') + ' ' + (svg.parentElement ? (svg.parentElement.getAttribute('class') || '') : '');
-            if (/chevron|arrow|caret/i.test(cls)) continue;
-            svg.outerHTML = MOBILE_SVG;
-            return;
-        }
-        var leaves = trigger.querySelectorAll('span, div');
-        for (var j = 0; j < leaves.length; j++) {
-            var el = leaves[j];
-            if (menu && menu.contains(el)) continue;
-            if (el.children.length === 0 && /^\d{1,2}$/.test((el.textContent || '').trim())) {
-                el.innerHTML = MOBILE_SVG;
-                el.setAttribute('data-mobile-icon', 'true');
-                return;
-            }
-        }
-    }
-
-    function replaceDropdownListIcons(menu) {
-        if (!menu) return;
-        var items = menu.querySelectorAll('button, li, [role="option"], [data-api], [data-version], [class*="item"], [class*="option"]');
-        if (!items.length) items = menu.children;
-
-        for (var i = 0; i < items.length; i++) {
-            var item = items[i];
-            if (!item || !menu.contains(item)) continue;
-            if (item.querySelector('.ver-mobile-svg')) continue;
-
-            var replaced = false;
-            var leaves = item.querySelectorAll('span, div, i');
-            for (var k = 0; k < leaves.length; k++) {
-                var leaf = leaves[k];
-                if (leaf.children.length === 0 && /^\d{1,2}$/.test((leaf.textContent || '').trim())) {
-                    leaf.innerHTML = MOBILE_SVG;
-                    leaf.setAttribute('data-mobile-icon', 'true');
-                    replaced = true;
-                    break;
-                }
-            }
-            if (!replaced) {
-                var itemSvg = item.querySelector('svg');
-                if (itemSvg && !itemSvg.classList.contains('ver-mobile-svg')) {
-                    itemSvg.outerHTML = MOBILE_SVG;
-                }
-            }
-        }
-    }
-
-    function applyMobileIcons() {
-        var verRoot = getVerRoot();
-        if (!verRoot) return;
-        var menuCandidates = verRoot.querySelectorAll('[role="listbox"], ul, [class*="menu"], [class*="options"], [class*="list"]');
-        var menu = null;
-        for (var i = 0; i < menuCandidates.length; i++) {
-            if (menuCandidates[i].tagName !== 'BUTTON') {
-                menu = menuCandidates[i];
-                break;
-            }
-        }
-        replaceTriggerIcon(verRoot, menu);
-        replaceDropdownListIcons(menu);
-    }
-
-    function init() {
-        applyMobileIcons();
-        var verRoot = getVerRoot();
-        if (verRoot && window.MutationObserver) {
-            var busy = false;
-            new MutationObserver(function () {
-                if (busy) return;
-                busy = true;
-                try { applyMobileIcons(); } finally { busy = false; }
-            }).observe(verRoot, { childList: true, characterData: true, subtree: true });
-        }
-    }
-
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', function () { setTimeout(init, 20); });
-    } else {
-        setTimeout(init, 20);
-    }
-})();
-/* VER-MOBILE-ICON-JS-END */
 </script>
 </body>
 </html>
