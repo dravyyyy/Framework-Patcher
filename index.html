@@ -3094,19 +3094,30 @@
 
 
 
+
 /* TOP-SETUP-CARD-START */
+html, body {
+    height: auto !important;
+    min-height: 100vh !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+}
 #workspaceStack {
     display: flex !important;
     flex-direction: column !important;
     align-items: stretch !important;
     width: 100% !important;
+    flex: 1 0 auto !important;
+    min-height: 0 !important;
     box-sizing: border-box !important;
 }
 #topSetupWrap {
     width: 100%;
+    margin-left: auto;
+    margin-right: auto;
     box-sizing: border-box !important;
     position: relative !important;
-    z-index: 40 !important;
+    z-index: 50 !important;
     overflow: visible !important;
 }
 #topSetupCard {
@@ -3114,23 +3125,87 @@
     max-width: 100% !important;
     box-sizing: border-box !important;
     position: relative !important;
-    z-index: 40 !important;
+    z-index: 50 !important;
     overflow: visible !important;
     height: auto !important;
     min-height: 0 !important;
     display: flex !important;
     flex-direction: column !important;
-    gap: 12px !important;
+    gap: 10px !important;
+    padding: 12px 14px !important;
 }
 #topSetupCard > div,
-#topSetupCard > section {
+#topSetupCard > section,
+#topSetupCard .top-setup-ver,
+#topSetupCard .top-setup-dev {
     overflow: visible !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+}
+#topSetupCard .top-setup-ver {
+    position: relative !important;
+    z-index: 60 !important;
+    margin: 0 !important;
+}
+#topSetupCard .top-setup-dev {
+    margin: 0 !important;
 }
 #topSetupCard [class*="menu"],
 #topSetupCard [class*="dropdown"],
 #topSetupCard [class*="list"],
 #topSetupCard [class*="popover"] {
-    z-index: 200 !important;
+    z-index: 250 !important;
+}
+#workspaceStack > :nth-child(2) {
+    width: 100% !important;
+    box-sizing: border-box !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    align-items: stretch !important;
+}
+@media (min-width: 1024px) {
+    #topSetupCard {
+        display: grid !important;
+        grid-template-columns: minmax(220px, 270px) minmax(0, 1fr) !important;
+        align-items: stretch !important;
+        gap: 12px !important;
+        padding: 12px 16px !important;
+    }
+    #topSetupCard .top-setup-ver {
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: center !important;
+        height: 100% !important;
+    }
+    #topSetupCard .top-setup-dev {
+        padding: 10px 14px !important;
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: center !important;
+        gap: 8px !important;
+    }
+    #topSetupCard .top-setup-fields {
+        display: grid !important;
+        grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+        gap: 10px !important;
+        margin-top: 0 !important;
+    }
+    #topSetupCard .top-setup-fields input {
+        min-width: 0 !important;
+        width: 100% !important;
+        box-sizing: border-box !important;
+        padding-top: 7px !important;
+        padding-bottom: 7px !important;
+    }
+    #workspaceStack > :nth-child(2) {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    }
+}
+@media (min-width: 1280px) {
+    #topSetupCard {
+        grid-template-columns: minmax(260px, 310px) minmax(0, 1fr) !important;
+    }
 }
 @media (max-width: 768px) {
     #topSetupCard {
@@ -3209,7 +3284,7 @@
     <div id="workspaceStack">
   <div id="topSetupWrap">
     <section id="topSetupCard" class="card">
-<div class="custom-dropdown" id="api-dropdown">
+<div class="custom-dropdown top-setup-ver" id="api-dropdown">
                     <button type="button" class="dropdown-trigger" id="api-dropdown-btn" onclick="toggleDropdown('api-dropdown', event)" aria-haspopup="listbox" aria-expanded="false">
                         <span class="dropdown-trigger-left">
                             <span class="dropdown-icon-box" aria-hidden="true">
@@ -3308,7 +3383,7 @@
                         </button>
                     </div>
                 </div>
-<div class="device-info-box" id="device-info-box">
+<div class="device-info-box top-setup-dev" id="device-info-box">
                 <div class="device-info-head">
                     <div class="device-info-head-left">
                         <span class="dropdown-icon-box" aria-hidden="true">
@@ -3321,7 +3396,7 @@
                     </div>
                     <span class="device-info-pill">Required</span>
                 </div>
-                <div class="device-info-grid">
+                <div class="device-info-grid top-setup-fields">
                     <label class="field-label">
                         <span>Device Name<span class="req-dot" aria-hidden="true"></span></span>
                         <input type="text" class="soft-input" id="dev-name" autocomplete="off" placeholder="e.g. Redmi K50i" maxlength="80" oninput="saveDeviceInfo()">
@@ -8503,22 +8578,26 @@
         }
     </script>
 
+
 <script>
 /* TOP-SETUP-SYNC-START */
 (function () {
     function syncTopSetup() {
         var wrap = document.getElementById('topSetupWrap');
-        var stack = document.getElementById('workspaceStack');
-        if (!wrap || !stack) return;
+        if (!wrap) return;
         var grid = wrap.nextElementSibling;
         if (!grid) return;
         var cs = window.getComputedStyle(grid);
-        var rect = grid.getBoundingClientRect();
-        var stackRect = stack.getBoundingClientRect();
-        if (rect.width > 0) {
-            wrap.style.width = rect.width + 'px';
-            wrap.style.marginLeft = Math.max(0, rect.left - stackRect.left) + 'px';
-            wrap.style.marginRight = '0px';
+        if (cs.maxWidth && cs.maxWidth !== 'none') {
+            wrap.style.width = '100%';
+            wrap.style.maxWidth = cs.maxWidth;
+            wrap.style.marginLeft = 'auto';
+            wrap.style.marginRight = 'auto';
+        } else {
+            wrap.style.width = 'auto';
+            wrap.style.maxWidth = 'none';
+            wrap.style.marginLeft = cs.marginLeft;
+            wrap.style.marginRight = cs.marginRight;
         }
         wrap.style.paddingLeft = cs.paddingLeft;
         wrap.style.paddingRight = cs.paddingRight;
