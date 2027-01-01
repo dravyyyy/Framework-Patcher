@@ -659,12 +659,18 @@ def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True, 
     return v0
 
     :cond_is_photos
+    # Allowlist: OG Pixel XL (2016) unlimited backup flags (MUST precede PIXEL_20 blocklist)
     const-string v0, "com.google.android.apps.photos.NEXUS_PRELOAD"
     invoke-virtual {{p0, v0}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v0
     if-nez v0, :cond_true
 
     const-string v0, "com.google.android.apps.photos.nexus_preload"
+    invoke-virtual {{p0, v0}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-nez v0, :cond_true
+
+    const-string v0, "com.google.android.feature.PIXEL_2016_EXPERIENCE"
     invoke-virtual {{p0, v0}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v0
     if-nez v0, :cond_true
@@ -684,6 +690,7 @@ def build_pixel_props_smali(include_120fps: bool, suslabs_toggles: bool = True, 
     move-result v0
     if-nez v0, :cond_true
 
+    # Blocklist: Newer Pixel (2017+) flags that disable OG Pixel XL unlimited original quality
     const-string v0, "com.google.android.feature.PIXEL_20"
     invoke-virtual {{p0, v0}}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
     move-result v0
